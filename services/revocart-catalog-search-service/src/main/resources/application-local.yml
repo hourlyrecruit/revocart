@@ -1,0 +1,12 @@
+spring:
+  datasource:
+    password: ${POSTGRES_PASSWORD:revocart_local_change_me}
+
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_SERVER_URL:http://localhost:8761/eureka/}
+    register-with-eureka: true
+    fetch-registry: true
+  instance:
+    prefer-ip-address: true
