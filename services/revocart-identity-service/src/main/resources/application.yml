@@ -4,10 +4,12 @@ server:
 spring:
   application:
     name: revocart-identity-service
+  profiles:
+    default: local
   datasource:
     url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/revocart_identity
     username: ${POSTGRES_USER:revocart}
-    password: ${POSTGRES_PASSWORD:}
+    password: ${POSTGRES_PASSWORD}
     hikari:
       maximum-pool-size: 10
       minimum-idle: 2

@@ -228,3 +228,32 @@ erDiagram
 | `OPEN DECISION — NOT SPECIFIED IN ARCHITECTURE` | Password & OTP Policy | Minimum password complexity, OTP length/TTL, max failed attempts, and lockout duration. |
 | `OPEN DECISION — NOT SPECIFIED IN ARCHITECTURE` | Token TTLs & Claims | Exact access token TTL, refresh token TTL, and whether Gateway validates JWTs locally via JWKS or introspects. |
 | `PROPOSED — REQUIRES APPROVAL` | Schema & API Contract | PostgreSQL DDL (`user_accounts`, `refresh_sessions`), `token_version` invalidation pattern, and `/api/v1/auth/**` endpoints. |
+
+---
+
+## 16. Startup Database Configuration
+
+### 16.1 Root Cause of the SCRAM Startup Failure
+
+`application.yml` had `spring.datasource.password: ${POSTGRES_PASSWORD:}`. When no Spring profile was active, `application-local.yml` did not load, so the local password default was missing. Spring then passed an empty password to PostgreSQL. PostgreSQL uses SCRAM authentication and rejected the connection with `The server requested SCRAM-based authentication, but no password was provided.` Flyway uses the same datasource, so migration startup failed first.
+
+### 16.2 Configuration Rules
+
+- `spring.profiles.default: local` in `application.yml` activates the `local` profile when no profile is set (for example, an IntelliJ run configuration). Set `SPRING_PROFILES_ACTIVE` or `--spring.profiles.active` to select another profile in other environments.
+- `application.yml` requires `POSTGRES_PASSWORD` with no default. A non-local profile without this variable fails at startup with an unresolved placeholder instead of sending an empty password.
+- `application-local.yml` keeps the existing local default `revocart_local_change_me`, which matches `docker/docker-compose.yml`. Set `POSTGRES_PASSWORD` to override it.
+- Flyway inherits the datasource URL, user, and password. There is no separate `spring.flyway.password` or `SPRING_FLYWAY_PASSWORD`.
+- Eureka settings stay in `application-local.yml`. Eureka errors do not cause the PostgreSQL authentication failure.
+
+### 16.3 Run Commands
+
+```bash
+# Uses the local profile by default; local password matches Docker Compose
+./mvnw -o -pl services/revocart-identity-service spring-boot:run
+
+# Explicit profile and password override
+SPRING_PROFILES_ACTIVE=local POSTGRES_PASSWORD=<local-db-password> \
+  java -jar services/revocart-identity-service/target/revocart-identity-service-0.1.0-SNAPSHOT.jar
+```
+
+For a native PostgreSQL instance with a different password, set `POSTGRES_PASSWORD` in the run configuration or shell. Ensure the `revocart` role and the `revocart_identity` database exist.
