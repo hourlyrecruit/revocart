@@ -1,6 +1,7 @@
 spring:
   datasource:
-    password: ${POSTGRES_PASSWORD:revocart_local_change_me}
+    username: ${POSTGRES_USER:postgres}
+    password: ${POSTGRES_PASSWORD:postgres}
 
 eureka:
   client:
@@ -10,3 +11,5 @@ eureka:
     fetch-registry: true
   instance:
     prefer-ip-address: true
+
+# Configure these only in your local shell or ignored .env file. Never commit live credentials.

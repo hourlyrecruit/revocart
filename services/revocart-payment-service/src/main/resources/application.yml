@@ -27,11 +27,30 @@ spring:
     consumer:
       group-id: ${spring.application.name}
       auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      properties:
+        enable.idempotence: true
 
 revocart:
   security:
     jwt:
       jwk-set-uri: ${REVOCART_JWT_PUBLIC_KEY_JWK_URI:http://localhost:8081/api/v1/auth/.well-known/jwks.json}
+  payment:
+    outbox-poll-ms: ${PAYMENT_OUTBOX_POLL_MS:1000}
+    reconciliation-poll-ms: ${PAYMENT_RECONCILIATION_POLL_MS:60000}
+    kafka:
+      order-lifecycle-topic: ${PAYMENT_ORDER_LIFECYCLE_TOPIC:revocart.orders.lifecycle.v1}
+    razorpay:
+      base-url: ${RAZORPAY_BASE_URL:https://api.razorpay.com/v1}
+      key-id: ${RAZORPAY_KEY_ID:}
+      key-secret: ${RAZORPAY_KEY_SECRET:}
+      webhook-secret: ${RAZORPAY_WEBHOOK_SECRET:}
+      automatic-expiry-period: ${RAZORPAY_AUTOMATIC_EXPIRY_MINUTES:12}
+      manual-expiry-period: ${RAZORPAY_MANUAL_EXPIRY_MINUTES:4320}
 
 management:
   endpoints:
