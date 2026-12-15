@@ -1,0 +1,428 @@
+package com.revocart.identity.service.impl;
+
+import com.revocart.identity.config.CorrelationIdFilter;
+import com.revocart.identity.config.IdentityProperties;
+import com.revocart.identity.dto.request.LoginRequest;
+import com.revocart.identity.dto.request.LogoutRequest;
+import com.revocart.identity.dto.request.OtpRequest;
+import com.revocart.identity.dto.request.OtpVerifyRequest;
+import com.revocart.identity.dto.request.RefreshTokenRequest;
+import com.revocart.identity.dto.request.RegisterRequest;
+import com.revocart.identity.dto.response.AuthTokenResponse;
+import com.revocart.identity.dto.response.OtpRequestResponse;
+import com.revocart.identity.dto.response.RegisterResponse;
+import com.revocart.identity.entity.AccountStatus;
+import com.revocart.identity.entity.IdentityAuditLog;
+import com.revocart.identity.entity.OtpChannel;
+import com.revocart.identity.entity.OtpChallenge;
+import com.revocart.identity.entity.OtpPurpose;
+import com.revocart.identity.entity.RefreshSession;
+import com.revocart.identity.entity.Role;
+import com.revocart.identity.entity.UserAccount;
+import com.revocart.identity.entity.UserRole;
+import com.revocart.identity.event.producer.OutboxService;
+import com.revocart.identity.exception.IdentityException;
+import com.revocart.identity.repository.IdentityAuditLogRepository;
+import com.revocart.identity.repository.OtpChallengeRepository;
+import com.revocart.identity.repository.RefreshSessionRepository;
+import com.revocart.identity.repository.RolePermissionRepository;
+import com.revocart.identity.repository.RoleRepository;
+import com.revocart.identity.repository.UserAccountRepository;
+import com.revocart.identity.repository.UserPermissionRepository;
+import com.revocart.identity.repository.UserRoleRepository;
+import com.revocart.identity.security.JwtTokenProvider;
+import com.revocart.identity.security.PublicRole;
+import com.revocart.identity.service.AuthService;
+import com.revocart.identity.service.TokenHashUtil;
+import org.slf4j.MDC;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.stream.Stream;
+
+@Service
+public class AuthServiceImpl implements AuthService {
+
+    private final UserAccountRepository userAccountRepository;
+    private final RoleRepository roleRepository;
+    private final UserRoleRepository userRoleRepository;
+    private final UserPermissionRepository userPermissionRepository;
+    private final RolePermissionRepository rolePermissionRepository;
+    private final RefreshSessionRepository refreshSessionRepository;
+    private final OtpChallengeRepository otpChallengeRepository;
+    private final IdentityAuditLogRepository auditLogRepository;
+    private final OutboxService outboxService;
+    private final PasswordEncoder passwordEncoder;
+    private final JwtTokenProvider jwtTokenProvider;
+    private final IdentityProperties properties;
+
+    public AuthServiceImpl(UserAccountRepository userAccountRepository,
+                           RoleRepository roleRepository,
+                           UserRoleRepository userRoleRepository,
+                           UserPermissionRepository userPermissionRepository,
+                           RolePermissionRepository rolePermissionRepository,
+                           RefreshSessionRepository refreshSessionRepository,
+                           OtpChallengeRepository otpChallengeRepository,
+                           IdentityAuditLogRepository auditLogRepository,
+                           OutboxService outboxService,
+                           PasswordEncoder passwordEncoder,
+                           JwtTokenProvider jwtTokenProvider,
+                           IdentityProperties properties) {
+        this.userAccountRepository = userAccountRepository;
+        this.roleRepository = roleRepository;
+        this.userRoleRepository = userRoleRepository;
+        this.userPermissionRepository = userPermissionRepository;
+        this.rolePermissionRepository = rolePermissionRepository;
+        this.refreshSessionRepository = refreshSessionRepository;
+        this.otpChallengeRepository = otpChallengeRepository;
+        this.auditLogRepository = auditLogRepository;
+        this.outboxService = outboxService;
+        this.passwordEncoder = passwordEncoder;
+        this.jwtTokenProvider = jwtTokenProvider;
+        this.properties = properties;
+    }
+
+    @Override
+    @Transactional
+    public RegisterResponse register(RegisterRequest request) {
+        if (request.requestedRole() == PublicRole.ADMIN) {
+            throw new IdentityException(HttpStatus.FORBIDDEN, "IDENTITY_INVALID_ROLE_REQUEST",
+                    "ADMIN role cannot be assigned via self-registration.");
+        }
+
+        String normalizedEmail = normalizeEmail(request.email());
+        String normalizedPhone = normalizePhone(request.phone());
+        if (normalizedEmail == null && normalizedPhone == null) {
+            throw new IdentityException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED",
+                    "At least one of email or phone must be provided.");
+        }
+
+        if (normalizedEmail != null && userAccountRepository.existsByEmailIgnoreCase(normalizedEmail)) {
+            throw new IdentityException(HttpStatus.CONFLICT, "IDENTITY_DUPLICATE_EMAIL_OR_PHONE",
+                    "An account with this email already exists.");
+        }
+        if (normalizedPhone != null && userAccountRepository.existsByPhone(normalizedPhone)) {
+            throw new IdentityException(HttpStatus.CONFLICT, "IDENTITY_DUPLICATE_EMAIL_OR_PHONE",
+                    "An account with this phone number already exists.");
+        }
+
+        Role role = roleRepository.findByCode(request.requestedRole())
+                .orElseThrow(() -> new IdentityException(HttpStatus.INTERNAL_SERVER_ERROR, "ROLE_NOT_FOUND",
+                        "Requested public role is not configured."));
+
+        UserAccount user = new UserAccount();
+        user.setFullName(request.fullName().trim());
+        user.setEmail(normalizedEmail);
+        user.setPhone(normalizedPhone);
+        user.setPasswordHash(passwordEncoder.encode(request.password()));
+        user.setAccountStatus(AccountStatus.PENDING_VERIFICATION);
+        user.setInternalStaff(false);
+        user = userAccountRepository.save(user);
+
+        UserRole userRole = new UserRole();
+        userRole.setUserId(user.getId());
+        userRole.setRoleId(role.getId());
+        userRole.setAssignedBy(user.getId());
+        userRoleRepository.save(userRole);
+
+        String target = normalizedPhone != null ? normalizedPhone : normalizedEmail;
+        OtpChannel channel = normalizedPhone != null ? OtpChannel.SMS : OtpChannel.EMAIL;
+        createOtpChallenge(user.getId(), target, channel, OtpPurpose.REGISTRATION);
+
+        recordAudit(user.getId(), user.getId(), "USER_REGISTERED", Map.of("role", role.getCode().name()));
+        outboxService.enqueue(
+                OutboxService.TOPIC_ACCOUNT_STATUS,
+                "UserAccountRegistered",
+                user.getId().toString(),
+                Map.of(
+                        "userId", user.getId().toString(),
+                        "role", role.getCode().name(),
+                        "accountStatus", user.getAccountStatus().name()
+                )
+        );
+
+        return new RegisterResponse(
+                user.getId(),
+                user.getAccountStatus(),
+                List.of(role.getCode().name()),
+                "Registration initiated. Please verify your account via OTP."
+        );
+    }
+
+    @Override
+    @Transactional
+    public OtpRequestResponse requestOtp(OtpRequest request) {
+        String target = request.target().trim();
+        Optional<UserAccount> userOpt = findByIdentifier(target);
+        if (userOpt.isPresent()) {
+            UserAccount user = userOpt.get();
+            if (user.getAccountStatus() == AccountStatus.SUSPENDED) {
+                throw new IdentityException(HttpStatus.FORBIDDEN, "AUTH_ACCOUNT_SUSPENDED", "Account is suspended.");
+            }
+            if (user.getAccountStatus() == AccountStatus.DEACTIVATED) {
+                throw new IdentityException(HttpStatus.FORBIDDEN, "AUTH_ACCOUNT_DEACTIVATED", "Account is deactivated.");
+            }
+        }
+
+        Instant expiresAt = createOtpChallenge(
+                userOpt.map(UserAccount::getId).orElse(null),
+                target,
+                request.channel(),
+                request.purpose()
+        );
+
+        if (userOpt.isPresent()) {
+            outboxService.enqueue(
+                    OutboxService.TOPIC_ACCOUNT_STATUS,
+                    "OtpRequested",
+                    userOpt.get().getId().toString(),
+                    Map.of(
+                            "userId", userOpt.get().getId().toString(),
+                            "channel", request.channel().name(),
+                            "purpose", request.purpose().name()
+                    )
+            );
+        }
+
+        return new OtpRequestResponse(target, expiresAt, "OTP challenge generated.");
+    }
+
+    @Override
+    @Transactional(noRollbackFor = IdentityException.class)
+    public AuthTokenResponse verifyOtp(OtpVerifyRequest request) {
+        String target = request.target().trim();
+        OtpChallenge challenge = otpChallengeRepository
+                .findTopByTargetIgnoreCaseAndPurposeAndVerifiedFalseOrderByCreatedAtDesc(target, request.purpose())
+                .orElseThrow(() -> new IdentityException(HttpStatus.BAD_REQUEST, "AUTH_OTP_INVALID_OR_EXPIRED",
+                        "OTP challenge is invalid or expired."));
+
+        if (challenge.getExpiresAt().isBefore(Instant.now())
+                || challenge.getAttempts() >= properties.getOtp().getMaxAttempts()) {
+            throw new IdentityException(HttpStatus.BAD_REQUEST, "AUTH_OTP_INVALID_OR_EXPIRED",
+                    "OTP challenge has expired or exceeded maximum attempts.");
+        }
+
+        if (!passwordEncoder.matches(request.otpCode(), challenge.getOtpHash())) {
+            challenge.setAttempts(challenge.getAttempts() + 1);
+            otpChallengeRepository.save(challenge);
+            throw new IdentityException(HttpStatus.BAD_REQUEST, "AUTH_OTP_INVALID_OR_EXPIRED",
+                    "Invalid OTP code.");
+        }
+
+        challenge.setVerified(true);
+        otpChallengeRepository.save(challenge);
+
+        UserAccount user = findByIdentifier(target)
+                .orElseThrow(() -> new IdentityException(HttpStatus.BAD_REQUEST, "AUTH_OTP_INVALID_OR_EXPIRED",
+                        "Associated user account not found."));
+
+        if (user.getAccountStatus() == AccountStatus.PENDING_VERIFICATION) {
+            user.setAccountStatus(AccountStatus.ACTIVE);
+            userAccountRepository.save(user);
+            outboxService.enqueue(
+                    OutboxService.TOPIC_ACCOUNT_STATUS,
+                    "UserAccountStatusChanged",
+                    user.getId().toString(),
+                    Map.of(
+                            "userId", user.getId().toString(),
+                            "newStatus", AccountStatus.ACTIVE.name(),
+                            "tokenVersion", user.getTokenVersion()
+                    )
+            );
+        }
+
+        assertActiveForAuth(user);
+        recordAudit(user.getId(), user.getId(), "OTP_VERIFIED", Map.of("purpose", request.purpose().name()));
+        return issueTokenBundle(user, UUID.randomUUID(), request.deviceInfo());
+    }
+
+    @Override
+    @Transactional
+    public AuthTokenResponse login(LoginRequest request) {
+        UserAccount user = findByIdentifier(request.identifier().trim())
+                .orElseThrow(() -> new IdentityException(HttpStatus.UNAUTHORIZED, "AUTH_INVALID_CREDENTIALS",
+                        "Invalid credentials."));
+
+        if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
+            recordAudit(null, user.getId(), "LOGIN_FAILED", Map.of("reason", "INVALID_PASSWORD"));
+            throw new IdentityException(HttpStatus.UNAUTHORIZED, "AUTH_INVALID_CREDENTIALS",
+                    "Invalid credentials.");
+        }
+
+        assertActiveForAuth(user);
+        recordAudit(user.getId(), user.getId(), "USER_LOGIN", Map.of());
+        return issueTokenBundle(user, UUID.randomUUID(), request.deviceInfo());
+    }
+
+    @Override
+    @Transactional(noRollbackFor = IdentityException.class)
+    public AuthTokenResponse refresh(RefreshTokenRequest request) {
+        String tokenHash = TokenHashUtil.sha256Hex(request.refreshToken());
+        RefreshSession session = refreshSessionRepository.findByTokenHash(tokenHash)
+                .orElseThrow(() -> new IdentityException(HttpStatus.UNAUTHORIZED, "AUTH_INVALID_REFRESH_TOKEN",
+                        "Invalid refresh token."));
+
+        if (session.isRevoked()) {
+            refreshSessionRepository.revokeFamily(session.getFamilyId(), Instant.now());
+            recordAudit(session.getUserId(), session.getUserId(), "REFRESH_TOKEN_REUSE_DETECTED",
+                    Map.of("familyId", session.getFamilyId().toString()));
+            throw new IdentityException(HttpStatus.UNAUTHORIZED, "AUTH_REFRESH_TOKEN_REUSE_DETECTED",
+                    "Refresh token reuse detected. All sessions in this family have been revoked.");
+        }
+
+        if (session.getExpiresAt().isBefore(Instant.now())) {
+            session.setRevoked(true);
+            session.setRevokedAt(Instant.now());
+            refreshSessionRepository.save(session);
+            throw new IdentityException(HttpStatus.UNAUTHORIZED, "AUTH_INVALID_REFRESH_TOKEN",
+                    "Refresh token has expired.");
+        }
+
+        UserAccount user = userAccountRepository.findById(session.getUserId())
+                .orElseThrow(() -> new IdentityException(HttpStatus.UNAUTHORIZED, "AUTH_INVALID_REFRESH_TOKEN",
+                        "Account not found."));
+        assertActiveForAuth(user);
+
+        session.setRevoked(true);
+        session.setRevokedAt(Instant.now());
+        refreshSessionRepository.save(session);
+
+        return issueTokenBundle(user, session.getFamilyId(), request.deviceInfo());
+    }
+
+    @Override
+    @Transactional
+    public void logout(UUID userId, LogoutRequest request) {
+        Instant now = Instant.now();
+        if (request != null && request.revokeAllSessions()) {
+            refreshSessionRepository.revokeAllForUser(userId, now);
+            recordAudit(userId, userId, "LOGOUT_ALL_SESSIONS", Map.of());
+            return;
+        }
+
+        if (request != null && request.refreshToken() != null && !request.refreshToken().isBlank()) {
+            String hash = TokenHashUtil.sha256Hex(request.refreshToken());
+            refreshSessionRepository.findByTokenHash(hash)
+                    .filter(session -> session.getUserId().equals(userId))
+                    .ifPresent(session -> {
+                        session.setRevoked(true);
+                        session.setRevokedAt(now);
+                        refreshSessionRepository.save(session);
+                    });
+        }
+        recordAudit(userId, userId, "USER_LOGOUT", Map.of());
+    }
+
+    private AuthTokenResponse issueTokenBundle(UserAccount user, UUID familyId, String deviceInfo) {
+        List<UserRole> assignments = userRoleRepository.findByUserIdWithRole(user.getId());
+        List<String> roles = assignments.stream()
+                .map(ur -> ur.getRole().getCode().name())
+                .distinct()
+                .sorted()
+                .toList();
+
+        List<UUID> roleIds = assignments.stream()
+                .map(UserRole::getRoleId)
+                .distinct()
+                .toList();
+        List<String> rolePermissions = roleIds.isEmpty()
+                ? List.of()
+                : rolePermissionRepository.findPermissionCodesByRoleIds(roleIds);
+
+        List<String> directPermissions = userPermissionRepository.findByUserIdWithPermission(user.getId()).stream()
+                .map(up -> up.getPermission().getCode())
+                .toList();
+
+        // Effective permissions come from role defaults plus explicit user grants; the client never supplies them.
+        List<String> permissions = Stream.concat(rolePermissions.stream(), directPermissions.stream())
+                .distinct()
+                .sorted()
+                .toList();
+
+        String accessToken = jwtTokenProvider.issueAccessToken(user, roles, permissions);
+        String rawRefreshToken = TokenHashUtil.generateOpaqueToken();
+
+        RefreshSession refreshSession = new RefreshSession();
+        refreshSession.setUserId(user.getId());
+        refreshSession.setTokenHash(TokenHashUtil.sha256Hex(rawRefreshToken));
+        refreshSession.setFamilyId(familyId);
+        refreshSession.setRevoked(false);
+        refreshSession.setDeviceInfo(deviceInfo);
+        refreshSession.setExpiresAt(Instant.now().plus(properties.getJwt().getRefreshTokenTtl()));
+        refreshSessionRepository.save(refreshSession);
+
+        return new AuthTokenResponse(
+                accessToken,
+                rawRefreshToken,
+                "Bearer",
+                jwtTokenProvider.getAccessTokenTtlSeconds(),
+                new AuthTokenResponse.UserSummary(user.getId(), roles, user.isInternalStaff())
+        );
+    }
+
+    private Instant createOtpChallenge(UUID userId, String target, OtpChannel channel, OtpPurpose purpose) {
+        String rawOtp = TokenHashUtil.generateSixDigitOtp();
+        Instant expiresAt = Instant.now().plus(properties.getOtp().getTtl());
+
+        OtpChallenge challenge = new OtpChallenge();
+        challenge.setUserId(userId);
+        challenge.setTarget(target);
+        challenge.setChannel(channel);
+        challenge.setPurpose(purpose);
+        challenge.setOtpHash(passwordEncoder.encode(rawOtp));
+        challenge.setExpiresAt(expiresAt);
+        otpChallengeRepository.save(challenge);
+        return expiresAt;
+    }
+
+    private Optional<UserAccount> findByIdentifier(String identifier) {
+        if (identifier.contains("@")) {
+            return userAccountRepository.findByEmailIgnoreCase(identifier);
+        }
+        return userAccountRepository.findByPhone(identifier);
+    }
+
+    private void assertActiveForAuth(UserAccount user) {
+        if (user.getAccountStatus() == AccountStatus.SUSPENDED) {
+            throw new IdentityException(HttpStatus.FORBIDDEN, "AUTH_ACCOUNT_SUSPENDED", "Account is suspended.");
+        }
+        if (user.getAccountStatus() == AccountStatus.DEACTIVATED) {
+            throw new IdentityException(HttpStatus.FORBIDDEN, "AUTH_ACCOUNT_DEACTIVATED", "Account is deactivated.");
+        }
+        if (user.getAccountStatus() == AccountStatus.PENDING_VERIFICATION) {
+            throw new IdentityException(HttpStatus.FORBIDDEN, "AUTH_ACCOUNT_NOT_VERIFIED",
+                    "Account verification is pending. Complete OTP verification first.");
+        }
+    }
+
+    private void recordAudit(UUID actorId, UUID targetUserId, String action, Map<String, Object> metadata) {
+        IdentityAuditLog audit = new IdentityAuditLog();
+        audit.setActorId(actorId);
+        audit.setTargetUserId(targetUserId);
+        audit.setAction(action);
+        audit.setMetadata(metadata);
+        audit.setCorrelationId(MDC.get(CorrelationIdFilter.CORRELATION_ID_MDC_KEY));
+        auditLogRepository.save(audit);
+    }
+
+    private String normalizeEmail(String email) {
+        if (email == null || email.isBlank()) {
+            return null;
+        }
+        return email.trim().toLowerCase();
+    }
+
+    private String normalizePhone(String phone) {
+        if (phone == null || phone.isBlank()) {
+            return null;
+        }
+        return phone.trim();
+    }
+}

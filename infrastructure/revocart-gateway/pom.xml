@@ -13,7 +13,7 @@
 
     <artifactId>revocart-gateway</artifactId>
     <name>RevoCart API Gateway</name>
-    <description>Spring Cloud Gateway public entry point with discovery-based routing and edge security</description>
+    <description>Spring Cloud Gateway public entry point with discovery-based routing, edge security, rate limiting, and observability</description>
 
     <dependencies>
         <dependency>
@@ -35,6 +35,10 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-security-oauth2-resource-server</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-redis-reactive</artifactId>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>

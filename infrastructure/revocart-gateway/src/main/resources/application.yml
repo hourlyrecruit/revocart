@@ -1,31 +1,116 @@
 server:
   port: 8080
+  max-http-request-header-size: 16KB
 
 spring:
   application:
     name: revocart-gateway
+  main:
+    web-application-type: reactive
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      timeout: 500ms
   cloud:
     gateway:
       server:
         webflux:
+          httpclient:
+            connect-timeout: 3000
+            response-timeout: 15s
           default-filters:
             - RemoveRequestHeader=Cookie
+          routes:
+            - id: identity-service
+              uri: ${REVOCART_IDENTITY_URI:lb://revocart-identity-service}
+              predicates:
+                - Path=/api/v1/auth/**,/api/v1/users/**,/api/v1/admin/staff-users/**,/api/v1/admin/users/**
+            - id: partner-procurement-service
+              uri: ${REVOCART_PARTNER_URI:lb://revocart-partner-procurement-service}
+              predicates:
+                - Path=/api/v1/partners/**,/api/v1/admin/partners/**,/api/v1/admin/procurement/**
+            - id: catalog-search-service
+              uri: ${REVOCART_CATALOG_URI:lb://revocart-catalog-search-service}
+              predicates:
+                - Path=/api/v1/categories/**,/api/v1/brands/**,/api/v1/products/**,/api/v1/search/**,/api/v1/admin/products/**,/api/v1/admin/search/**
+            - id: inventory-refurb-service
+              uri: ${REVOCART_INVENTORY_URI:lb://revocart-inventory-refurb-service}
+              predicates:
+                - Path=/api/v1/inventory/**
+            - id: pricing-checkout-service
+              uri: ${REVOCART_PRICING_URI:lb://revocart-pricing-checkout-service}
+              predicates:
+                - Path=/api/v1/pricing/**,/api/v1/carts/**,/api/v1/checkout/**,/api/v1/admin/pricing/**,/api/v1/admin/promotions/**
+            - id: order-fulfillment-service
+              uri: ${REVOCART_ORDER_URI:lb://revocart-order-fulfillment-service}
+              predicates:
+                - Path=/api/v1/orders/**,/api/v1/admin/orders/**,/api/v1/webhooks/fulfillment/**
+            - id: payment-service
+              uri: ${REVOCART_PAYMENT_URI:lb://revocart-payment-service}
+              predicates:
+                - Path=/api/v1/payments/**,/api/v1/admin/payments/**,/api/v1/admin/partner-payouts/**,/api/v1/webhooks/payments/**
+            - id: operations-service
+              uri: ${REVOCART_OPERATIONS_URI:lb://revocart-operations-service}
+              predicates:
+                - Path=/api/v1/stores/**,/api/v1/repairs/**,/api/v1/admin/stores/**,/api/v1/admin/workforce/**
+            - id: support-notification-service
+              uri: ${REVOCART_SUPPORT_URI:lb://revocart-support-notification-service}
+              predicates:
+                - Path=/api/v1/support/**,/api/v1/notifications/**,/api/v1/webhooks/notifications/**
+            - id: reporting-service
+              uri: ${REVOCART_REPORTING_URI:lb://revocart-reporting-service}
+              predicates:
+                - Path=/api/v1/admin/analytics/**,/api/v1/admin/reports/**
 
 revocart:
   security:
     jwt:
       jwk-set-uri: ${REVOCART_JWT_PUBLIC_KEY_JWK_URI:http://localhost:8081/api/v1/auth/.well-known/jwks.json}
+  gateway:
+    security:
+      allowed-origin-patterns:
+        - http://localhost:*
+    rate-limit:
+      enabled: true
+      provider: ${REVOCART_RATE_LIMIT_PROVIDER:auto}
+      default-requests-per-window: 120
+      default-window: 1m
+      sensitive-policies:
+        - id: auth-login
+          path-pattern: /api/v1/auth/login
+          requests-per-window: 10
+          window: 1m
+        - id: auth-otp
+          path-pattern: /api/v1/auth/otp/**
+          requests-per-window: 5
+          window: 1m
+        - id: partner-kyc
+          path-pattern: /api/v1/partners/*/kyc
+          requests-per-window: 10
+          window: 1m
+        - id: checkout-confirm
+          path-pattern: /api/v1/checkout/**
+          requests-per-window: 20
+          window: 1m
+        - id: payments
+          path-pattern: /api/v1/payments/**
+          requests-per-window: 20
+          window: 1m
 
 management:
   endpoints:
     web:
       exposure:
-        include: health,info,metrics
+        include: health,info,metrics,prometheus
   endpoint:
     health:
       show-details: when_authorized
       probes:
         enabled: true
+  health:
+    redis:
+      enabled: ${REVOCART_REDIS_HEALTH_ENABLED:false}
 
 springdoc:
   swagger-ui:

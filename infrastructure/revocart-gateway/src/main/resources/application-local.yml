@@ -1,50 +1,3 @@
-spring:
-  cloud:
-    gateway:
-      server:
-        webflux:
-          routes:
-            - id: identity-service
-              uri: lb://revocart-identity-service
-              predicates:
-                - Path=/api/v1/auth/**,/api/v1/users/**,/api/v1/admin/staff-users/**,/api/v1/admin/users/**
-            - id: partner-procurement-service
-              uri: lb://revocart-partner-procurement-service
-              predicates:
-                - Path=/api/v1/partners/**,/api/v1/admin/partners/**,/api/v1/admin/procurement/**
-            - id: catalog-search-service
-              uri: lb://revocart-catalog-search-service
-              predicates:
-                - Path=/api/v1/categories/**,/api/v1/brands/**,/api/v1/products/**,/api/v1/search/**,/api/v1/admin/products/**,/api/v1/admin/search/**
-            - id: inventory-refurb-service
-              uri: lb://revocart-inventory-refurb-service
-              predicates:
-                - Path=/api/v1/inventory/**
-            - id: pricing-checkout-service
-              uri: lb://revocart-pricing-checkout-service
-              predicates:
-                - Path=/api/v1/pricing/**,/api/v1/carts/**,/api/v1/checkout/**,/api/v1/admin/pricing/**,/api/v1/admin/promotions/**
-            - id: order-fulfillment-service
-              uri: lb://revocart-order-fulfillment-service
-              predicates:
-                - Path=/api/v1/orders/**,/api/v1/admin/orders/**,/api/v1/webhooks/fulfillment/**
-            - id: payment-service
-              uri: lb://revocart-payment-service
-              predicates:
-                - Path=/api/v1/payments/**,/api/v1/admin/payments/**,/api/v1/admin/partner-payouts/**,/api/v1/webhooks/payments/**
-            - id: operations-service
-              uri: lb://revocart-operations-service
-              predicates:
-                - Path=/api/v1/stores/**,/api/v1/repairs/**,/api/v1/admin/stores/**,/api/v1/admin/workforce/**
-            - id: support-notification-service
-              uri: lb://revocart-support-notification-service
-              predicates:
-                - Path=/api/v1/support/**,/api/v1/notifications/**,/api/v1/webhooks/notifications/**
-            - id: reporting-service
-              uri: lb://revocart-reporting-service
-              predicates:
-                - Path=/api/v1/admin/analytics/**,/api/v1/admin/reports/**
-
 eureka:
   client:
     service-url:
@@ -53,3 +6,29 @@ eureka:
     fetch-registry: true
   instance:
     prefer-ip-address: true
+
+springdoc:
+  swagger-ui:
+    urls:
+      - name: Gateway
+        url: /v3/api-docs
+      - name: M01 Identity & Access
+        url: http://localhost:8081/v3/api-docs
+      - name: M02 Partner & Procurement
+        url: http://localhost:8082/v3/api-docs
+      - name: M03 Catalog & Search
+        url: http://localhost:8083/v3/api-docs
+      - name: M04 Inventory & Refurbishment
+        url: http://localhost:8084/v3/api-docs
+      - name: M05 Pricing & Checkout
+        url: http://localhost:8085/v3/api-docs
+      - name: M06 Order & Fulfillment
+        url: http://localhost:8086/v3/api-docs
+      - name: M07 Payment & Settlement
+        url: http://localhost:8087/v3/api-docs
+      - name: M08 Operations (Repair/Store/Workforce)
+        url: http://localhost:8088/v3/api-docs
+      - name: M09 Support & Notification
+        url: http://localhost:8089/v3/api-docs
+      - name: M10 Reporting & Analytics
+        url: http://localhost:8090/v3/api-docs
