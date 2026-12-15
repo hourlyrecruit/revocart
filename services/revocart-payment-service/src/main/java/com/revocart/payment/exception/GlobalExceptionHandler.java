@@ -37,6 +37,21 @@ public class GlobalExceptionHandler {
                 "Access denied.", request, List.of());
     }
 
+    @ExceptionHandler({org.springframework.web.bind.MissingRequestHeaderException.class, org.springframework.http.converter.HttpMessageNotReadableException.class, org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class})
+    public ResponseEntity<ErrorResponse> handleBadRequest(Exception ex, HttpServletRequest request) {
+        return buildResponse(HttpStatus.BAD_REQUEST, "BAD_REQUEST", "The request is missing a required header or contains an invalid value or JSON body.", request, List.of());
+    }
+
+    @ExceptionHandler(PaymentBusinessException.class)
+    public ResponseEntity<ErrorResponse> handlePaymentBusiness(PaymentBusinessException ex, HttpServletRequest request) {
+        return buildResponse(ex.getStatus(), ex.getCode(), ex.getMessage(), request, List.of());
+    }
+
+    @ExceptionHandler(org.springframework.dao.DataIntegrityViolationException.class)
+    public ResponseEntity<ErrorResponse> handleConflict(org.springframework.dao.DataIntegrityViolationException ex, HttpServletRequest request) {
+        return buildResponse(HttpStatus.CONFLICT, "DATA_CONFLICT", "The request conflicts with an existing financial record.", request, List.of());
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponse> handleUnexpected(Exception ex,
                                                           HttpServletRequest request) {
