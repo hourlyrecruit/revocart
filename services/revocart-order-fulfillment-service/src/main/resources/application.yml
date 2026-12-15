@@ -5,9 +5,9 @@ spring:
   application:
     name: revocart-order-fulfillment-service
   datasource:
-    url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/revocart_order_fulfillment
-    username: ${POSTGRES_USER:revocart}
-    password: ${POSTGRES_PASSWORD:}
+    url: jdbc:postgresql:localhost:5432/revocart_order_fulfillment
+    username: postgres
+    password: test
     hikari:
       maximum-pool-size: 10
       minimum-idle: 2
