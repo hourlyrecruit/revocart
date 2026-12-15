@@ -27,12 +27,36 @@ spring:
     consumer:
       group-id: ${spring.application.name}
       auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
   data:
     redis:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
 
 revocart:
+  pricing:
+    currency: ${PRICING_CURRENCY:INR}
+  checkout:
+    # Tax is applied as a percentage to the discounted merchandise subtotal.
+    # Both defaults are zero until tax and delivery policies are approved.
+    tax-rate-percent: ${CHECKOUT_TAX_RATE_PERCENT:0}
+    shipping-fee: ${CHECKOUT_SHIPPING_FEE:0.00}
+  integrations:
+    catalog-base-url: ${CATALOG_SERVICE_URL:}
+    inventory-base-url: ${INVENTORY_SERVICE_URL:}
+    orders-base-url: ${ORDER_SERVICE_URL:}
+    payments-base-url: ${PAYMENT_SERVICE_URL:}
+    connect-timeout-ms: ${PEER_CONNECT_TIMEOUT_MS:1000}
+    read-timeout-ms: ${PEER_READ_TIMEOUT_MS:3000}
+    reservation-ttl-seconds: ${CHECKOUT_RESERVATION_TTL_SECONDS:900}
+  messaging:
+    payment-topic: ${PAYMENT_STATUS_TOPIC:revocart.payment.status.v1}
+  outbox:
+    poll-interval-ms: ${OUTBOX_POLL_INTERVAL_MS:1000}
   security:
     jwt:
       jwk-set-uri: ${REVOCART_JWT_PUBLIC_KEY_JWK_URI:http://localhost:8081/api/v1/auth/.well-known/jwks.json}

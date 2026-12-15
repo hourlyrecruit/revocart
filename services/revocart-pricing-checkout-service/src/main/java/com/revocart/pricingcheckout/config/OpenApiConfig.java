@@ -14,6 +14,6 @@ public class OpenApiConfig {
                 .info(new Info()
                         .title("RevoCart Pricing, Promotions & Checkout Service")
                         .version("v1")
-                        .description("Module 05: Retail pricing rules, coupons, cashback, buyer cart, and checkout Saga coordination"));
+                        .description("Module 05: Retail pricing, campaigns, coupons, buyer cart, and checkout Saga coordination"));
     }
 }

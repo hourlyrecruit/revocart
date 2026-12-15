@@ -1,0 +1,6 @@
+package com.revocart.orderfulfillment.domain;
+
+public enum OrderStatus {
+    PENDING_PAYMENT, CONFIRMED, PROCESSING_FULFILLMENT, SHIPPED,
+    DELIVERED, RETURN_REQUESTED, RETURN_APPROVED, RETURN_COMPLETED, CANCELLED
+}

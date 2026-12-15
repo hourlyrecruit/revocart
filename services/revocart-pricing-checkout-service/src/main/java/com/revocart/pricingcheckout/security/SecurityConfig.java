@@ -19,6 +19,12 @@ import org.springframework.security.config.annotation.web.configurers.AbstractHt
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
+import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
+import org.springframework.core.convert.converter.Converter;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
@@ -28,6 +34,9 @@ import tools.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.time.Instant;
 import java.util.List;
+import java.util.Collection;
+import java.util.ArrayList;
+import java.util.Map;
 
 @Configuration
 @EnableWebSecurity
@@ -50,15 +59,49 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers("/actuator/health/**", "/actuator/info").permitAll()
                         .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
-                        .requestMatchers("/api/v1/pricing/products/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/pricing/products/**").permitAll()
                         .anyRequest().authenticated()
                 )
-                .oauth2ResourceServer(oauth2 -> oauth2.jwt(jwt -> {}))
+                .oauth2ResourceServer(oauth2 -> oauth2.jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter())))
                 .exceptionHandling(exceptions -> exceptions
                         .authenticationEntryPoint((req, res, ex) -> writeError(req, res, HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "Authentication is required."))
                         .accessDeniedHandler((req, res, ex) -> writeError(req, res, HttpStatus.FORBIDDEN, "FORBIDDEN", "Access denied."))
                 )
                 .build();
+    }
+
+    @Bean
+    public JwtAuthenticationConverter jwtAuthenticationConverter() {
+        JwtGrantedAuthoritiesConverter scopes = new JwtGrantedAuthoritiesConverter();
+        JwtAuthenticationConverter converter = new JwtAuthenticationConverter();
+        converter.setJwtGrantedAuthoritiesConverter(jwt -> {
+            List<GrantedAuthority> authorities = new ArrayList<>(scopes.convert(jwt));
+            addAuthorities(authorities, jwt.getClaim("roles"), true);
+            addAuthorities(authorities, jwt.getClaim("authorities"), false);
+            addAuthorities(authorities, jwt.getClaim("permissions"), false);
+            return authorities;
+        });
+        return converter;
+    }
+
+    private static void addAuthorities(List<GrantedAuthority> target, Object claim, boolean role) {
+        if (claim instanceof Collection<?> values) {
+            values.forEach(value -> addAuthority(target, value, role));
+        } else if (claim instanceof String value) {
+            for (String item : value.split("[ ,]")) addAuthority(target, item, role);
+        } else if (claim instanceof Map<?, ?> map) {
+            map.forEach((key, value) -> {
+                if (Boolean.TRUE.equals(value)) addAuthority(target, key, role);
+            });
+        }
+    }
+
+    private static void addAuthority(List<GrantedAuthority> target, Object value, boolean role) {
+        if (value == null) return;
+        String authority = value.toString().trim();
+        if (authority.isEmpty()) return;
+        if (role && !authority.startsWith("ROLE_")) authority = "ROLE_" + authority;
+        target.add(new SimpleGrantedAuthority(authority));
     }
 
     @Bean

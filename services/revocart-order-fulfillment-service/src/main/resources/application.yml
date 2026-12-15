@@ -29,6 +29,13 @@ spring:
       auto-offset-reset: earliest
 
 revocart:
+  order:
+    return-window-days: ${REVOCART_ORDER_RETURN_WINDOW_DAYS:30}
+    cancellation-cutoff-statuses: ${REVOCART_ORDER_CANCELLATION_CUTOFF_STATUSES:PENDING_PAYMENT,CONFIRMED}
+  carrier:
+    webhook-secret: ${REVOCART_CARRIER_WEBHOOK_SECRET:}
+    signature-header: ${REVOCART_CARRIER_SIGNATURE_HEADER:X-Carrier-Signature}
+    adapter-base-url: ${REVOCART_CARRIER_ADAPTER_BASE_URL:}
   security:
     jwt:
       jwk-set-uri: ${REVOCART_JWT_PUBLIC_KEY_JWK_URI:http://localhost:8081/api/v1/auth/.well-known/jwks.json}
