@@ -103,8 +103,17 @@ class SellingRequestApiSecurityTest {
     }
 
     private RequestPostProcessor token(UUID userId, String role) {
+        List<org.springframework.security.core.authority.SimpleGrantedAuthority> authorities = role.equals("ADMIN")
+                ? List.of(new SimpleGrantedAuthority("ROLE_ADMIN"),
+                        new SimpleGrantedAuthority("STORE_MANAGE"),
+                        new SimpleGrantedAuthority("WORKFORCE_MANAGE"),
+                        new SimpleGrantedAuthority("WORKFORCE_SCHEDULE"),
+                        new SimpleGrantedAuthority("REPAIR_ASSIGN"),
+                        new SimpleGrantedAuthority("REPAIR_DIAGNOSE"),
+                        new SimpleGrantedAuthority("REPAIR_QC"))
+                : List.of(new SimpleGrantedAuthority("ROLE_BUYER"));
         return jwt()
                 .jwt(builder -> builder.subject(userId.toString()).claim("roles", List.of(role)))
-                .authorities(new SimpleGrantedAuthority("ROLE_" + role));
+                .authorities(authorities.toArray(new org.springframework.security.core.authority.SimpleGrantedAuthority[0]));
     }
 }

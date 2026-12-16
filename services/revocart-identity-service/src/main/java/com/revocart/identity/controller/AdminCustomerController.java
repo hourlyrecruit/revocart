@@ -18,7 +18,7 @@ public class AdminCustomerController {
         this.adminCustomerService = adminCustomerService;
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('IDENTITY_STAFF_CREATE', 'IDENTITY_PERM_MANAGE', 'IDENTITY_USER_STATUS', 'IDENTITY_ROLE_PERM_READ', 'IDENTITY_ROLE_PERM_MANAGE', 'IDENTITY_OUTBOX_READ', 'IDENTITY_OUTBOX_REPLAY')")
     @GetMapping
     public ResponseEntity<AdminCustomerService.CustomerPage> listCustomers(
             @RequestParam(required = false) String query,

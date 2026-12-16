@@ -28,9 +28,9 @@ public class InternalRefundController {
     }
 
     @PostMapping
-    public ResponseEntity<PaymentService.RefundResponse> createRefund(
+    public ResponseEntity<com.revocart.payment.dto.response.RefundResponse> createRefund(
             @RequestHeader(value = "X-Internal-Token", required = false) String token,
-            @RequestBody PaymentService.InternalRefundRequest request) {
+            @RequestBody com.revocart.payment.dto.request.InternalRefundRequest request) {
         verify(token);
         return ResponseEntity.status(HttpStatus.CREATED).body(paymentService.createRefundInternal(request));
     }

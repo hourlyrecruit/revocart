@@ -417,7 +417,7 @@ public class PricingRepository {
                 }
             }
             BigDecimal taxable = pl.afterPromotion().subtract(share).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
-            BigDecimal tax = taxable.multiply(BigDecimal.valueOf(pl.taxRate().gstRate()))
+            BigDecimal tax = taxable.multiply(pl.taxRate().gstRate())
                     .divide(HUNDRED, 2, RoundingMode.HALF_UP);
             BigDecimal cgst = BigDecimal.ZERO;
             BigDecimal sgst = BigDecimal.ZERO;

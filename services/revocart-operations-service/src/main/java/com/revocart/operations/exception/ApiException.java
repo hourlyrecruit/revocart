@@ -2,22 +2,17 @@ package com.revocart.operations.exception;
 
 import org.springframework.http.HttpStatus;
 
-public class ApiException extends RuntimeException {
-
-    private final HttpStatus status;
-    private final String code;
+public class ApiException extends com.revocart.common.error.ApiException {
 
     public ApiException(HttpStatus status, String code, String message) {
-        super(message);
-        this.status = status;
-        this.code = code;
+        super(status, code, message);
     }
 
     public HttpStatus getStatus() {
-        return status;
+        return status();
     }
 
     public String getCode() {
-        return code;
+        return code();
     }
 }

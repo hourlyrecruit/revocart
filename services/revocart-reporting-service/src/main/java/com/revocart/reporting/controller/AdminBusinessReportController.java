@@ -18,7 +18,7 @@ import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/admin/reports")
-@PreAuthorize("hasRole('ADMIN')")
+@PreAuthorize("hasAnyAuthority('ANALYTICS_SALES_READ', 'ANALYTICS_INVENTORY_READ', 'ANALYTICS_REPAIR_READ', 'ANALYTICS_SUPPORT_READ', 'ANALYTICS_FINANCE_READ', 'REPORT_EXPORT', 'REPORT_READ')")
 public class AdminBusinessReportController {
 
     private final BusinessReportService reportService;
@@ -57,7 +57,7 @@ public class AdminBusinessReportController {
             @RequestParam(required = false) String to,
             @RequestParam(required = false) UUID categoryId,
             @RequestParam(required = false) UUID storeId) {
-        BusinessReportService.ExportFile file = reportService.export(reportType, format, from, to, categoryId, storeId);
+        com.revocart.reporting.dto.response.ExportFile file = reportService.export(reportType, format, from, to, categoryId, storeId);
         return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType(file.contentType()))
                 .header(HttpHeaders.CONTENT_DISPOSITION,

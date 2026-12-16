@@ -63,9 +63,7 @@ public final class AcquisitionStatus {
         map.put(CONTACTED, Set.of(VISIT_SCHEDULED, CUSTOMER_UNAVAILABLE, REJECTED, CUSTOMER_CANCELLED));
         map.put(VISIT_SCHEDULED, Set.of(INSPECTION_IN_PROGRESS, CUSTOMER_UNAVAILABLE, REJECTED, CUSTOMER_CANCELLED));
         map.put(INSPECTION_IN_PROGRESS, Set.of(INSPECTION_COMPLETED, INSPECTION_FAILED, CUSTOMER_CANCELLED));
-        map.put(INSPECTION_COMPLETED, Set.of(OFFER_MADE, REJECTED, CUSTOMER_CANCELLED));
-        map.put(OFFER_MADE, Set.of(CUSTOMER_ACCEPTED, OFFER_DECLINED, CUSTOMER_CANCELLED));
-        map.put(CUSTOMER_ACCEPTED, Set.of(DEVICE_COLLECTED));
+        map.put(INSPECTION_COMPLETED, Set.of(DEVICE_COLLECTED, REJECTED, CUSTOMER_CANCELLED));
         map.put(DEVICE_COLLECTED, Set.of(PAYMENT_PENDING));
         map.put(PAYMENT_PENDING, Set.of(PAYMENT_COMPLETED, PAYMENT_FAILED));
         map.put(PAYMENT_FAILED, Set.of(PAYMENT_PENDING, CUSTOMER_UNAVAILABLE));
@@ -75,7 +73,6 @@ public final class AcquisitionStatus {
         map.put(CUSTOMER_CANCELLED, Set.of());
         map.put(CUSTOMER_UNAVAILABLE, Set.of());
         map.put(VISIT_RESCHEDULED, Set.of(VISIT_SCHEDULED, CUSTOMER_CANCELLED, CUSTOMER_UNAVAILABLE));
-        map.put(OFFER_DECLINED, Set.of());
         map.put(INSPECTION_FAILED, Set.of());
         return map;
     }
@@ -128,6 +125,6 @@ public final class AcquisitionStatus {
 
     public static boolean canCustomerCancel(String status) {
         return Set.of(SUBMITTED, UNDER_REVIEW, CONTACT_PENDING, CONTACTED, VISIT_SCHEDULED,
-                INSPECTION_IN_PROGRESS, INSPECTION_COMPLETED, OFFER_MADE).contains(status);
+                INSPECTION_IN_PROGRESS, INSPECTION_COMPLETED).contains(status);
     }
 }

@@ -52,7 +52,7 @@ public class SecurityConfig {
                         .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
                         .requestMatchers("/api/v1/webhooks/notifications/**").permitAll()
                         .requestMatchers("/internal/**").permitAll()
-                        .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
+                        .requestMatchers("/api/v1/admin/**").hasAnyAuthority("SUPPORT_READ", "SUPPORT_ESCALATE", "RETURN_APPROVE")
                         .anyRequest().authenticated()
                 )
                 .oauth2ResourceServer(oauth2 -> oauth2.jwt(jwt -> jwt.jwtAuthenticationConverter(new RevocartJwtAuthenticationConverter())))

@@ -1,5 +1,11 @@
 package com.revocart.operations.controller;
 
+import com.revocart.operations.dto.request.RescheduleRequest;
+import com.revocart.operations.dto.request.UpdateStatusRequest;
+import com.revocart.operations.dto.response.AppointmentResponse;
+import com.revocart.operations.dto.response.AppointmentSummary;
+import com.revocart.operations.dto.response.PageResponse;
+
 import com.revocart.operations.service.AppointmentService;
 import com.revocart.operations.service.SellingRequestService;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -22,7 +28,7 @@ import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/admin/appointments")
-@PreAuthorize("hasRole('ADMIN')")
+@PreAuthorize("hasAnyAuthority('STORE_MANAGE', 'WORKFORCE_MANAGE', 'WORKFORCE_SCHEDULE', 'REPAIR_ASSIGN', 'REPAIR_DIAGNOSE', 'REPAIR_QC')")
 public class AdminAppointmentController {
 
     private final AppointmentService appointmentService;
@@ -35,7 +41,7 @@ public class AdminAppointmentController {
     }
 
     @GetMapping
-    public ResponseEntity<AppointmentService.PageResponse<AppointmentService.AppointmentSummary>> list(
+    public ResponseEntity<PageResponse<AppointmentSummary>> list(
             @RequestParam(required = false) String status,
             @RequestParam(required = false) UUID storeId,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
@@ -47,18 +53,18 @@ public class AdminAppointmentController {
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<AppointmentService.AppointmentResponse> get(@PathVariable UUID id) {
+    public ResponseEntity<AppointmentResponse> get(@PathVariable UUID id) {
         return ResponseEntity.ok(appointmentService.getAdmin(id));
     }
 
     @PatchMapping("/{id}/reschedule")
-    public ResponseEntity<AppointmentService.AppointmentResponse> reschedule(
+    public ResponseEntity<AppointmentResponse> reschedule(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID id,
             @RequestBody RescheduleBody body) {
         UUID actorId = UUID.fromString(jwt.getSubject());
-        AppointmentService.AppointmentResponse response = appointmentService.rescheduleAdmin(actorId, id,
-                new AppointmentService.RescheduleRequest(body.scheduledStart(), body.scheduledEnd(),
+        AppointmentResponse response = appointmentService.rescheduleAdmin(actorId, id,
+                new RescheduleRequest(body.scheduledStart(), body.scheduledEnd(),
                         body.storeId(), null, null, null, null, null, body.notes(), body.reason(),
                         actorId, "ADMIN", null, null, null));
         if (response.sellingRequestId() != null) {
@@ -76,12 +82,12 @@ public class AdminAppointmentController {
     }
 
     @PatchMapping("/{id}/status")
-    public ResponseEntity<AppointmentService.AppointmentResponse> updateStatus(
+    public ResponseEntity<AppointmentResponse> updateStatus(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID id,
-            @RequestBody AppointmentService.UpdateStatusRequest request) {
+            @RequestBody UpdateStatusRequest request) {
         UUID actorId = UUID.fromString(jwt.getSubject());
-        AppointmentService.AppointmentResponse response = appointmentService.updateStatusAdmin(actorId, id, request);
+        AppointmentResponse response = appointmentService.updateStatusAdmin(actorId, id, request);
         if (response.sellingRequestId() != null) {
             Map<String, Object> payload = new LinkedHashMap<>();
             payload.put("appointmentId", id.toString());

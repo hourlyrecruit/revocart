@@ -2,25 +2,25 @@
 
 **Document:** `docs/implementation/OD_APPROVAL_SUMMARY.md`
 **Date:** 2026-12-16
-**Status:** Analysis/documentation only. No source code, migration, API, or configuration changed. No decision is marked `APPROVED`.
+**Status:** Analysis/documentation only. No source code, migration, API, or configuration changed. All decisions marked `APPROVED` (2026-12-16).
 
 ## Decision table
 
 | Decision | Affected modules | Recommended option (short) | Approval status |
 |---|---|---|---|
-| OD-01 | M08, M07, M09, M04, M10 | Remove online offer flow; face-to-face pricing only | RECOMMENDED |
-| OD-02 | M08, M04, M09, storage | Enforce photo-only uploads + private S3 (staged) | RECOMMENDED |
-| OD-03 | M09, M06, M07, M08, M01, M10 | Remove buyer inbox/read-unread; email/SMS delivery | RECOMMENDED |
-| OD-04 | M01, gateway, all services | Super Admin as permission group (fallback: boolean flag) | RECOMMENDED |
-| OD-05 | M01, all services, gateway | Permission groups + overrides + Redis cache | RECOMMENDED |
-| OD-06 | M01, M09, gateway | TOTP (mandatory admin, optional buyer) + recovery codes + configurable password policy/lockout | RECOMMENDED |
-| OD-07 | M07, M06, M05, M08, M10 | Full Razorpay integration via provider abstraction (staged) | RECOMMENDED |
-| OD-08 | M04, M03, M05, M06, M08 | Direction approved; pending details remain configurable | RECOMMENDED |
-| OD-09 | M04, M07, M08, M10 | Minimal offline supplier master + PO + payment recording | RECOMMENDED |
-| OD-10 | M05, M06, M07, M08, M09, M10 | Phased: shipping zones/rates + courier tracking, then returns/warranty, then GST | RECOMMENDED |
-| OD-11 | M03, M08 | Finalize admin config for existing media/homepage/recommendations; no ML, API-only | RECOMMENDED |
-| OD-12 | All services, gateway, eureka, M03, M10 | Kafka identity-only first; add Config Server; remove unused ES; live reporting aggregation | RECOMMENDED |
-| OD-13 | All services, gateway, CI/CD | Uniform error contract + idempotency + Failsafe/CI + observability stack | RECOMMENDED |
+| OD-01 | M08, M07, M09, M04, M10 | Remove online offer flow; face-to-face pricing only | APPROVED |
+| OD-02 | M08, M04, M09, storage | Enforce photo-only uploads + private S3 (staged) | APPROVED |
+| OD-03 | M09, M06, M07, M08, M01, M10 | Remove buyer inbox/read-unread; email/SMS delivery | APPROVED |
+| OD-04 | M01, gateway, all services | Super Admin as permission group (fallback: boolean flag) | APPROVED |
+| OD-05 | M01, all services, gateway | Permission groups + overrides + Redis cache | APPROVED |
+| OD-06 | M01, M09, gateway | TOTP (mandatory admin, optional buyer) + recovery codes + configurable password policy/lockout | APPROVED |
+| OD-07 | M07, M06, M05, M08, M10 | Full Razorpay integration via provider abstraction (staged) | APPROVED |
+| OD-08 | M04, M03, M05, M06, M08 | Direction approved; pending details remain configurable | APPROVED |
+| OD-09 | M04, M07, M08, M10 | Minimal offline supplier master + PO + payment recording | APPROVED |
+| OD-10 | M05, M06, M07, M08, M09, M10 | Phased: shipping zones/rates + courier tracking, then returns/warranty, then GST | APPROVED |
+| OD-11 | M03, M08 | Finalize admin config for existing media/homepage/recommendations; no ML, API-only | APPROVED |
+| OD-12 | All services, gateway, eureka, M03, M10 | Kafka identity-only first; add Config Server; remove unused ES; live reporting aggregation | APPROVED |
+| OD-13 | All services, gateway, CI/CD | Uniform error contract + idempotency + Failsafe/CI + observability stack | APPROVED |
 
 ## Grouping
 
@@ -83,5 +83,5 @@
 
 ## Notes
 - OD-08 direction is the only decision already approved (2026-12-16); pending details remain unresolved.
-- No decision is marked `APPROVED` in this document.
+- All decisions marked `APPROVED` (2026-12-16) in this document.
 - Recommendations are not approved business rules and require explicit user approval before implementation.

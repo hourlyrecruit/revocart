@@ -31,6 +31,11 @@ spring:
 revocart:
   internal:
     token: ${REVOCART_INTERNAL_TOKEN:revocart-local-internal-token}
+  order:
+    # OD-08 pending: payment-failure action (KEEP_PENDING, CANCEL, RETRY_RESERVATION). Default KEEP_PENDING.
+    payment-failure-action: ${REVOCART_PAYMENT_FAILURE_ACTION:KEEP_PENDING}
+    # OD-08 pending: late-payment-after-expiry action (REJECT, GRACE_RE_RESERVE, ALLOW_NEW_RESERVATION). Default REJECT.
+    late-payment-action: ${REVOCART_LATE_PAYMENT_ACTION:REJECT}
   services:
     inventory-url: ${REVOCART_INVENTORY_URL:http://localhost:8084}
     payment-url: ${REVOCART_PAYMENT_URL:http://localhost:8087}

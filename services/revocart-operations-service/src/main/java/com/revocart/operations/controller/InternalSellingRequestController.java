@@ -1,5 +1,7 @@
 package com.revocart.operations.controller;
 
+import com.revocart.operations.dto.response.AdminDetail;
+
 import com.revocart.operations.exception.ApiException;
 import com.revocart.operations.service.SellingRequestService;
 import org.springframework.beans.factory.annotation.Value;
@@ -37,7 +39,7 @@ public class InternalSellingRequestController {
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<SellingRequestService.AdminDetail> get(
+    public ResponseEntity<AdminDetail> get(
             @RequestHeader(value = "X-Internal-Token", required = false) String token,
             @PathVariable UUID id) {
         verify(token);

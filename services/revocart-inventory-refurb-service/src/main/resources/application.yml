@@ -39,6 +39,10 @@ revocart:
     # OD-08 leaves the business TTL configurable; this is an operational default, not a final policy.
     reservation-ttl: ${REVOCART_RESERVATION_TTL:PT15M}
     reservation-expiry-scan-ms: ${REVOCART_RESERVATION_SCAN_MS:60000}
+    # OD-08 pending: transfer approval mode (IMMEDIATE or APPROVAL). Default IMMEDIATE.
+    transfer-approval-mode: ${REVOCART_TRANSFER_APPROVAL_MODE:IMMEDIATE}
+    # OD-08 pending: low-stock alert delivery channel (EMAIL, SMS, IN_APP). Default IN_APP.
+    low-stock-alert-channel: ${REVOCART_LOW_STOCK_ALERT_CHANNEL:IN_APP}
   services:
     catalog-url: ${REVOCART_CATALOG_URL:http://localhost:8083}
   security:

@@ -30,7 +30,7 @@ public class PaymentController {
 
     @PreAuthorize("hasRole('BUYER')")
     @GetMapping("/payments")
-    public ResponseEntity<PaymentService.PageResponse<PaymentService.PurchasePaymentResponse>> listPurchase(
+    public ResponseEntity<com.revocart.payment.dto.response.PageResponse<com.revocart.payment.dto.response.PurchasePaymentResponse>> listPurchase(
             @AuthenticationPrincipal Jwt jwt,
             @RequestParam(required = false) String status,
             @RequestParam(defaultValue = "0") int page,
@@ -41,7 +41,7 @@ public class PaymentController {
 
     @PreAuthorize("hasRole('BUYER')")
     @GetMapping("/payments/{id}")
-    public ResponseEntity<PaymentService.PurchasePaymentResponse> getPurchase(
+    public ResponseEntity<com.revocart.payment.dto.response.PurchasePaymentResponse> getPurchase(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID id) {
         return ResponseEntity.ok(paymentService.getPurchaseOwn(UUID.fromString(jwt.getSubject()), id));
@@ -49,26 +49,26 @@ public class PaymentController {
 
     @PreAuthorize("hasRole('BUYER')")
     @PostMapping("/payments")
-    public ResponseEntity<PaymentService.PurchasePaymentResponse> createPurchase(
+    public ResponseEntity<com.revocart.payment.dto.response.PurchasePaymentResponse> createPurchase(
             @AuthenticationPrincipal Jwt jwt,
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
-            @RequestBody PaymentService.CreatePaymentRequest request) {
+            @RequestBody com.revocart.payment.dto.request.CreatePaymentRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(paymentService.createPurchasePayment(UUID.fromString(jwt.getSubject()), request, idempotencyKey));
     }
 
     @PreAuthorize("hasRole('BUYER')")
     @PostMapping("/payments/{id}/verify")
-    public ResponseEntity<PaymentService.PurchasePaymentResponse> verifyPurchase(
+    public ResponseEntity<com.revocart.payment.dto.response.PurchasePaymentResponse> verifyPurchase(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID id,
-            @RequestBody PaymentService.VerifyPaymentRequest request) {
+            @RequestBody com.revocart.payment.dto.request.VerifyPaymentRequest request) {
         return ResponseEntity.ok(paymentService.verifyPurchasePayment(UUID.fromString(jwt.getSubject()), id, request));
     }
 
     @PreAuthorize("hasRole('BUYER')")
     @GetMapping("/payments/{id}/refunds")
-    public ResponseEntity<List<PaymentService.RefundResponse>> listRefunds(
+    public ResponseEntity<List<com.revocart.payment.dto.response.RefundResponse>> listRefunds(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID id) {
         return ResponseEntity.ok(paymentService.listRefundsOwn(UUID.fromString(jwt.getSubject()), id));
@@ -76,7 +76,7 @@ public class PaymentController {
 
     @PreAuthorize("hasRole('BUYER')")
     @GetMapping("/selling-payments")
-    public ResponseEntity<PaymentService.PageResponse<PaymentService.SellingPaymentResponse>> listSelling(
+    public ResponseEntity<com.revocart.payment.dto.response.PageResponse<com.revocart.payment.dto.response.SellingPaymentResponse>> listSelling(
             @AuthenticationPrincipal Jwt jwt,
             @RequestParam(required = false) UUID requestId,
             @RequestParam(required = false) String status,

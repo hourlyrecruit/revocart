@@ -20,6 +20,9 @@
     <description>RevoCart Domain-Oriented Microservices Backend (9 Approved Business Modules + Infrastructure)</description>
 
     <modules>
+        <!-- Shared Cross-Cutting Library -->
+        <module>infrastructure/revocart-common</module>
+
         <!-- Infrastructure Applications -->
         <module>infrastructure/revocart-eureka</module>
         <module>infrastructure/revocart-gateway</module>

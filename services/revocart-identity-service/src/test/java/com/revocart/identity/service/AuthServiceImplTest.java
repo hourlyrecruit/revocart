@@ -26,9 +26,13 @@ import com.revocart.identity.repository.RolePermissionRepository;
 import com.revocart.identity.repository.RoleRepository;
 import com.revocart.identity.repository.UserAccountRepository;
 import com.revocart.identity.repository.UserPermissionRepository;
+import com.revocart.identity.repository.PasswordHistoryRepository;
 import com.revocart.identity.repository.UserRoleRepository;
 import com.revocart.identity.security.JwtTokenProvider;
 import com.revocart.identity.security.PublicRole;
+import com.revocart.identity.service.MfaService;
+import com.revocart.identity.service.PasswordBreachService;
+import com.revocart.identity.service.PermissionGroupService;
 import com.revocart.identity.service.impl.AuthServiceImpl;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -85,6 +89,14 @@ class AuthServiceImplTest {
     private PasswordEncoder passwordEncoder;
     @Mock
     private JwtTokenProvider jwtTokenProvider;
+    @Mock
+    private PermissionGroupService permissionGroupService;
+    @Mock
+    private PasswordHistoryRepository passwordHistoryRepository;
+    @Mock
+    private PasswordBreachService passwordBreachService;
+    @Mock
+    private MfaService mfaService;
 
     private AuthServiceImpl authService;
 
@@ -102,7 +114,11 @@ class AuthServiceImplTest {
                 outboxService,
                 passwordEncoder,
                 jwtTokenProvider,
-                new IdentityProperties()
+                new IdentityProperties(),
+                permissionGroupService,
+                passwordHistoryRepository,
+                passwordBreachService,
+                mfaService
         );
 
         when(userAccountRepository.save(any(UserAccount.class))).thenAnswer(invocation -> {
@@ -115,6 +131,8 @@ class AuthServiceImplTest {
         when(jwtTokenProvider.issueAccessToken(any(UserAccount.class), anyList(), anyList()))
                 .thenReturn("signed-access-token");
         when(jwtTokenProvider.getAccessTokenTtlSeconds()).thenReturn(900L);
+        when(permissionGroupService.effectivePermissions(any())).thenReturn(List.of());
+        when(passwordBreachService.isBreached(anyString())).thenReturn(false);
     }
 
     @Test
@@ -260,6 +278,8 @@ class AuthServiceImplTest {
         ReflectionTestUtils.setField(directGrant, "permission", permission("IDENTITY_STAFF_CREATE"));
         when(userPermissionRepository.findByUserIdWithPermission(user.getId()))
                 .thenReturn(List.of(directGrant));
+        when(permissionGroupService.effectivePermissions(user.getId()))
+                .thenReturn(List.of("IDENTITY_STAFF_CREATE"));
 
         authService.login(new LoginRequest(user.getEmail(), "StrongPassword!123", null));
 

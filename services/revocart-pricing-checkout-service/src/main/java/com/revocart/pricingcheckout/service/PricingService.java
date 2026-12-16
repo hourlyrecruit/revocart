@@ -73,10 +73,6 @@ public interface PricingService {
 
     void cancelCoupon(String checkoutReference);
 
-    void confirmCoupon(String checkoutReference, UUID orderId);
-
-    void cancelCoupon(String checkoutReference);
-
     // Domain records (preserved)
     record TaxRate(String hsnSac, BigDecimal gstRate) {
     }
@@ -113,6 +109,10 @@ public interface PricingService {
                           BigDecimal couponDiscount, TaxRate taxRate, BigDecimal taxableAmount) {
             this(input, baseAmount, promotionDiscount, couponDiscount, taxRate, taxableAmount,
                     BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO);
+        }
+
+        public BigDecimal afterPromotion() {
+            return baseAmount.subtract(promotionDiscount).max(BigDecimal.ZERO);
         }
     }
 

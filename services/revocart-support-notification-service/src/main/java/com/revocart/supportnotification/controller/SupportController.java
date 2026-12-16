@@ -28,7 +28,7 @@ public class SupportController {
     }
 
     @GetMapping
-    public ResponseEntity<SupportService.PageResponse<SupportService.TicketSummary>> list(
+    public ResponseEntity<com.revocart.supportnotification.dto.response.PageResponse<com.revocart.supportnotification.dto.response.TicketSummary>> list(
             @AuthenticationPrincipal Jwt jwt,
             @RequestParam(required = false) String status,
             @RequestParam(defaultValue = "0") int page,
@@ -37,25 +37,25 @@ public class SupportController {
     }
 
     @PostMapping
-    public ResponseEntity<SupportService.TicketDetail> create(
+    public ResponseEntity<com.revocart.supportnotification.dto.response.TicketDetail> create(
             @AuthenticationPrincipal Jwt jwt,
-            @RequestBody SupportService.CreateTicketRequest request) {
+            @RequestBody com.revocart.supportnotification.dto.request.CreateTicketRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(supportService.createTicket(UUID.fromString(jwt.getSubject()), request));
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<SupportService.TicketDetail> get(
+    public ResponseEntity<com.revocart.supportnotification.dto.response.TicketDetail> get(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID id) {
         return ResponseEntity.ok(supportService.getOwn(UUID.fromString(jwt.getSubject()), id));
     }
 
     @PostMapping("/{id}/messages")
-    public ResponseEntity<SupportService.TicketDetail> addMessage(
+    public ResponseEntity<com.revocart.supportnotification.dto.response.TicketDetail> addMessage(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID id,
-            @RequestBody SupportService.AddMessageRequest request) {
+            @RequestBody com.revocart.supportnotification.dto.request.AddMessageRequest request) {
         return ResponseEntity.ok(supportService.addOwnMessage(UUID.fromString(jwt.getSubject()), id, request.message()));
     }
 }

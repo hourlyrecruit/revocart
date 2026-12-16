@@ -61,7 +61,7 @@ public class SecurityConfig {
                                 "/api/v1/auth/token/refresh",
                                 "/api/v1/auth/.well-known/jwks.json"
                         ).permitAll()
-                        .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
+                        .requestMatchers("/api/v1/admin/**").hasAnyAuthority("IDENTITY_STAFF_CREATE", "IDENTITY_PERM_MANAGE", "IDENTITY_USER_STATUS", "IDENTITY_ROLE_PERM_READ", "IDENTITY_ROLE_PERM_MANAGE", "IDENTITY_OUTBOX_READ", "IDENTITY_OUTBOX_REPLAY")
                         .requestMatchers("/internal/**").permitAll()
                         .anyRequest().authenticated()
                 )

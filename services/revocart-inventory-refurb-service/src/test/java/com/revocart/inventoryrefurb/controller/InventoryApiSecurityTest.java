@@ -139,8 +139,16 @@ class InventoryApiSecurityTest {
     }
 
     private RequestPostProcessor token(UUID userId, String role) {
+        List<org.springframework.security.core.authority.SimpleGrantedAuthority> authorities = role.equals("ADMIN")
+                ? List.of(new SimpleGrantedAuthority("ROLE_ADMIN"),
+                        new SimpleGrantedAuthority("INVENTORY_ADJUST"),
+                        new SimpleGrantedAuthority("INVENTORY_TRANSFER"),
+                        new SimpleGrantedAuthority("REFURB_INTAKE"),
+                        new SimpleGrantedAuthority("REFURB_TECH"),
+                        new SimpleGrantedAuthority("QUALITY_APPROVE"))
+                : List.of(new SimpleGrantedAuthority("ROLE_BUYER"));
         return jwt()
                 .jwt(builder -> builder.subject(userId.toString()).claim("roles", List.of(role)))
-                .authorities(new SimpleGrantedAuthority("ROLE_" + role));
+                .authorities(authorities.toArray(new org.springframework.security.core.authority.SimpleGrantedAuthority[0]));
     }
 }

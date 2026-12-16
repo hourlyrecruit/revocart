@@ -55,6 +55,23 @@ public class OrderInternalClient {
         }
     }
 
+    public void cancelOrder(UUID orderId, String reason) {
+        try {
+            client.post()
+                    .uri("/internal/v1/orders/{id}/cancel", orderId)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(Map.of("reason", reason == null ? "" : reason))
+                    .retrieve()
+                    .toBodilessEntity();
+        } catch (RestClientResponseException ex) {
+            throw new ApiException(HttpStatus.BAD_GATEWAY, "ORDER_CANCELLATION_FAILED",
+                    "Payment failure could not cancel the order.");
+        } catch (ResourceAccessException ex) {
+            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "ORDER_SERVICE_UNAVAILABLE",
+                    "Order service is currently unavailable.");
+        }
+    }
+
     public void confirmOrderPayment(UUID orderId, UUID paymentId, String paymentReference, UUID actorId) {
         try {
             client.post()

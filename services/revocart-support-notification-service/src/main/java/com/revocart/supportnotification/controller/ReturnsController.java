@@ -28,9 +28,9 @@ public class ReturnsController {
 
     @PreAuthorize("hasRole('BUYER')")
     @PostMapping("/api/v1/returns")
-    public ResponseEntity<ReturnsService.ReturnDetail> create(
+    public ResponseEntity<com.revocart.supportnotification.dto.response.ReturnDetail> create(
             @AuthenticationPrincipal Jwt jwt,
-            @RequestBody ReturnsService.CreateReturnRequest request) {
+            @RequestBody com.revocart.supportnotification.dto.request.CreateReturnRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(returnsService.createReturn(UUID.fromString(jwt.getSubject()), request));
     }
@@ -46,7 +46,7 @@ public class ReturnsController {
 
     @PreAuthorize("hasRole('BUYER')")
     @GetMapping("/api/v1/returns/{id}")
-    public ResponseEntity<ReturnsService.ReturnDetail> getOwn(
+    public ResponseEntity<com.revocart.supportnotification.dto.response.ReturnDetail> getOwn(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID id) {
         return ResponseEntity.ok(returnsService.getOwn(UUID.fromString(jwt.getSubject()), id));
@@ -54,38 +54,38 @@ public class ReturnsController {
 
     @PreAuthorize("hasRole('BUYER')")
     @PostMapping("/api/v1/returns/{id}/cancel")
-    public ResponseEntity<ReturnsService.ReturnDetail> cancelOwn(
+    public ResponseEntity<com.revocart.supportnotification.dto.response.ReturnDetail> cancelOwn(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID id) {
         return ResponseEntity.ok(returnsService.cancelOwn(UUID.fromString(jwt.getSubject()), id));
     }
 
     @GetMapping("/api/v1/return-policies/effective")
-    public ResponseEntity<ReturnsService.ReturnPolicyResponse> effectivePolicy(
+    public ResponseEntity<com.revocart.supportnotification.dto.response.ReturnPolicyResponse> effectivePolicy(
             @RequestParam UUID categoryId,
             @RequestParam(required = false) String date) {
         return ResponseEntity.ok(returnsService.getEffectivePolicy(categoryId, date));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @GetMapping("/api/v1/admin/return-policies")
-    public ResponseEntity<List<ReturnsService.ReturnPolicyResponse>> listPolicies(
+    public ResponseEntity<List<com.revocart.supportnotification.dto.response.ReturnPolicyResponse>> listPolicies(
             @RequestParam(required = false) UUID categoryId) {
         return ResponseEntity.ok(returnsService.listPolicies(categoryId));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @PostMapping("/api/v1/admin/return-policies")
-    public ResponseEntity<ReturnsService.ReturnPolicyResponse> createPolicy(
+    public ResponseEntity<com.revocart.supportnotification.dto.response.ReturnPolicyResponse> createPolicy(
             @AuthenticationPrincipal Jwt jwt,
-            @RequestBody ReturnsService.ReturnPolicyRequest request) {
+            @RequestBody com.revocart.supportnotification.dto.request.ReturnPolicyRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(returnsService.createPolicy(actor(jwt), request));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @PostMapping("/api/v1/admin/return-policies/{id}/active")
-    public ResponseEntity<ReturnsService.ReturnPolicyResponse> setPolicyActive(
+    public ResponseEntity<com.revocart.supportnotification.dto.response.ReturnPolicyResponse> setPolicyActive(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID id,
             @RequestBody Map<String, Object> body) {
@@ -93,7 +93,7 @@ public class ReturnsController {
                 Boolean.TRUE.equals(body.get("active"))));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @GetMapping("/api/v1/admin/returns")
     public ResponseEntity<Map<String, Object>> listAdmin(
             @RequestParam(required = false) String status,
@@ -103,24 +103,24 @@ public class ReturnsController {
         return ResponseEntity.ok(returnsService.listAdmin(status, orderId, page, size));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @GetMapping("/api/v1/admin/returns/{id}")
-    public ResponseEntity<ReturnsService.ReturnDetail> getAdmin(@PathVariable UUID id) {
+    public ResponseEntity<com.revocart.supportnotification.dto.response.ReturnDetail> getAdmin(@PathVariable UUID id) {
         return ResponseEntity.ok(returnsService.getAdmin(id));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @PostMapping("/api/v1/admin/returns/{id}/pickup")
-    public ResponseEntity<ReturnsService.ReturnDetail> schedulePickup(
+    public ResponseEntity<com.revocart.supportnotification.dto.response.ReturnDetail> schedulePickup(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID id,
-            @RequestBody ReturnsService.SchedulePickupRequest request) {
+            @RequestBody com.revocart.supportnotification.dto.request.SchedulePickupRequest request) {
         return ResponseEntity.ok(returnsService.schedulePickup(actor(jwt), id, request));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @PostMapping("/api/v1/admin/returns/{id}/received")
-    public ResponseEntity<ReturnsService.ReturnDetail> markReceived(
+    public ResponseEntity<com.revocart.supportnotification.dto.response.ReturnDetail> markReceived(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID id,
             @RequestBody(required = false) Map<String, Object> body) {
@@ -128,27 +128,27 @@ public class ReturnsController {
         return ResponseEntity.ok(returnsService.markReceived(actor(jwt), id, note));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @PostMapping("/api/v1/admin/returns/{id}/inspections")
-    public ResponseEntity<ReturnsService.ReturnDetail> inspect(
+    public ResponseEntity<com.revocart.supportnotification.dto.response.ReturnDetail> inspect(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID id,
-            @RequestBody ReturnsService.InspectionRequest request) {
+            @RequestBody com.revocart.supportnotification.dto.request.InspectionRequest request) {
         return ResponseEntity.ok(returnsService.inspect(actor(jwt), id, request));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @PostMapping("/api/v1/admin/returns/{id}/decision")
-    public ResponseEntity<ReturnsService.ReturnDetail> decide(
+    public ResponseEntity<com.revocart.supportnotification.dto.response.ReturnDetail> decide(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID id,
-            @RequestBody ReturnsService.DecisionRequest request) {
+            @RequestBody com.revocart.supportnotification.dto.request.DecisionRequest request) {
         return ResponseEntity.ok(returnsService.decide(actor(jwt), id, request));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @PostMapping("/api/v1/admin/returns/{id}/refund")
-    public ResponseEntity<ReturnsService.ReturnDetail> processRefund(
+    public ResponseEntity<com.revocart.supportnotification.dto.response.ReturnDetail> processRefund(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID id) {
         return ResponseEntity.ok(returnsService.processRefund(actor(jwt), id));

@@ -1,5 +1,10 @@
 package com.revocart.operations.controller;
 
+import com.revocart.operations.dto.request.UpsertAppointmentRequest;
+import com.revocart.operations.dto.response.AppointmentResponse;
+import com.revocart.operations.dto.response.SlotResponse;
+import com.revocart.operations.dto.response.StoreResponse;
+
 import com.revocart.operations.exception.ApiException;
 import com.revocart.operations.service.AppointmentService;
 import com.revocart.operations.service.StoreService;
@@ -39,15 +44,15 @@ public class InternalAppointmentController {
     }
 
     @PostMapping("/appointments")
-    public ResponseEntity<AppointmentService.AppointmentResponse> upsert(
+    public ResponseEntity<AppointmentResponse> upsert(
             @RequestHeader(value = "X-Internal-Token", required = false) String token,
-            @RequestBody AppointmentService.UpsertAppointmentRequest request) {
+            @RequestBody UpsertAppointmentRequest request) {
         verify(token);
         return ResponseEntity.status(HttpStatus.CREATED).body(appointmentService.upsertInternal(request));
     }
 
     @GetMapping("/appointments/by-request/{sellingRequestId}")
-    public ResponseEntity<AppointmentService.AppointmentResponse> byRequest(
+    public ResponseEntity<AppointmentResponse> byRequest(
             @RequestHeader(value = "X-Internal-Token", required = false) String token,
             @PathVariable UUID sellingRequestId) {
         verify(token);
@@ -63,7 +68,7 @@ public class InternalAppointmentController {
     }
 
     @GetMapping("/stores/{id}")
-    public ResponseEntity<StoreService.StoreResponse> store(
+    public ResponseEntity<StoreResponse> store(
             @RequestHeader(value = "X-Internal-Token", required = false) String token,
             @PathVariable UUID id) {
         verify(token);
@@ -71,7 +76,7 @@ public class InternalAppointmentController {
     }
 
     @GetMapping("/stores/{id}/slots")
-    public ResponseEntity<List<StoreService.SlotResponse>> slots(
+    public ResponseEntity<List<SlotResponse>> slots(
             @RequestHeader(value = "X-Internal-Token", required = false) String token,
             @PathVariable UUID id,
             @RequestParam LocalDate date) {

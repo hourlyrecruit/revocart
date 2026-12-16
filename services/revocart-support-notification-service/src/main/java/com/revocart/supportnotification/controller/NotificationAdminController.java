@@ -32,7 +32,7 @@ public class NotificationAdminController {
 
     @PreAuthorize("hasAnyRole('ADMIN', 'BUYER')")
     @GetMapping("/notifications/preferences")
-    public ResponseEntity<List<NotificationDeliveryService.PreferenceResponse>> listOwnPreferences(
+    public ResponseEntity<List<com.revocart.supportnotification.dto.response.PreferenceResponse>> listOwnPreferences(
             @AuthenticationPrincipal Jwt jwt) {
         String type = jwt.getClaimAsString("role") != null && jwt.getClaimAsString("role").contains("ADMIN")
                 ? "ADMIN" : "BUYER";
@@ -41,47 +41,47 @@ public class NotificationAdminController {
 
     @PreAuthorize("hasAnyRole('ADMIN', 'BUYER')")
     @PutMapping("/notifications/preferences")
-    public ResponseEntity<NotificationDeliveryService.PreferenceResponse> saveOwnPreference(
+    public ResponseEntity<com.revocart.supportnotification.dto.response.PreferenceResponse> saveOwnPreference(
             @AuthenticationPrincipal Jwt jwt,
-            @RequestBody NotificationDeliveryService.PreferenceRequest request) {
+            @RequestBody com.revocart.supportnotification.dto.request.PreferenceRequest request) {
         String type = jwt.getClaimAsString("role") != null && jwt.getClaimAsString("role").contains("ADMIN")
                 ? "ADMIN" : "BUYER";
         return ResponseEntity.ok(deliveryService.savePreference(UUID.fromString(jwt.getSubject()), type, request));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @GetMapping("/admin/notifications/templates")
-    public ResponseEntity<List<NotificationDeliveryService.TemplateResponse>> listTemplates() {
+    public ResponseEntity<List<com.revocart.supportnotification.dto.response.TemplateResponse>> listTemplates() {
         return ResponseEntity.ok(deliveryService.listTemplates());
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @PostMapping("/admin/notifications/templates")
-    public ResponseEntity<NotificationDeliveryService.TemplateResponse> createTemplate(
+    public ResponseEntity<com.revocart.supportnotification.dto.response.TemplateResponse> createTemplate(
             @AuthenticationPrincipal Jwt jwt,
-            @RequestBody NotificationDeliveryService.TemplateRequest request) {
+            @RequestBody com.revocart.supportnotification.dto.request.TemplateRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(deliveryService.createTemplate(actor(jwt), request));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @GetMapping("/admin/notifications/templates/{id}")
-    public ResponseEntity<NotificationDeliveryService.TemplateResponse> getTemplate(@PathVariable UUID id) {
+    public ResponseEntity<com.revocart.supportnotification.dto.response.TemplateResponse> getTemplate(@PathVariable UUID id) {
         return ResponseEntity.ok(deliveryService.getTemplate(id));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @PutMapping("/admin/notifications/templates/{id}")
-    public ResponseEntity<NotificationDeliveryService.TemplateResponse> updateTemplate(
+    public ResponseEntity<com.revocart.supportnotification.dto.response.TemplateResponse> updateTemplate(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID id,
-            @RequestBody NotificationDeliveryService.TemplateRequest request) {
+            @RequestBody com.revocart.supportnotification.dto.request.TemplateRequest request) {
         return ResponseEntity.ok(deliveryService.updateTemplate(actor(jwt), id, request));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @PatchMapping("/admin/notifications/templates/{id}/active")
-    public ResponseEntity<NotificationDeliveryService.TemplateResponse> setActive(
+    public ResponseEntity<com.revocart.supportnotification.dto.response.TemplateResponse> setActive(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID id,
             @RequestBody Map<String, Object> body) {
@@ -90,38 +90,38 @@ public class NotificationAdminController {
         return ResponseEntity.ok(deliveryService.setTemplateActive(actor(jwt), id, active, note));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @GetMapping("/admin/notifications/templates/{id}/versions")
     public ResponseEntity<List<Map<String, Object>>> versions(@PathVariable UUID id) {
         return ResponseEntity.ok(deliveryService.listTemplateVersions(id));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @GetMapping("/admin/notifications/templates/{id}/audit")
     public ResponseEntity<List<Map<String, Object>>> templateAudit(@PathVariable UUID id) {
         return ResponseEntity.ok(deliveryService.listTemplateAudit(id));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @PutMapping("/admin/notifications/recipients")
-    public ResponseEntity<NotificationDeliveryService.AdminRecipientResponse> saveRecipient(
+    public ResponseEntity<com.revocart.supportnotification.dto.response.AdminRecipientResponse> saveRecipient(
             @AuthenticationPrincipal Jwt jwt,
-            @RequestBody NotificationDeliveryService.AdminRecipientRequest request) {
+            @RequestBody com.revocart.supportnotification.dto.request.AdminRecipientRequest request) {
         // An Admin configures their own operational recipient settings.
         UUID adminId = actor(jwt);
         return ResponseEntity.ok(deliveryService.saveAdminRecipient(adminId, adminId, request));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @GetMapping("/admin/notifications/recipients")
-    public ResponseEntity<List<NotificationDeliveryService.AdminRecipientResponse>> listRecipients(
+    public ResponseEntity<List<com.revocart.supportnotification.dto.response.AdminRecipientResponse>> listRecipients(
             @AuthenticationPrincipal Jwt jwt) {
         return ResponseEntity.ok(deliveryService.listAdminRecipients(actor(jwt)));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @GetMapping("/admin/notification-delivery-logs")
-    public ResponseEntity<NotificationDeliveryService.PageResponse<NotificationDeliveryService.DeliveryResponse>> listLogs(
+    public ResponseEntity<com.revocart.supportnotification.dto.response.PageResponse<com.revocart.supportnotification.dto.response.DeliveryResponse>> listLogs(
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String channel,
             @RequestParam(required = false) String category,
@@ -131,15 +131,15 @@ public class NotificationAdminController {
         return ResponseEntity.ok(deliveryService.listDeliveries(status, channel, category, userId, page, size));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @GetMapping("/admin/notification-delivery-logs/{id}")
-    public ResponseEntity<NotificationDeliveryService.DeliveryResponse> getLog(@PathVariable UUID id) {
+    public ResponseEntity<com.revocart.supportnotification.dto.response.DeliveryResponse> getLog(@PathVariable UUID id) {
         return ResponseEntity.ok(deliveryService.getDelivery(id));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @PostMapping("/admin/notification-delivery-logs/{id}/retry")
-    public ResponseEntity<NotificationDeliveryService.DeliveryResponse> retry(
+    public ResponseEntity<com.revocart.supportnotification.dto.response.DeliveryResponse> retry(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID id) {
         return ResponseEntity.ok(deliveryService.manualRetry(actor(jwt), id));

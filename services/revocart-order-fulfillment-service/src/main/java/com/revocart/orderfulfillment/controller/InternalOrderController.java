@@ -32,17 +32,17 @@ public class InternalOrderController {
     }
 
     @PostMapping
-    public ResponseEntity<OrderService.OrderResponse> create(
+    public ResponseEntity<com.revocart.orderfulfillment.dto.response.OrderResponse> create(
             @RequestHeader(value = "X-Internal-Token", required = false) String token,
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
-            @RequestBody OrderService.CreateOrderRequest request) {
+            @RequestBody com.revocart.orderfulfillment.dto.request.CreateOrderRequest request) {
         verify(token);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(orderService.createInternal(request, idempotencyKey));
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<OrderService.OrderResponse> get(
+    public ResponseEntity<com.revocart.orderfulfillment.dto.response.OrderResponse> get(
             @RequestHeader(value = "X-Internal-Token", required = false) String token,
             @PathVariable UUID id) {
         verify(token);
@@ -50,13 +50,27 @@ public class InternalOrderController {
     }
 
     @PostMapping("/{id}/payment-confirmed")
-    public ResponseEntity<OrderService.OrderResponse> paymentConfirmed(
+    public ResponseEntity<com.revocart.orderfulfillment.dto.response.OrderResponse> paymentConfirmed(
             @RequestHeader(value = "X-Internal-Token", required = false) String token,
             @PathVariable UUID id,
-            @RequestBody(required = false) OrderService.PaymentConfirmationRequest request) {
+            @RequestBody(required = false) com.revocart.orderfulfillment.dto.request.PaymentConfirmationRequest request) {
         verify(token);
         return ResponseEntity.ok(orderService.markPaymentConfirmedInternal(id, request == null
-                ? new OrderService.PaymentConfirmationRequest(null, null, null) : request));
+                ? new com.revocart.orderfulfillment.dto.request.PaymentConfirmationRequest(null, null, null) : request));
+    }
+
+    @PostMapping("/{id}/cancel")
+    public ResponseEntity<com.revocart.orderfulfillment.dto.response.OrderResponse> cancel(
+            @RequestHeader(value = "X-Internal-Token", required = false) String token,
+            @PathVariable UUID id,
+            @RequestBody(required = false) Map<String, String> body) {
+        verify(token);
+        String reason = body == null ? null : body.get("reason");
+        UUID actorId = null;
+        if (body != null && body.get("actorId") != null) {
+            try { actorId = UUID.fromString(body.get("actorId")); } catch (RuntimeException ignored) { }
+        }
+        return ResponseEntity.ok(orderService.cancelInternal(id, actorId, reason));
     }
 
     @GetMapping("/stats")

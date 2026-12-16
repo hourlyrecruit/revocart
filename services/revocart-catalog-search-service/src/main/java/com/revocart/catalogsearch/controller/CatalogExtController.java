@@ -104,20 +104,20 @@ public class CatalogExtController {
 
     // ---------------------------------------------------------------- Admin
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('CATALOG_WRITE', 'CATALOG_PUBLISH', 'SEARCH_ADMIN')")
     @GetMapping("/api/v1/admin/attributes")
     public ResponseEntity<List<AttributeResponse>> listAttributes() {
         return ResponseEntity.ok(service.listAttributes());
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('CATALOG_WRITE', 'CATALOG_PUBLISH', 'SEARCH_ADMIN')")
     @PostMapping("/api/v1/admin/attributes")
     public ResponseEntity<AttributeResponse> createAttribute(
             @RequestBody AttributeRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(service.createAttribute(request));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('CATALOG_WRITE', 'CATALOG_PUBLISH', 'SEARCH_ADMIN')")
     @PutMapping("/api/v1/admin/products/{id}/attributes")
     public ResponseEntity<Map<String, Object>> setAttributes(
             @PathVariable UUID id, @RequestBody Map<String, Object> values) {
@@ -125,73 +125,73 @@ public class CatalogExtController {
         return ResponseEntity.ok(service.getProductAttributeValues(id));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('CATALOG_WRITE', 'CATALOG_PUBLISH', 'SEARCH_ADMIN')")
     @GetMapping("/api/v1/admin/products/{id}/attributes")
     public ResponseEntity<Map<String, Object>> getAttributes(@PathVariable UUID id) {
         return ResponseEntity.ok(service.getProductAttributeValues(id));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('CATALOG_WRITE', 'CATALOG_PUBLISH', 'SEARCH_ADMIN')")
     @PostMapping("/api/v1/admin/products/{id}/variants")
     public ResponseEntity<VariantResponse> createVariant(
             @PathVariable UUID id, @RequestBody VariantRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(service.createVariant(id, request));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('CATALOG_WRITE', 'CATALOG_PUBLISH', 'SEARCH_ADMIN')")
     @GetMapping("/api/v1/admin/products/{id}/variants")
     public ResponseEntity<List<VariantResponse>> adminVariants(@PathVariable UUID id) {
         return ResponseEntity.ok(service.listVariants(id));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('CATALOG_WRITE', 'CATALOG_PUBLISH', 'SEARCH_ADMIN')")
     @PutMapping("/api/v1/admin/products/variants/{variantId}")
     public ResponseEntity<VariantResponse> updateVariant(
             @PathVariable UUID variantId, @RequestBody VariantRequest request) {
         return ResponseEntity.ok(service.updateVariant(variantId, request));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('CATALOG_WRITE', 'CATALOG_PUBLISH', 'SEARCH_ADMIN')")
     @PostMapping("/api/v1/admin/products/{id}/media")
     public ResponseEntity<ProductMediaResponse> addMedia(
             @PathVariable UUID id, @RequestBody ProductMediaRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(service.addMedia(id, request));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('CATALOG_WRITE', 'CATALOG_PUBLISH', 'SEARCH_ADMIN')")
     @GetMapping("/api/v1/admin/products/{id}/media")
     public ResponseEntity<List<ProductMediaResponse>> adminMedia(@PathVariable UUID id) {
         return ResponseEntity.ok(service.listMedia(id));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('CATALOG_WRITE', 'CATALOG_PUBLISH', 'SEARCH_ADMIN')")
     @PatchMapping("/api/v1/admin/products/{id}/media/{mediaId}/primary")
     public ResponseEntity<ProductMediaResponse> setPrimaryMedia(
             @PathVariable UUID id, @PathVariable UUID mediaId) {
         return ResponseEntity.ok(service.setPrimaryMedia(id, mediaId));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('CATALOG_WRITE', 'CATALOG_PUBLISH', 'SEARCH_ADMIN')")
     @DeleteMapping("/api/v1/admin/products/{id}/media/{mediaId}")
     public ResponseEntity<Void> deleteMedia(@PathVariable UUID id, @PathVariable UUID mediaId) {
         service.deleteMedia(id, mediaId);
         return ResponseEntity.noContent().build();
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('CATALOG_WRITE', 'CATALOG_PUBLISH', 'SEARCH_ADMIN')")
     @GetMapping("/api/v1/admin/recommendation-rules")
     public ResponseEntity<List<RecommendationRuleResponse>> listRules() {
         return ResponseEntity.ok(service.listRules());
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('CATALOG_WRITE', 'CATALOG_PUBLISH', 'SEARCH_ADMIN')")
     @PostMapping("/api/v1/admin/recommendation-rules")
     public ResponseEntity<RecommendationRuleResponse> createRule(
             @RequestBody RecommendationRuleRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(service.createRule(request));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('CATALOG_WRITE', 'CATALOG_PUBLISH', 'SEARCH_ADMIN')")
     @PatchMapping("/api/v1/admin/recommendation-rules/{id}/active")
     public ResponseEntity<RecommendationRuleResponse> setRuleActive(
             @PathVariable UUID id, @RequestBody Map<String, Object> body) {

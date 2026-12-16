@@ -17,7 +17,7 @@ import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/admin/orders")
-@PreAuthorize("hasRole('ADMIN')")
+@PreAuthorize("hasAnyAuthority('ORDER_READ', 'ORDER_CANCEL', 'RETURN_APPROVE')")
 public class AdminOrderController {
 
     private final OrderService orderService;
@@ -27,7 +27,7 @@ public class AdminOrderController {
     }
 
     @GetMapping
-    public ResponseEntity<OrderService.PageResponse<OrderService.OrderSummary>> list(
+    public ResponseEntity<com.revocart.orderfulfillment.dto.response.PageResponse<com.revocart.orderfulfillment.dto.response.OrderSummary>> list(
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String query,
             @RequestParam(defaultValue = "0") int page,
@@ -36,14 +36,14 @@ public class AdminOrderController {
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<OrderService.OrderResponse> get(@PathVariable UUID id) {
+    public ResponseEntity<com.revocart.orderfulfillment.dto.response.OrderResponse> get(@PathVariable UUID id) {
         return ResponseEntity.ok(orderService.getAdmin(id));
     }
 
     @PostMapping("/{id}/status")
-    public ResponseEntity<OrderService.OrderResponse> updateStatus(@AuthenticationPrincipal Jwt jwt,
+    public ResponseEntity<com.revocart.orderfulfillment.dto.response.OrderResponse> updateStatus(@AuthenticationPrincipal Jwt jwt,
                                                                    @PathVariable UUID id,
-                                                                   @RequestBody OrderService.UpdateStatusRequest request) {
+                                                                   @RequestBody com.revocart.orderfulfillment.dto.request.UpdateStatusRequest request) {
         return ResponseEntity.ok(orderService.adminUpdateStatus(UUID.fromString(jwt.getSubject()), id, request));
     }
 }

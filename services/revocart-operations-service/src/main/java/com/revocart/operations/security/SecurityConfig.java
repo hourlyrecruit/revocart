@@ -54,7 +54,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/v1/stores/**", "/api/v1/homepage/**",
                                 "/api/v1/media/*/content").permitAll()
                         .requestMatchers("/api/v1/webhooks/shipping/**").permitAll()
-                        .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
+                        .requestMatchers("/api/v1/admin/**").hasAnyAuthority("STORE_MANAGE", "WORKFORCE_MANAGE", "WORKFORCE_SCHEDULE", "REPAIR_ASSIGN", "REPAIR_DIAGNOSE", "REPAIR_QC")
                         .anyRequest().authenticated()
                 )
                 .oauth2ResourceServer(oauth2 -> oauth2.jwt(jwt -> jwt.jwtAuthenticationConverter(new RevocartJwtAuthenticationConverter())))

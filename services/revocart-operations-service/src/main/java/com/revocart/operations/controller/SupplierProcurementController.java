@@ -1,5 +1,14 @@
 package com.revocart.operations.controller;
 
+import com.revocart.operations.dto.request.PurchaseOrderRequest;
+import com.revocart.operations.dto.request.ReceiveRequest;
+import com.revocart.operations.dto.request.SupplierPaymentRequest;
+import com.revocart.operations.dto.request.SupplierRequest;
+import com.revocart.operations.dto.response.PurchaseOrderResponse;
+import com.revocart.operations.dto.response.ReceiptResponse;
+import com.revocart.operations.dto.response.SupplierPaymentResponse;
+import com.revocart.operations.dto.response.SupplierResponse;
+
 import com.revocart.operations.exception.ApiException;
 import com.revocart.operations.service.SupplierProcurementService;
 import org.springframework.beans.factory.annotation.Value;
@@ -37,48 +46,48 @@ public class SupplierProcurementController {
         this.internalToken = internalToken;
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('STORE_MANAGE', 'WORKFORCE_MANAGE', 'WORKFORCE_SCHEDULE', 'REPAIR_ASSIGN', 'REPAIR_DIAGNOSE', 'REPAIR_QC')")
     @GetMapping("/api/v1/admin/suppliers")
-    public ResponseEntity<List<SupplierProcurementService.SupplierResponse>> listSuppliers(
+    public ResponseEntity<List<SupplierResponse>> listSuppliers(
             @RequestParam(required = false) String query) {
         return ResponseEntity.ok(service.listSuppliers(query));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('STORE_MANAGE', 'WORKFORCE_MANAGE', 'WORKFORCE_SCHEDULE', 'REPAIR_ASSIGN', 'REPAIR_DIAGNOSE', 'REPAIR_QC')")
     @PostMapping("/api/v1/admin/suppliers")
-    public ResponseEntity<SupplierProcurementService.SupplierResponse> createSupplier(
-            @AuthenticationPrincipal Jwt jwt, @RequestBody SupplierProcurementService.SupplierRequest request) {
+    public ResponseEntity<SupplierResponse> createSupplier(
+            @AuthenticationPrincipal Jwt jwt, @RequestBody SupplierRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(service.createSupplier(actor(jwt), request));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('STORE_MANAGE', 'WORKFORCE_MANAGE', 'WORKFORCE_SCHEDULE', 'REPAIR_ASSIGN', 'REPAIR_DIAGNOSE', 'REPAIR_QC')")
     @GetMapping("/api/v1/admin/suppliers/{id}")
-    public ResponseEntity<SupplierProcurementService.SupplierResponse> getSupplier(@PathVariable UUID id) {
+    public ResponseEntity<SupplierResponse> getSupplier(@PathVariable UUID id) {
         return ResponseEntity.ok(service.getSupplier(id));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('STORE_MANAGE', 'WORKFORCE_MANAGE', 'WORKFORCE_SCHEDULE', 'REPAIR_ASSIGN', 'REPAIR_DIAGNOSE', 'REPAIR_QC')")
     @PutMapping("/api/v1/admin/suppliers/{id}")
-    public ResponseEntity<SupplierProcurementService.SupplierResponse> updateSupplier(
+    public ResponseEntity<SupplierResponse> updateSupplier(
             @AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
-            @RequestBody SupplierProcurementService.SupplierRequest request) {
+            @RequestBody SupplierRequest request) {
         return ResponseEntity.ok(service.updateSupplier(actor(jwt), id, request));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('STORE_MANAGE', 'WORKFORCE_MANAGE', 'WORKFORCE_SCHEDULE', 'REPAIR_ASSIGN', 'REPAIR_DIAGNOSE', 'REPAIR_QC')")
     @PatchMapping("/api/v1/admin/suppliers/{id}/active")
-    public ResponseEntity<SupplierProcurementService.SupplierResponse> setSupplierActive(
+    public ResponseEntity<SupplierResponse> setSupplierActive(
             @AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @RequestBody Map<String, Object> body) {
         return ResponseEntity.ok(service.setSupplierActive(actor(jwt), id, Boolean.TRUE.equals(body.get("active"))));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('STORE_MANAGE', 'WORKFORCE_MANAGE', 'WORKFORCE_SCHEDULE', 'REPAIR_ASSIGN', 'REPAIR_DIAGNOSE', 'REPAIR_QC')")
     @GetMapping("/api/v1/admin/suppliers/{id}/history")
     public ResponseEntity<Map<String, Object>> supplierHistory(@PathVariable UUID id) {
         return ResponseEntity.ok(service.supplierHistory(id));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('STORE_MANAGE', 'WORKFORCE_MANAGE', 'WORKFORCE_SCHEDULE', 'REPAIR_ASSIGN', 'REPAIR_DIAGNOSE', 'REPAIR_QC')")
     @GetMapping("/api/v1/admin/purchase-orders")
     public ResponseEntity<Map<String, Object>> listPurchaseOrders(
             @RequestParam(required = false) UUID supplierId,
@@ -89,80 +98,80 @@ public class SupplierProcurementController {
         return ResponseEntity.ok(service.listPurchaseOrders(supplierId, status, poId, page, size));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('STORE_MANAGE', 'WORKFORCE_MANAGE', 'WORKFORCE_SCHEDULE', 'REPAIR_ASSIGN', 'REPAIR_DIAGNOSE', 'REPAIR_QC')")
     @PostMapping("/api/v1/admin/purchase-orders")
-    public ResponseEntity<SupplierProcurementService.PurchaseOrderResponse> createPurchaseOrder(
-            @AuthenticationPrincipal Jwt jwt, @RequestBody SupplierProcurementService.PurchaseOrderRequest request) {
+    public ResponseEntity<PurchaseOrderResponse> createPurchaseOrder(
+            @AuthenticationPrincipal Jwt jwt, @RequestBody PurchaseOrderRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(service.createPurchaseOrder(actor(jwt), request));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('STORE_MANAGE', 'WORKFORCE_MANAGE', 'WORKFORCE_SCHEDULE', 'REPAIR_ASSIGN', 'REPAIR_DIAGNOSE', 'REPAIR_QC')")
     @GetMapping("/api/v1/admin/purchase-orders/{id}")
-    public ResponseEntity<SupplierProcurementService.PurchaseOrderResponse> getPurchaseOrder(@PathVariable UUID id) {
+    public ResponseEntity<PurchaseOrderResponse> getPurchaseOrder(@PathVariable UUID id) {
         return ResponseEntity.ok(service.getPurchaseOrder(id));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('STORE_MANAGE', 'WORKFORCE_MANAGE', 'WORKFORCE_SCHEDULE', 'REPAIR_ASSIGN', 'REPAIR_DIAGNOSE', 'REPAIR_QC')")
     @PostMapping("/api/v1/admin/purchase-orders/{id}/approve")
-    public ResponseEntity<SupplierProcurementService.PurchaseOrderResponse> approve(
+    public ResponseEntity<PurchaseOrderResponse> approve(
             @AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
         return ResponseEntity.ok(service.approvePurchaseOrder(actor(jwt), id));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('STORE_MANAGE', 'WORKFORCE_MANAGE', 'WORKFORCE_SCHEDULE', 'REPAIR_ASSIGN', 'REPAIR_DIAGNOSE', 'REPAIR_QC')")
     @PostMapping("/api/v1/admin/purchase-orders/{id}/cancel")
-    public ResponseEntity<SupplierProcurementService.PurchaseOrderResponse> cancel(
+    public ResponseEntity<PurchaseOrderResponse> cancel(
             @AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
         return ResponseEntity.ok(service.cancelPurchaseOrder(actor(jwt), id));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('STORE_MANAGE', 'WORKFORCE_MANAGE', 'WORKFORCE_SCHEDULE', 'REPAIR_ASSIGN', 'REPAIR_DIAGNOSE', 'REPAIR_QC')")
     @PostMapping("/api/v1/admin/purchase-orders/{id}/receipts")
-    public ResponseEntity<SupplierProcurementService.ReceiptResponse> receive(
+    public ResponseEntity<ReceiptResponse> receive(
             @AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
-            @RequestBody SupplierProcurementService.ReceiveRequest request) {
+            @RequestBody ReceiveRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(service.receivePurchaseOrder(actor(jwt), id, request));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('STORE_MANAGE', 'WORKFORCE_MANAGE', 'WORKFORCE_SCHEDULE', 'REPAIR_ASSIGN', 'REPAIR_DIAGNOSE', 'REPAIR_QC')")
     @GetMapping("/api/v1/admin/purchase-orders/{id}/receipts")
-    public ResponseEntity<List<SupplierProcurementService.ReceiptResponse>> listReceipts(@PathVariable UUID id) {
+    public ResponseEntity<List<ReceiptResponse>> listReceipts(@PathVariable UUID id) {
         return ResponseEntity.ok(service.listReceipts(id));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('STORE_MANAGE', 'WORKFORCE_MANAGE', 'WORKFORCE_SCHEDULE', 'REPAIR_ASSIGN', 'REPAIR_DIAGNOSE', 'REPAIR_QC')")
     @GetMapping("/api/v1/admin/purchase-order-receipts/{receiptId}")
-    public ResponseEntity<SupplierProcurementService.ReceiptResponse> getReceipt(@PathVariable UUID receiptId) {
+    public ResponseEntity<ReceiptResponse> getReceipt(@PathVariable UUID receiptId) {
         return ResponseEntity.ok(service.getReceipt(receiptId));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('STORE_MANAGE', 'WORKFORCE_MANAGE', 'WORKFORCE_SCHEDULE', 'REPAIR_ASSIGN', 'REPAIR_DIAGNOSE', 'REPAIR_QC')")
     @GetMapping("/api/v1/admin/supplier-payments")
-    public ResponseEntity<List<SupplierProcurementService.SupplierPaymentResponse>> listPayments(
+    public ResponseEntity<List<SupplierPaymentResponse>> listPayments(
             @RequestParam(required = false) UUID supplierId,
             @RequestParam(required = false) UUID purchaseOrderId,
             @RequestParam(required = false) String status) {
         return ResponseEntity.ok(service.listSupplierPayments(supplierId, purchaseOrderId, status));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('STORE_MANAGE', 'WORKFORCE_MANAGE', 'WORKFORCE_SCHEDULE', 'REPAIR_ASSIGN', 'REPAIR_DIAGNOSE', 'REPAIR_QC')")
     @PostMapping("/api/v1/admin/supplier-payments")
-    public ResponseEntity<SupplierProcurementService.SupplierPaymentResponse> recordPayment(
+    public ResponseEntity<SupplierPaymentResponse> recordPayment(
             @AuthenticationPrincipal Jwt jwt,
-            @RequestBody SupplierProcurementService.SupplierPaymentRequest request) {
+            @RequestBody SupplierPaymentRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(service.recordSupplierPayment(actor(jwt), request));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('STORE_MANAGE', 'WORKFORCE_MANAGE', 'WORKFORCE_SCHEDULE', 'REPAIR_ASSIGN', 'REPAIR_DIAGNOSE', 'REPAIR_QC')")
     @PostMapping("/api/v1/admin/supplier-payments/{id}/reconcile")
-    public ResponseEntity<SupplierProcurementService.SupplierPaymentResponse> reconcilePayment(
+    public ResponseEntity<SupplierPaymentResponse> reconcilePayment(
             @AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
             @RequestBody(required = false) Map<String, Object> body) {
         boolean reconcile = body == null || !Boolean.FALSE.equals(body.get("reconciled"));
         return ResponseEntity.ok(service.reconcileSupplierPayment(actor(jwt), id, reconcile));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('STORE_MANAGE', 'WORKFORCE_MANAGE', 'WORKFORCE_SCHEDULE', 'REPAIR_ASSIGN', 'REPAIR_DIAGNOSE', 'REPAIR_QC')")
     @GetMapping("/api/v1/admin/procurement/reports")
     public ResponseEntity<Map<String, Object>> report(
             @RequestParam(required = false) String from,

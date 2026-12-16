@@ -22,7 +22,7 @@ import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/admin/payments")
-@PreAuthorize("hasRole('ADMIN')")
+@PreAuthorize("hasAnyAuthority('PAYMENT_READ', 'PAYMENT_REFUND', 'PAYMENT_RECONCILE', 'PAYOUT_EXECUTE')")
 public class AdminPaymentController {
 
     private final PaymentService paymentService;
@@ -32,7 +32,7 @@ public class AdminPaymentController {
     }
 
     @GetMapping
-    public ResponseEntity<PaymentService.PageResponse<PaymentService.AdminPaymentRow>> list(
+    public ResponseEntity<com.revocart.payment.dto.response.PageResponse<com.revocart.payment.dto.response.AdminPaymentRow>> list(
             @RequestParam(required = false) String type,
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String query,
@@ -42,12 +42,12 @@ public class AdminPaymentController {
     }
 
     @PostMapping("/{paymentId}/refunds")
-    public ResponseEntity<PaymentService.RefundResponse> createRefund(
+    public ResponseEntity<com.revocart.payment.dto.response.RefundResponse> createRefund(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID paymentId,
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
-            @RequestBody PaymentService.CreateRefundRequest request) {
-        PaymentService.CreateRefundRequest effective = new PaymentService.CreateRefundRequest(
+            @RequestBody com.revocart.payment.dto.request.CreateRefundRequest request) {
+        com.revocart.payment.dto.request.CreateRefundRequest effective = new com.revocart.payment.dto.request.CreateRefundRequest(
                 request.amount(), request.reason(),
                 idempotencyKey == null || idempotencyKey.isBlank() ? request.idempotencyKey() : idempotencyKey);
         return ResponseEntity.status(HttpStatus.CREATED)
@@ -55,7 +55,7 @@ public class AdminPaymentController {
     }
 
     @GetMapping("/refunds")
-    public ResponseEntity<PaymentService.PageResponse<PaymentService.RefundResponse>> listRefunds(
+    public ResponseEntity<com.revocart.payment.dto.response.PageResponse<com.revocart.payment.dto.response.RefundResponse>> listRefunds(
             @RequestParam(required = false) String status,
             @RequestParam(required = false) UUID paymentId,
             @RequestParam(defaultValue = "0") int page,
@@ -64,15 +64,15 @@ public class AdminPaymentController {
     }
 
     @PatchMapping("/refunds/{refundId}/status")
-    public ResponseEntity<PaymentService.RefundResponse> updateRefundStatus(
+    public ResponseEntity<com.revocart.payment.dto.response.RefundResponse> updateRefundStatus(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID refundId,
-            @RequestBody PaymentService.UpdateRefundStatusRequest request) {
+            @RequestBody com.revocart.payment.dto.request.UpdateRefundStatusRequest request) {
         return ResponseEntity.ok(paymentService.updateRefundStatus(actor(jwt), refundId, request));
     }
 
     @GetMapping("/audit")
-    public ResponseEntity<List<PaymentService.PaymentAuditResponse>> audit(
+    public ResponseEntity<List<com.revocart.payment.dto.response.PaymentAuditResponse>> audit(
             @RequestParam(required = false) UUID paymentId,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "50") int size) {

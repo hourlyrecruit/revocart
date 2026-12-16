@@ -1,5 +1,20 @@
 package com.revocart.operations.controller;
 
+import com.revocart.operations.dto.request.CollectRequest;
+import com.revocart.operations.dto.request.CompleteInspectionRequest;
+import com.revocart.operations.dto.request.MessageRequest;
+import com.revocart.operations.dto.request.NotesRequest;
+import com.revocart.operations.dto.request.OfferRequest;
+import com.revocart.operations.dto.request.RecordPaymentRequest;
+import com.revocart.operations.dto.request.ScheduleRequest;
+import com.revocart.operations.dto.request.StartInspectionRequest;
+import com.revocart.operations.dto.request.StatusUpdateRequest;
+import com.revocart.operations.dto.response.AdminDetail;
+import com.revocart.operations.dto.response.AdminSummary;
+import com.revocart.operations.dto.response.AttachmentDownload;
+import com.revocart.operations.dto.response.AttachmentResponse;
+import com.revocart.operations.dto.response.PageResponse;
+
 import com.revocart.operations.service.AcquisitionReportService;
 import com.revocart.operations.service.SellingRequestService;
 import org.springframework.http.ContentDisposition;
@@ -26,7 +41,7 @@ import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/admin/selling-requests")
-@PreAuthorize("hasRole('ADMIN')")
+@PreAuthorize("hasAnyAuthority('STORE_MANAGE', 'WORKFORCE_MANAGE', 'WORKFORCE_SCHEDULE', 'REPAIR_ASSIGN', 'REPAIR_DIAGNOSE', 'REPAIR_QC')")
 public class AdminSellingRequestController {
 
     private final SellingRequestService sellingRequestService;
@@ -39,7 +54,7 @@ public class AdminSellingRequestController {
     }
 
     @GetMapping
-    public ResponseEntity<SellingRequestService.PageResponse<SellingRequestService.AdminSummary>> list(
+    public ResponseEntity<PageResponse<AdminSummary>> list(
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String visitType,
             @RequestParam(required = false) String query,
@@ -51,84 +66,75 @@ public class AdminSellingRequestController {
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<SellingRequestService.AdminDetail> get(@PathVariable UUID id) {
+    public ResponseEntity<AdminDetail> get(@PathVariable UUID id) {
         return ResponseEntity.ok(sellingRequestService.getAdmin(id));
     }
 
     @PostMapping("/{id}/status")
-    public ResponseEntity<SellingRequestService.AdminDetail> updateStatus(
+    public ResponseEntity<AdminDetail> updateStatus(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID id,
-            @RequestBody SellingRequestService.StatusUpdateRequest request) {
+            @RequestBody StatusUpdateRequest request) {
         return ResponseEntity.ok(sellingRequestService.updateStatusAdmin(
                 UUID.fromString(jwt.getSubject()), id, request));
     }
 
     @PostMapping("/{id}/notes")
-    public ResponseEntity<SellingRequestService.AdminDetail> updateNotes(
+    public ResponseEntity<AdminDetail> updateNotes(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID id,
-            @RequestBody SellingRequestService.NotesRequest request) {
+            @RequestBody NotesRequest request) {
         return ResponseEntity.ok(sellingRequestService.updateNotesAdmin(
                 UUID.fromString(jwt.getSubject()), id, request));
     }
 
     @PostMapping("/{id}/messages")
-    public ResponseEntity<SellingRequestService.AdminDetail> addMessage(
+    public ResponseEntity<AdminDetail> addMessage(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID id,
-            @RequestBody SellingRequestService.MessageRequest request) {
+            @RequestBody MessageRequest request) {
         return ResponseEntity.ok(sellingRequestService.addMessageAdmin(
                 UUID.fromString(jwt.getSubject()), id, request));
     }
 
     @PostMapping("/{id}/schedule")
-    public ResponseEntity<SellingRequestService.AdminDetail> schedule(
+    public ResponseEntity<AdminDetail> schedule(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID id,
-            @RequestBody SellingRequestService.ScheduleRequest request) {
+            @RequestBody ScheduleRequest request) {
         return ResponseEntity.ok(sellingRequestService.scheduleAdmin(
                 UUID.fromString(jwt.getSubject()), id, request));
     }
 
     @PostMapping("/{id}/inspection/start")
-    public ResponseEntity<SellingRequestService.AdminDetail> startInspection(
+    public ResponseEntity<AdminDetail> startInspection(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID id,
-            @RequestBody(required = false) SellingRequestService.StartInspectionRequest request) {
+            @RequestBody(required = false) StartInspectionRequest request) {
         return ResponseEntity.ok(sellingRequestService.startInspectionAdmin(
                 UUID.fromString(jwt.getSubject()), id, request));
     }
 
     @PostMapping("/{id}/inspection/complete")
-    public ResponseEntity<SellingRequestService.AdminDetail> completeInspection(
+    public ResponseEntity<AdminDetail> completeInspection(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID id,
-            @RequestBody SellingRequestService.CompleteInspectionRequest request) {
+            @RequestBody CompleteInspectionRequest request) {
         return ResponseEntity.ok(sellingRequestService.completeInspectionAdmin(
                 UUID.fromString(jwt.getSubject()), id, request));
     }
 
-    @PostMapping("/{id}/offer")
-    public ResponseEntity<SellingRequestService.AdminDetail> makeOffer(
-            @AuthenticationPrincipal Jwt jwt,
-            @PathVariable UUID id,
-            @RequestBody SellingRequestService.OfferRequest request) {
-        return ResponseEntity.ok(sellingRequestService.makeOfferAdmin(
-                UUID.fromString(jwt.getSubject()), id, request));
-    }
-
     @PostMapping("/{id}/collect")
-    public ResponseEntity<SellingRequestService.AdminDetail> collect(
+    public ResponseEntity<AdminDetail> collect(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID id,
-            @RequestBody(required = false) SellingRequestService.CollectRequest request) {
+            @RequestBody(required = false) CollectRequest request) {
         return ResponseEntity.ok(sellingRequestService.collectDeviceAdmin(
                 UUID.fromString(jwt.getSubject()), id, request));
     }
 
     @PostMapping("/{id}/payment/initiate")
-    public ResponseEntity<SellingRequestService.AdminDetail> initiatePayment(
+    public ResponseEntity<AdminDetail> initiatePayment(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID id) {
         return ResponseEntity.ok(sellingRequestService.initiatePaymentAdmin(
@@ -136,16 +142,16 @@ public class AdminSellingRequestController {
     }
 
     @PostMapping("/{id}/payment/record")
-    public ResponseEntity<SellingRequestService.AdminDetail> recordPayment(
+    public ResponseEntity<AdminDetail> recordPayment(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID id,
-            @RequestBody SellingRequestService.RecordPaymentRequest request) {
+            @RequestBody RecordPaymentRequest request) {
         return ResponseEntity.ok(sellingRequestService.recordPaymentAdmin(
                 UUID.fromString(jwt.getSubject()), id, request));
     }
 
     @PostMapping("/{id}/inventory-intake")
-    public ResponseEntity<SellingRequestService.AdminDetail> createInventoryIntake(
+    public ResponseEntity<AdminDetail> createInventoryIntake(
             @AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
         return ResponseEntity.status(HttpStatus.CREATED).body(sellingRequestService.createInventoryIntakeAdmin(
                 UUID.fromString(jwt.getSubject()), id));
@@ -193,7 +199,7 @@ public class AdminSellingRequestController {
     }
 
     @PostMapping(value = "/{id}/attachments", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public ResponseEntity<SellingRequestService.AttachmentResponse> uploadAttachment(
+    public ResponseEntity<AttachmentResponse> uploadAttachment(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID id,
             @RequestPart("file") MultipartFile file,
@@ -207,7 +213,7 @@ public class AdminSellingRequestController {
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID id,
             @PathVariable UUID attachmentId) {
-        SellingRequestService.AttachmentDownload download = sellingRequestService.downloadAttachment(
+        AttachmentDownload download = sellingRequestService.downloadAttachment(
                 UUID.fromString(jwt.getSubject()), true, id, attachmentId);
         return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType(download.contentType()))

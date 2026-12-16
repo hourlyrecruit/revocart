@@ -69,8 +69,18 @@ class AdminAnalyticsControllerTest {
     }
 
     private RequestPostProcessor token(UUID userId, String role) {
+        List<org.springframework.security.core.authority.SimpleGrantedAuthority> authorities = role.equals("ADMIN")
+                ? List.of(new SimpleGrantedAuthority("ROLE_ADMIN"),
+                        new SimpleGrantedAuthority("ANALYTICS_SALES_READ"),
+                        new SimpleGrantedAuthority("ANALYTICS_INVENTORY_READ"),
+                        new SimpleGrantedAuthority("ANALYTICS_REPAIR_READ"),
+                        new SimpleGrantedAuthority("ANALYTICS_SUPPORT_READ"),
+                        new SimpleGrantedAuthority("ANALYTICS_FINANCE_READ"),
+                        new SimpleGrantedAuthority("REPORT_EXPORT"),
+                        new SimpleGrantedAuthority("REPORT_READ"))
+                : List.of(new SimpleGrantedAuthority("ROLE_BUYER"));
         return jwt()
                 .jwt(builder -> builder.subject(userId.toString()).claim("roles", List.of(role)))
-                .authorities(new SimpleGrantedAuthority("ROLE_" + role));
+                .authorities(authorities.toArray(new org.springframework.security.core.authority.SimpleGrantedAuthority[0]));
     }
 }

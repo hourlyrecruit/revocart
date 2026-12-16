@@ -38,7 +38,8 @@ class RolePermissionSeedTest {
                 .sorted()
                 .toList();
 
-        assertThat(codes).containsExactly(
+        // OD-05 (V11): ADMIN role is granted all permission codes, including identity ones.
+        assertThat(codes).contains(
                 "IDENTITY_OUTBOX_READ",
                 "IDENTITY_OUTBOX_REPLAY",
                 "IDENTITY_PERM_MANAGE",

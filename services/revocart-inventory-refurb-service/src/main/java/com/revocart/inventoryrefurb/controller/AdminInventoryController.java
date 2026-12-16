@@ -47,7 +47,7 @@ import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/admin/inventory")
-@PreAuthorize("hasRole('ADMIN')")
+@PreAuthorize("hasAnyAuthority('INVENTORY_ADJUST', 'INVENTORY_TRANSFER', 'REFURB_INTAKE', 'REFURB_TECH', 'QUALITY_APPROVE')")
 public class AdminInventoryController {
 
     private final InventoryService inventoryService;

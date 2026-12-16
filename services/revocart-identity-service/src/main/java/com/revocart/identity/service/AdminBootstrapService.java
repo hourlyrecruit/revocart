@@ -12,6 +12,8 @@ import com.revocart.identity.repository.RoleRepository;
 import com.revocart.identity.repository.UserAccountRepository;
 import com.revocart.identity.repository.UserRoleRepository;
 import com.revocart.identity.security.PublicRole;
+import com.revocart.identity.service.PermissionGroupService;
+import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -19,7 +21,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Map;
-import java.util.UUID;
 import java.util.regex.Pattern;
 
 /**
@@ -44,17 +45,20 @@ public class AdminBootstrapService {
     private final RoleRepository roleRepository;
     private final IdentityAuditLogRepository auditLogRepository;
     private final PasswordEncoder passwordEncoder;
+    private final PermissionGroupService permissionGroupService;
 
     public AdminBootstrapService(UserAccountRepository userAccountRepository,
                                  UserRoleRepository userRoleRepository,
                                  RoleRepository roleRepository,
                                  IdentityAuditLogRepository auditLogRepository,
-                                 PasswordEncoder passwordEncoder) {
+                                 PasswordEncoder passwordEncoder,
+                                 PermissionGroupService permissionGroupService) {
         this.userAccountRepository = userAccountRepository;
         this.userRoleRepository = userRoleRepository;
         this.roleRepository = roleRepository;
         this.auditLogRepository = auditLogRepository;
         this.passwordEncoder = passwordEncoder;
+        this.permissionGroupService = permissionGroupService;
     }
 
     @Transactional
@@ -89,6 +93,19 @@ public class AdminBootstrapService {
         userRole.setRoleId(adminRole.getId());
         userRole.setAssignedBy(admin.getId());
         userRoleRepository.save(userRole);
+
+        // OD-04: bootstrap the first admin as Super Admin via permission group.
+        permissionGroupService.ensureSuperAdminGroup();
+        PermissionGroupService.PermissionGroupView superGroup = null;
+        for (PermissionGroupService.PermissionGroupView g : permissionGroupService.listGroups()) {
+            if ("SUPER_ADMIN".equals(g.code())) {
+                superGroup = g;
+                break;
+            }
+        }
+        if (superGroup != null) {
+            permissionGroupService.assignGroupToUser(admin.getId(), superGroup.id(), admin.getId());
+        }
 
         IdentityAuditLog audit = new IdentityAuditLog();
         audit.setActorId(admin.getId());

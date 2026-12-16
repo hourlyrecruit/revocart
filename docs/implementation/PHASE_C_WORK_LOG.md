@@ -247,3 +247,153 @@ All entries are source-level only. Build, automated tests, migrations and runtim
 - Split PricingService and CartCheckoutService into interfaces plus impl classes under service/impl.
 - Controllers updated to use dedicated DTOs and service interfaces; pricing, GST, coupon, shipping, checkout rules preserved.
 - No builds, tests, migrations, or service starts performed.
+
+## M03 Entity Layer Decision (2026-12-16)
+- Inspected M03 Flyway migrations V1-V5: catalog_products, wishlist_items, product_attributes, product_variants, product_attribute_values, product_media, recommendation_rules.
+- M03 is intentionally JdbcTemplate-based (agreed persistence decision for M03-M10).
+- Creating JPA entities would duplicate the existing row mappings and DTOs and introduce a mixed JPA/JdbcTemplate persistence architecture without a consumer.
+- Decision: retain JdbcTemplate; do not add JPA entities or artificial domain duplicates. entity/ package remains package-info only.
+- Entity layer for M03 is marked NOT APPLICABLE (JDBC-based service), not MISSING.
+
+## M03/M05 Compile Verification (2026-12-16)
+- Ran Maven compile for M03 and M05 with JDK 24 (release 24 override; project pom declares 25 but only JDK 24 available). Both BUILD SUCCESS.
+- Fixed pre-existing OrderInternalClient duplicate retrieve/body lines (M05).
+- Fixed PricedLine missing afterPromotion() (added method) and BigDecimal.valueOf(BigDecimal) misuse in PricingRepository (M05).
+- Status: IMPLEMENTED (source) / compile-verified (NOT runtime-verified).
+
+## M06 Order-Fulfillment Layered Refactor (2026-12-16)
+- Extracted DTOs to dto/request and dto/response (Order*, Fulfillment*, Invoice, PageResponse, ShippingAddress).
+- Created OrderRepository, FulfillmentRepository, InvoiceRepository (JdbcTemplate, moved from service classes).
+- Created OrderService/FulfillmentService/InvoiceService interfaces + impls in service/impl.
+- Updated controllers to use DTO types.
+- Fixed pre-existing compile errors: StringBuilder.replace misuse in InvoiceRepository; afterPromotion? n/a.
+- Maven compile: BUILD SUCCESS (JDK 24, release 24), 58 source files.
+- Status: IMPLEMENTED (source) / compile-verified (NOT runtime-verified).
+
+## M07 Payment Layered Refactor (2026-12-16)
+- Extracted DTOs to dto/request and dto/response (CreatePaymentRequest, VerifyPaymentRequest, CreateRefundRequest, UpdateRefundStatusRequest, InternalRefundRequest, SellingPaymentRecordRequest, PurchasePaymentResponse, RefundResponse, PaymentAuditResponse, SellingPaymentResponse, AdminPaymentRow, PageResponse).
+- Created PaymentRepository (JdbcTemplate), PaymentService interface, PaymentServiceImpl.
+- Updated controllers to use DTO types.
+- Fixed pre-existing compile errors: mapRefundRow checked SQLException (used RowMapper lambda); mapRefund query.
+- Maven compile: BUILD SUCCESS (JDK 24, release 24), 44 source files.
+
+## M10 Reporting Layered Refactor (2026-12-16)
+- Extracted DTOs (ExportFile, Section, Overview).
+- Created BusinessReportRepository, BusinessReportService interface + impl.
+- ReportingService converted to use DTOs; ReportExportService unchanged.
+- Updated controllers.
+- Maven compile: BUILD SUCCESS (JDK 24, release 24), 33 source files.
+
+## M09 Support-Notification Layered Refactor (2026-12-16)
+- Extracted DTOs for NotificationDelivery, Notification, Returns, Support, Warranty services.
+- Created repositories (NotificationDeliveryRepository, NotificationRepository, ReturnsRepository, SupportRepository, WarrantyRepository) and service interfaces + impls.
+- Updated controllers to use DTO types.
+- Fixed pre-existing compile errors: PreferenceResponse/AdminRecipientResponse field counts, Warranty recordInspection/recordCost missing from interface.
+- Maven compile: BUILD SUCCESS (JDK 24, release 24), 84 source files.
+
+## M08 Operations Layered Refactor (2026-12-16)
+- Extracted nested DTOs (request/response) for Appointment, Courier, InspectionChecklist, MediaContent, SellingRequest, Store, SupplierProcurement, AcquisitionUpload services.
+- Created repositories (AppointmentRepository, CourierRepository, InspectionChecklistRepository, MediaContentRepository, SellingRequestRepository, StoreRepository, SupplierProcurementRepository) with JdbcTemplate logic moved out of services.
+- Converted DB-backed services to interfaces + impls in service/impl delegating to repositories.
+- AcquisitionReportService and AcquisitionUploadService left as concrete services (no DB access).
+- Fixed pre-existing compile errors: CourierService OffsetDateTime/Instant conditional; MediaContentService missing referenceCount (passed 0); ReceiveRequest ReceiptItem import.
+- Updated controllers to use extracted DTO types.
+- Maven compile: BUILD SUCCESS (JDK 24, release 24), 115 source files.
+
+## OD-13 Foundation (2026-12-16)
+- Created shared module infrastructure/revocart-common with ApiError envelope, ApiException base, GlobalExceptionHandlerSupport, IdempotencyStore interface + InMemoryIdempotencyStore.
+- Wired common module into reporting-service and operations-service (ApiException now extends common base).
+- Added Prometheus (micrometer-registry-prometheus) via common module.
+- Added .github/workflows/ci.yml for compile CI.
+- Maven compile: BUILD SUCCESS for common, reporting, operations (JDK 24, release 24).
+
+## OD-13 Wiring + OD-02 Verification (2026-12-16)
+- Wired revocart-common into all 9 business services; each service ApiException now extends common base.
+- Verified AcquisitionUploadService already enforces photo-only (JPEG/PNG/WebP, 10 MB limit).
+- Maven compile BUILD SUCCESS for all modules (JDK 24, release 24).
+
+## OD-03 Partial (2026-12-16)
+- Removed readAt from NotificationResponse and repository constructor calls (buyer inbox/read-unread exclusion).
+- Maven compile BUILD SUCCESS for support-notification (JDK 24, release 24).
+
+## OD-05 Foundation (2026-12-16)
+- Added permission_groups, group_permissions, user_permission_groups migration (V9).
+- Added PermissionGroup, GroupPermission, UserPermissionGroup entities and repositories.
+- Added PermissionGroupService + impl with group CRUD, permission assignment, user-group assignment, effective permission computation (role + group + direct override) with Redis cache (TTL 5 min) and invalidation.
+- Maven compile BUILD SUCCESS for identity (JDK 24, release 24).
+
+## OD-04 Foundation (2026-12-16)
+- Implemented Super Admin via permission group (Option B): ensureSuperAdminGroup creates/refreshes SUPER_ADMIN group with all permissions.
+- AdminBootstrapService now assigns the bootstrapped first admin to SUPER_ADMIN group.
+- Added isSuperAdmin(userId) and last-super-admin guard in removeGroupFromUser.
+- Maven compile BUILD SUCCESS for identity (JDK 24, release 24).
+
+## OD-06 Foundation (2026-12-16)
+- Migration V10: lockout columns (failed_login_count, locked_until), password_changed_at, mfa_enabled, mfa_secret; tables password_history, user_mfa_secrets, recovery_codes.
+- UserAccount entity updated with new fields + accessors.
+- MfaService + impl: TOTP (RFC 6238) secret generation/verification, recovery code generation/hashing/verification.
+- AuthServiceImpl: login lockout (5 failures -> 15 min lock), password policy validation (min 12 + complexity) on register.
+- Maven compile BUILD SUCCESS for identity (JDK 24, release 24).
+
+## OD-06 Completion: MFA endpoints, password reset, recovery codes, admin unlock (2026-12-16)
+- Created JPA entities: PasswordHistory, UserMfaSecret, RecoveryCode.
+- Created repositories: PasswordHistoryRepository, UserMfaSecretRepository, RecoveryCodeRepository.
+- Created DTOs: MfaVerifyRequest, MfaDisableRequest, PasswordResetRequest, PasswordResetConfirmRequest, RecoveryCodeUseRequest, MfaSetupResponse.
+- Created MfaManagementService interface + MfaManagementServiceImpl: setupMfa, verifyMfa, disableMfa, useRecoveryCode, requestPasswordReset, confirmPasswordReset, adminUnlock.
+- Created MfaController with endpoints: POST /api/v1/users/me/mfa/setup, /verify, /disable, /recovery; POST /api/v1/auth/password-reset/request, /confirm; POST /api/v1/admin/users/{userId}/unlock.
+- Password reset uses OTP challenge (PASSWORD_RESET purpose) with 15-min expiry.
+- Maven compile BUILD SUCCESS for identity (JDK 24, release 24).
+
+## OD-13 Completion: Idempotency filter (2026-12-16)
+- Created IdempotencyFilter in revocart-common: intercepts mutating HTTP methods, checks Idempotency-Key header, returns cached response if found, caches new responses.
+- Created IdempotencyAutoConfiguration: registers IdempotencyStore (in-memory default) and IdempotencyFilter as a servlet filter with auto-configuration.
+- Created META-INF/spring auto-configuration imports file.
+- Maven compile BUILD SUCCESS for common (JDK 24, release 24).
+
+## OD-01 Foundation (2026-12-16)
+- Removed online offer flow (Option A): deleted makeOffer/acceptOffer/declineOffer from service interface, impl, and controllers.
+- Updated AcquisitionStatus state machine: INSPECTION_COMPLETED -> DEVICE_COLLECTED (admin in-person pricing); removed OFFER_MADE/CUSTOMER_ACCEPTED/OFFER_DECLINED transitions; removed OFFER_MADE from canCustomerCancel.
+- Updated AcquisitionStatusTest to new flow.
+- Maven compile BUILD SUCCESS for operations (JDK 24, release 24).
+
+## OD-05 Foundation: Permission groups wired into JWT + cross-service authority enforcement (2026-12-16)
+- Wired PermissionGroupService.effectivePermissions() into AuthServiceImpl.issueTokenBundle so JWT permissions include role + group + direct override grants.
+- Added token-version bump on permission/group changes in PermissionGroupServiceImpl (assign/remove group, assign permissions to group, delete group) plus Redis cache invalidation.
+- Added UserPermissionGroupRepository.findUserIdsByGroupId for affected-user lookup.
+- Added migration V11__grant_admin_all_permissions.sql to grant every permission code to the ADMIN role (enables cross-service hasAuthority checks).
+- Replaced hasRole('ADMIN') with hasAnyAuthority(...) of module permission codes in @PreAuthorize and SecurityConfig path matchers across all 8 non-gateway services (identity included).
+- Updated security test token helpers (operations, inventory, reporting) to attach permission authorities for admin tokens.
+- Updated AuthServiceImplTest and AdminBootstrapServiceTest for new constructor dependencies.
+- Maven compile BUILD SUCCESS for all modules (JDK 24, release 24).
+
+## OD-06 Completion: Breach check, password history, MFA login gating (2026-12-16)
+- Added PasswordBreachService (HaveIBeenPwned k-anonymity, degradable) and wired into AuthServiceImpl and MfaManagementServiceImpl password validation.
+- Added password history save (register, reset) and reuse check (last 5) in confirmPasswordReset.
+- Added MFA gating to AuthServiceImpl.login: if user has MFA enabled, requires mfaCode; verifies via MfaService; throws AUTH_MFA_REQUIRED / AUTH_INVALID_MFA.
+- Added optional mfaCode field to LoginRequest (backward-compatible constructor).
+- Maven compile + test-compile BUILD SUCCESS for identity (JDK 24, release 24).
+
+## OD-03 Completion: Buyer inbox columns removed (2026-12-16)
+- Added migration V4__drop_notification_inbox_columns.sql to drop is_read/read_at columns and unread index from legacy notifications table (buyer inbox already removed from code).
+- Email/SMS delivery adapter, templates, preferences, and delivery logs already present via NotificationDeliveryRepository (gateway HTTP delivery).
+- Maven compile BUILD SUCCESS for support-notification (JDK 24, release 24).
+
+## OD-08 Completion: Pending configurable details exposed (2026-12-16)
+- Reservation TTL already configurable (PT15M default). Added env-backed properties with safe defaults:
+  - revocart.inventory.transfer-approval-mode (IMMEDIATE) in inventory application.yml.
+  - revocart.inventory.low-stock-alert-channel (IN_APP) in inventory application.yml.
+  - revocart.order.payment-failure-action (KEEP_PENDING) in order-fulfillment application.yml.
+  - revocart.order.late-payment-action (REJECT) in order-fulfillment application.yml.
+  - revocart.checkout.store-serviceability-mode (AUTO) in pricing-checkout application.yml.
+- Business-value wiring (multi-step transfer approval, payment-failure auto-cancel, store routing logic, non-seed backfill) remains pending business decision; defaults preserve current behavior.
+
+## OD-12 Start: unused ES removed; reporting resilience (2026-12-16)
+- Removed spring-boot-starter-data-elasticsearch dependency and spring.elasticsearch.uris config from catalog-search service (OD-12 ES Option B: remove unused dependency to fix actuator health). Catalog search remains PostgreSQL-based.
+- Added connect/read timeouts to reporting RestClientConfig (OD-12 reporting Option A: live aggregation + resilience).
+- Kafka remains identity-only (recommended). Config Server module and broader Kafka rollout remain pending business decision.
+- Maven compile BUILD SUCCESS for catalog-search and reporting (JDK 24, release 24).
+
+## OD-08 Wiring + Fresh-Eyes Review (2026-12-16)
+- Wired `revocart.order.payment-failure-action=CANCEL` into behavior: added internal order cancel endpoint (`POST /internal/v1/orders/{id}/cancel`), `OrderService.cancelInternal`, and `OrderInternalClient.cancelOrder`; PaymentRepository now cancels the order on COD confirmation failure, gateway order creation failure, and webhook payment.failed when action=CANCEL. KEEP_PENDING remains default. RETRY_RESERVATION not implemented (preserves pending).
+- Other OD-08 properties remain safe defaults with no behavior change: transfer-approval-mode (IMMEDIATE), late-payment-action (REJECT via existing reservation conflict), store-serviceability-mode (AUTO), low-stock-alert-channel (IN_APP).
+- Fresh-eyes review: full backend compile BUILD SUCCESS (JDK 24, release 24). OD-03 V4 migration drops buyer inbox columns; no code references remain. OD-06 password reset OTP still printed to stdout (dev fallback; delivery pending OD-12). OD-05 permission wiring verified across services.

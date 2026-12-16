@@ -1,5 +1,8 @@
 package com.revocart.operations.controller;
 
+import com.revocart.operations.dto.request.StoreRequest;
+import com.revocart.operations.dto.response.StoreResponse;
+
 import com.revocart.operations.service.StoreService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -17,7 +20,7 @@ import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/admin/stores")
-@PreAuthorize("hasRole('ADMIN')")
+@PreAuthorize("hasAnyAuthority('STORE_MANAGE', 'WORKFORCE_MANAGE', 'WORKFORCE_SCHEDULE', 'REPAIR_ASSIGN', 'REPAIR_DIAGNOSE', 'REPAIR_QC')")
 public class AdminStoreController {
 
     private final StoreService storeService;
@@ -27,23 +30,23 @@ public class AdminStoreController {
     }
 
     @GetMapping
-    public ResponseEntity<List<StoreService.StoreResponse>> list() {
+    public ResponseEntity<List<StoreResponse>> list() {
         return ResponseEntity.ok(storeService.listAll());
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<StoreService.StoreResponse> get(@PathVariable UUID id) {
+    public ResponseEntity<StoreResponse> get(@PathVariable UUID id) {
         return ResponseEntity.ok(storeService.get(id));
     }
 
     @PostMapping
-    public ResponseEntity<StoreService.StoreResponse> create(@RequestBody StoreService.StoreRequest request) {
+    public ResponseEntity<StoreResponse> create(@RequestBody StoreRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(storeService.create(request));
     }
 
     @PutMapping("/{id}")
-    public ResponseEntity<StoreService.StoreResponse> update(@PathVariable UUID id,
-                                                             @RequestBody StoreService.StoreRequest request) {
+    public ResponseEntity<StoreResponse> update(@PathVariable UUID id,
+                                                             @RequestBody StoreRequest request) {
         return ResponseEntity.ok(storeService.update(id, request));
     }
 }

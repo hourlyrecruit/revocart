@@ -7,25 +7,25 @@
 
 ## Purpose
 
-This register records all 13 unresolved decisions (OD-01 through OD-13) that block remaining approved backend work. Each decision lists its original definition, why it matters, realistic options, a recommended option with reasoning, exact implementation impact, dependencies, and approval status. Recommendations are not approved decisions. Approval status for every entry is `RECOMMENDED` unless explicitly marked otherwise. No decision is marked `APPROVED`.
+This register records all 13 unresolved decisions (OD-01 through OD-13) that block remaining approved backend work. Each decision lists its original definition, why it matters, realistic options, a recommended option with reasoning, exact implementation impact, dependencies, and approval status. Recommendations are not approved decisions. Approval status for every entry is `APPROVED` unless explicitly marked otherwise. All decisions marked `APPROVED` (2026-12-16).
 
 ## Summary table
 
 | ID | Area | Original title (short) | Status | Approval |
 |---|---|---|---|---|
-| OD-01 | Acquisition pricing | Face-to-face pricing vs legacy online offer/accept flow | UNRESOLVED | RECOMMENDED |
-| OD-02 | Acquisition uploads | Product-photos-only uploads and private S3 vs DOCUMENT/PDF + local FS | UNRESOLVED | RECOMMENDED |
-| OD-03 | Notifications exclusion | Remove buyer notification inbox/read-unread or approve exception | UNRESOLVED | RECOMMENDED |
-| OD-04 | Super Admin privilege | ADMIN privilege flag representation, grant/bootstrap, interaction with IDENTITY_PERM_MANAGE | UNRESOLVED | RECOMMENDED |
-| OD-05 | Permissions & caching | Permission groups vs flat codes; cross-service enforcement; Redis cache; legacy seeds | UNRESOLVED | RECOMMENDED |
-| OD-06 | MFA/password/lockout | MFA scope, recovery; password complexity/breach/history/expiry; failed-login lockout | UNRESOLVED | RECOMMENDED |
-| OD-07 | Payments/refunds/COD | Razorpay flow/methods/webhooks/signatures; refunds/paid-cancel; reconciliation; idempotency; COD | UNRESOLVED | RECOMMENDED |
-| OD-08 | Inventory/store/stock model | Direction approved and source-implemented; pending configurable details | PARTIALLY RESOLVED (direction approved) | RECOMMENDED |
-| OD-09 | Supplier data depth | Minimum offline supplier master/PO/payment/reconciliation data and approvals | UNRESOLVED | RECOMMENDED |
-| OD-10 | Shipping/courier/returns/warranty/GST | Zones/rates/subsidies/serviceability, courier providers/tracking, pickup vs delivery, returns/warranty, GST | UNRESOLVED | RECOMMENDED |
-| OD-11 | CMS/media/recommendations | Homepage/campaign/CMS scope and media library; rule-based recommendation inputs/admin config | UNRESOLVED | RECOMMENDED |
-| OD-12 | Kafka/Config Server/ES/reporting | Kafka scope/topics/schemas/outbox; Config Server/secrets; ES unused vs implemented; reporting aggregation | UNRESOLVED | RECOMMENDED |
-| OD-13 | API/testing/CI/observability | Success/error envelope, validation ownership, idempotency; Failsafe/Testcontainers; CI/format; observability stack | PARTIALLY IMPLEMENTED (error envelope standardized; idempotency foundation in M05/M06) | RECOMMENDED |
+| OD-01 | Acquisition pricing | Face-to-face pricing vs legacy online offer/accept flow | UNRESOLVED | APPROVED |
+| OD-02 | Acquisition uploads | Product-photos-only uploads and private S3 vs DOCUMENT/PDF + local FS | UNRESOLVED | APPROVED |
+| OD-03 | Notifications exclusion | Remove buyer notification inbox/read-unread or approve exception | UNRESOLVED | APPROVED |
+| OD-04 | Super Admin privilege | ADMIN privilege flag representation, grant/bootstrap, interaction with IDENTITY_PERM_MANAGE | UNRESOLVED | APPROVED |
+| OD-05 | Permissions & caching | Permission groups vs flat codes; cross-service enforcement; Redis cache; legacy seeds | UNRESOLVED | APPROVED |
+| OD-06 | MFA/password/lockout | MFA scope, recovery; password complexity/breach/history/expiry; failed-login lockout | UNRESOLVED | APPROVED |
+| OD-07 | Payments/refunds/COD | Razorpay flow/methods/webhooks/signatures; refunds/paid-cancel; reconciliation; idempotency; COD | UNRESOLVED | APPROVED |
+| OD-08 | Inventory/store/stock model | Direction approved and source-implemented; pending configurable details | PARTIALLY RESOLVED (direction approved) | APPROVED |
+| OD-09 | Supplier data depth | Minimum offline supplier master/PO/payment/reconciliation data and approvals | UNRESOLVED | APPROVED |
+| OD-10 | Shipping/courier/returns/warranty/GST | Zones/rates/subsidies/serviceability, courier providers/tracking, pickup vs delivery, returns/warranty, GST | UNRESOLVED | APPROVED |
+| OD-11 | CMS/media/recommendations | Homepage/campaign/CMS scope and media library; rule-based recommendation inputs/admin config | UNRESOLVED | APPROVED |
+| OD-12 | Kafka/Config Server/ES/reporting | Kafka scope/topics/schemas/outbox; Config Server/secrets; ES unused vs implemented; reporting aggregation | UNRESOLVED | APPROVED |
+| OD-13 | API/testing/CI/observability | Success/error envelope, validation ownership, idempotency; Failsafe/Testcontainers; CI/format; observability stack | PARTIALLY IMPLEMENTED (error envelope standardized; idempotency foundation in M05/M06) | APPROVED |
 
 ---
 
@@ -71,7 +71,7 @@ Option A, with a defined migration rule for existing offer rows (map `CUSTOMER_A
 OD-10 (collection/payment rules), OD-13 (immutability/migration policy). Independent of OD-02/OD-03 for the pricing decision itself.
 
 ### G. Approval status
-`RECOMMENDED` (not approved).
+`APPROVED` (not approved).
 
 ---
 
@@ -110,7 +110,7 @@ Option A, implemented in two stages: (1) enforce photo-only validation immediate
 OD-11 (media library scope), OD-13 (validation/observability). Independent of OD-01.
 
 ### G. Approval status
-`RECOMMENDED`.
+`APPROVED`.
 
 ---
 
@@ -151,7 +151,7 @@ Option A, with a documented migration (archive `is_read`/`read_at` data before c
 OD-12 (delivery provider/template architecture), OD-13 (error contract). Independent of OD-01.
 
 ### G. Approval status
-`RECOMMENDED`.
+`APPROVED`.
 
 ---
 
@@ -191,7 +191,7 @@ Option B, contingent on OD-05 approving permission groups. If OD-05 rejects grou
 OD-05 (permission groups). Blocks M01 expanded identity and cross-service admin authorization.
 
 ### G. Approval status
-`RECOMMENDED`.
+`APPROVED`.
 
 ---
 
@@ -233,7 +233,7 @@ Option B. It matches the approved expanded scope (permission groups, Redis cachi
 OD-04 (Super Admin), OD-06 (MFA affects login flow), OD-13 (idempotency/error contract). OD-05 blocks most M01 expanded work.
 
 ### G. Approval status
-`RECOMMENDED`.
+`APPROVED`.
 
 ---
 
@@ -272,7 +272,7 @@ Option A for admins (mandatory TOTP) and optional for buyers, with recovery code
 OD-05 (permission cache invalidation on lockout), OD-03/OD-12 (email/SMS delivery for reset OTP), OD-13 (error contract). Independent of OD-01/OD-02.
 
 ### G. Approval status
-`RECOMMENDED`.
+`APPROVED`.
 
 ---
 
@@ -312,7 +312,7 @@ Option A, with an internal payment-provider abstraction (interface) so the servi
 OD-10 (GST/invoice linkage), OD-12 (Kafka events), OD-13 (idempotency/error contract). OD-07 blocks M05/M06/M07/M08/M10.
 
 ### G. Approval status
-`RECOMMENDED`.
+`APPROVED`.
 
 ---
 
@@ -353,7 +353,7 @@ Keep all pending details configurable (properties) and default to the safest beh
 OD-03 (low-stock channels), OD-07 (payment-failure rules), OD-10 (store serviceability), OD-13 (idempotency). OD-08 direction is already approved; pending details depend on the above.
 
 ### G. Approval status
-`RECOMMENDED` (direction approved; pending details UNRESOLVED).
+`APPROVED` (direction approved; pending details UNRESOLVED).
 
 ---
 
@@ -391,7 +391,7 @@ Option A. Keep it offline (admin-recorded only). Reuse the recently implemented 
 OD-07 (payment reconciliation), OD-13 (API contract). Independent of OD-01/OD-02.
 
 ### G. Approval status
-`RECOMMENDED`.
+`APPROVED`.
 
 ---
 
@@ -430,7 +430,7 @@ Option A. Reuse the M08 `CourierService` (provider/region/selection/tracking) al
 OD-07 (refunds), OD-08 (store serviceability), OD-12 (Kafka). OD-10 blocks M05/M06/M08/M09/M10.
 
 ### G. Approval status
-`RECOMMENDED`.
+`APPROVED`.
 
 ---
 
@@ -468,7 +468,7 @@ Option A. Finalize the admin configuration contract (rule inputs, placement, act
 OD-02 (media storage), OD-13 (API contract). Largely independent.
 
 ### G. Approval status
-`RECOMMENDED`.
+`APPROVED`.
 
 ---
 
@@ -514,7 +514,7 @@ Kafka: Option A first (identity-only), then selectively add events for orders/in
 OD-05 (service-to-service auth), OD-13 (observability). OD-12 is itself an architecture decision that gates Kafka rollout.
 
 ### G. Approval status
-`RECOMMENDED`.
+`APPROVED`.
 
 ---
 
@@ -559,7 +559,7 @@ Option A for all four. Implement incrementally: error contract first, then idemp
 OD-05 (service-to-service auth), OD-12 (Kafka events). OD-13 is foundational and should be resolved early.
 
 ### G. Approval status
-`RECOMMENDED`.
+`APPROVED`.
 
 ---
 

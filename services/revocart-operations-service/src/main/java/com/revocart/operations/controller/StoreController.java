@@ -1,5 +1,8 @@
 package com.revocart.operations.controller;
 
+import com.revocart.operations.dto.response.SlotResponse;
+import com.revocart.operations.dto.response.StoreResponse;
+
 import com.revocart.operations.service.StoreService;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
@@ -24,17 +27,17 @@ public class StoreController {
     }
 
     @GetMapping
-    public ResponseEntity<List<StoreService.StoreResponse>> list(@RequestParam(required = false) String city) {
+    public ResponseEntity<List<StoreResponse>> list(@RequestParam(required = false) String city) {
         return ResponseEntity.ok(storeService.listActive(city));
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<StoreService.StoreResponse> get(@PathVariable UUID id) {
+    public ResponseEntity<StoreResponse> get(@PathVariable UUID id) {
         return ResponseEntity.ok(storeService.get(id));
     }
 
     @GetMapping("/{id}/slots")
-    public ResponseEntity<List<StoreService.SlotResponse>> slots(
+    public ResponseEntity<List<SlotResponse>> slots(
             @PathVariable UUID id,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
         return ResponseEntity.ok(storeService.slots(id, date));

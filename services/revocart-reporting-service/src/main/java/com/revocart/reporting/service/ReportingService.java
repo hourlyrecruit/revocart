@@ -1,5 +1,8 @@
 package com.revocart.reporting.service;
 
+import com.revocart.reporting.dto.response.Overview;
+import com.revocart.reporting.dto.response.Section;
+
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpStatus;
@@ -122,12 +125,5 @@ public class ReportingService {
             return new Section(service, section, false, Map.of(), null,
                     "Unable to read reporting data from the owning service.");
         }
-    }
-
-    public record Section(String service, String section, boolean available,
-                          Map<String, Object> data, Integer httpStatus, String error) {
-    }
-
-    public record Overview(Instant generatedAt, boolean degraded, Map<String, Section> sections) {
     }
 }

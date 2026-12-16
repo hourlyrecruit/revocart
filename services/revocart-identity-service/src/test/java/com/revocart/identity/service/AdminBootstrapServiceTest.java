@@ -12,6 +12,7 @@ import com.revocart.identity.repository.RoleRepository;
 import com.revocart.identity.repository.UserAccountRepository;
 import com.revocart.identity.repository.UserRoleRepository;
 import com.revocart.identity.security.PublicRole;
+import com.revocart.identity.service.PermissionGroupService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -22,6 +23,7 @@ import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -49,6 +51,8 @@ class AdminBootstrapServiceTest {
     private IdentityAuditLogRepository auditLogRepository;
     @Mock
     private PasswordEncoder passwordEncoder;
+    @Mock
+    private PermissionGroupService permissionGroupService;
 
     private AdminBootstrapService service;
 
@@ -59,8 +63,14 @@ class AdminBootstrapServiceTest {
                 userRoleRepository,
                 roleRepository,
                 auditLogRepository,
-                passwordEncoder
+                passwordEncoder,
+                permissionGroupService
         );
+        when(permissionGroupService.listGroups()).thenReturn(List.of(
+                new PermissionGroupService.PermissionGroupView(UUID.randomUUID(), "SUPER_ADMIN", "Super Admin", "desc")));
+        org.mockito.Mockito.doNothing().when(permissionGroupService).ensureSuperAdminGroup();
+        org.mockito.Mockito.doNothing().when(permissionGroupService)
+                .assignGroupToUser(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
         when(userAccountRepository.save(any(UserAccount.class))).thenAnswer(invocation -> {
             UserAccount user = invocation.getArgument(0);
             if (user.getId() == null) {

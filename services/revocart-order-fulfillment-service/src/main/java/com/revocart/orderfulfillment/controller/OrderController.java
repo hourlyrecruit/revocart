@@ -26,7 +26,7 @@ public class OrderController {
 
     @PreAuthorize("hasRole('BUYER')")
     @GetMapping
-    public ResponseEntity<OrderService.PageResponse<OrderService.OrderSummary>> listOwn(
+    public ResponseEntity<com.revocart.orderfulfillment.dto.response.PageResponse<com.revocart.orderfulfillment.dto.response.OrderSummary>> listOwn(
             @AuthenticationPrincipal Jwt jwt,
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String query,
@@ -37,14 +37,14 @@ public class OrderController {
 
     @PreAuthorize("hasRole('BUYER')")
     @GetMapping("/{id}")
-    public ResponseEntity<OrderService.OrderResponse> getOwn(@AuthenticationPrincipal Jwt jwt,
+    public ResponseEntity<com.revocart.orderfulfillment.dto.response.OrderResponse> getOwn(@AuthenticationPrincipal Jwt jwt,
                                                              @PathVariable UUID id) {
         return ResponseEntity.ok(orderService.getOwn(UUID.fromString(jwt.getSubject()), id));
     }
 
     @PreAuthorize("hasRole('BUYER')")
     @PostMapping("/{id}/cancel")
-    public ResponseEntity<OrderService.OrderResponse> cancelOwn(@AuthenticationPrincipal Jwt jwt,
+    public ResponseEntity<com.revocart.orderfulfillment.dto.response.OrderResponse> cancelOwn(@AuthenticationPrincipal Jwt jwt,
                                                                 @PathVariable UUID id) {
         return ResponseEntity.ok(orderService.cancelOwn(UUID.fromString(jwt.getSubject()), id));
     }

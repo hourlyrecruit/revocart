@@ -1,5 +1,10 @@
 package com.revocart.operations.controller;
 
+import com.revocart.operations.dto.request.ChecklistRequest;
+import com.revocart.operations.dto.response.ChecklistResponse;
+import com.revocart.operations.dto.response.InspectionResponse;
+import com.revocart.operations.dto.response.InspectionSubmission;
+
 import com.revocart.operations.service.InspectionChecklistService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -27,50 +32,50 @@ public class InspectionChecklistController {
         this.service = service;
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('STORE_MANAGE', 'WORKFORCE_MANAGE', 'WORKFORCE_SCHEDULE', 'REPAIR_ASSIGN', 'REPAIR_DIAGNOSE', 'REPAIR_QC')")
     @GetMapping("/api/v1/admin/inspection-checklists")
-    public ResponseEntity<List<InspectionChecklistService.ChecklistResponse>> list(
+    public ResponseEntity<List<ChecklistResponse>> list(
             @RequestParam(required = false) UUID categoryId) {
         return ResponseEntity.ok(service.listChecklists(categoryId));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('STORE_MANAGE', 'WORKFORCE_MANAGE', 'WORKFORCE_SCHEDULE', 'REPAIR_ASSIGN', 'REPAIR_DIAGNOSE', 'REPAIR_QC')")
     @PostMapping("/api/v1/admin/inspection-checklists")
-    public ResponseEntity<InspectionChecklistService.ChecklistResponse> create(
-            @AuthenticationPrincipal Jwt jwt, @RequestBody InspectionChecklistService.ChecklistRequest request) {
+    public ResponseEntity<ChecklistResponse> create(
+            @AuthenticationPrincipal Jwt jwt, @RequestBody ChecklistRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(service.createChecklist(actor(jwt), request));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('STORE_MANAGE', 'WORKFORCE_MANAGE', 'WORKFORCE_SCHEDULE', 'REPAIR_ASSIGN', 'REPAIR_DIAGNOSE', 'REPAIR_QC')")
     @GetMapping("/api/v1/admin/inspection-checklists/{id}")
-    public ResponseEntity<InspectionChecklistService.ChecklistResponse> get(@PathVariable UUID id) {
+    public ResponseEntity<ChecklistResponse> get(@PathVariable UUID id) {
         return ResponseEntity.ok(service.getChecklist(id));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('STORE_MANAGE', 'WORKFORCE_MANAGE', 'WORKFORCE_SCHEDULE', 'REPAIR_ASSIGN', 'REPAIR_DIAGNOSE', 'REPAIR_QC')")
     @PatchMapping("/api/v1/admin/inspection-checklists/{id}/active")
-    public ResponseEntity<InspectionChecklistService.ChecklistResponse> setActive(
+    public ResponseEntity<ChecklistResponse> setActive(
             @AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @RequestBody Map<String, Object> body) {
         return ResponseEntity.ok(service.setChecklistActive(actor(jwt), id, Boolean.TRUE.equals(body.get("active"))));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('STORE_MANAGE', 'WORKFORCE_MANAGE', 'WORKFORCE_SCHEDULE', 'REPAIR_ASSIGN', 'REPAIR_DIAGNOSE', 'REPAIR_QC')")
     @GetMapping("/api/v1/admin/inspection-checklists/active")
-    public ResponseEntity<InspectionChecklistService.ChecklistResponse> active(@RequestParam UUID categoryId) {
+    public ResponseEntity<ChecklistResponse> active(@RequestParam UUID categoryId) {
         return ResponseEntity.ok(service.getActiveChecklist(categoryId));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('STORE_MANAGE', 'WORKFORCE_MANAGE', 'WORKFORCE_SCHEDULE', 'REPAIR_ASSIGN', 'REPAIR_DIAGNOSE', 'REPAIR_QC')")
     @PostMapping("/api/v1/admin/selling-requests/{id}/inspections")
-    public ResponseEntity<InspectionChecklistService.InspectionResponse> recordInspection(
+    public ResponseEntity<InspectionResponse> recordInspection(
             @AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
-            @RequestBody InspectionChecklistService.InspectionSubmission request) {
+            @RequestBody InspectionSubmission request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(service.recordInspection(actor(jwt), id, request));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('STORE_MANAGE', 'WORKFORCE_MANAGE', 'WORKFORCE_SCHEDULE', 'REPAIR_ASSIGN', 'REPAIR_DIAGNOSE', 'REPAIR_QC')")
     @GetMapping("/api/v1/admin/selling-requests/{id}/inspections")
-    public ResponseEntity<List<InspectionChecklistService.InspectionResponse>> listInspections(@PathVariable UUID id) {
+    public ResponseEntity<List<InspectionResponse>> listInspections(@PathVariable UUID id) {
         return ResponseEntity.ok(service.listInspections(id));
     }
 

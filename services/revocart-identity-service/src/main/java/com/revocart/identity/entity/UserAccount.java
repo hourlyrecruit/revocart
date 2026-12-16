@@ -41,6 +41,21 @@ public class UserAccount {
     @Column(name = "token_version", nullable = false)
     private int tokenVersion;
 
+    @Column(name = "failed_login_count", nullable = false)
+    private int failedLoginCount;
+
+    @Column(name = "locked_until")
+    private Instant lockedUntil;
+
+    @Column(name = "password_changed_at")
+    private Instant passwordChangedAt;
+
+    @Column(name = "mfa_enabled", nullable = false)
+    private boolean mfaEnabled;
+
+    @Column(name = "mfa_secret", length = 128)
+    private String mfaSecret;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -125,6 +140,17 @@ public class UserAccount {
     public void setTokenVersion(int tokenVersion) {
         this.tokenVersion = tokenVersion;
     }
+
+    public int getFailedLoginCount() { return failedLoginCount; }
+    public void setFailedLoginCount(int v) { this.failedLoginCount = v; }
+    public Instant getLockedUntil() { return lockedUntil; }
+    public void setLockedUntil(Instant v) { this.lockedUntil = v; }
+    public Instant getPasswordChangedAt() { return passwordChangedAt; }
+    public void setPasswordChangedAt(Instant v) { this.passwordChangedAt = v; }
+    public boolean isMfaEnabled() { return mfaEnabled; }
+    public void setMfaEnabled(boolean v) { this.mfaEnabled = v; }
+    public String getMfaSecret() { return mfaSecret; }
+    public void setMfaSecret(String v) { this.mfaSecret = v; }
 
     public Instant getCreatedAt() {
         return createdAt;

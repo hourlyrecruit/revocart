@@ -20,6 +20,7 @@ import com.revocart.identity.entity.RefreshSession;
 import com.revocart.identity.entity.Role;
 import com.revocart.identity.entity.UserAccount;
 import com.revocart.identity.entity.UserRole;
+import com.revocart.identity.entity.PasswordHistory;
 import com.revocart.identity.event.producer.OutboxService;
 import com.revocart.identity.exception.IdentityException;
 import com.revocart.identity.repository.IdentityAuditLogRepository;
@@ -29,10 +30,14 @@ import com.revocart.identity.repository.RolePermissionRepository;
 import com.revocart.identity.repository.RoleRepository;
 import com.revocart.identity.repository.UserAccountRepository;
 import com.revocart.identity.repository.UserPermissionRepository;
+import com.revocart.identity.repository.PasswordHistoryRepository;
 import com.revocart.identity.repository.UserRoleRepository;
 import com.revocart.identity.security.JwtTokenProvider;
 import com.revocart.identity.security.PublicRole;
 import com.revocart.identity.service.AuthService;
+import com.revocart.identity.service.MfaService;
+import com.revocart.identity.service.PasswordBreachService;
+import com.revocart.identity.service.PermissionGroupService;
 import com.revocart.identity.service.TokenHashUtil;
 import org.slf4j.MDC;
 import org.springframework.http.HttpStatus;
@@ -45,7 +50,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.stream.Stream;
+
 
 @Service
 public class AuthServiceImpl implements AuthService {
@@ -62,6 +67,10 @@ public class AuthServiceImpl implements AuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenProvider jwtTokenProvider;
     private final IdentityProperties properties;
+    private final PermissionGroupService permissionGroupService;
+    private final PasswordHistoryRepository passwordHistoryRepository;
+    private final PasswordBreachService passwordBreachService;
+    private final MfaService mfaService;
 
     public AuthServiceImpl(UserAccountRepository userAccountRepository,
                            RoleRepository roleRepository,
@@ -74,7 +83,11 @@ public class AuthServiceImpl implements AuthService {
                            OutboxService outboxService,
                            PasswordEncoder passwordEncoder,
                            JwtTokenProvider jwtTokenProvider,
-                           IdentityProperties properties) {
+                           IdentityProperties properties,
+                           PermissionGroupService permissionGroupService,
+                           PasswordHistoryRepository passwordHistoryRepository,
+                           PasswordBreachService passwordBreachService,
+                           MfaService mfaService) {
         this.userAccountRepository = userAccountRepository;
         this.roleRepository = roleRepository;
         this.userRoleRepository = userRoleRepository;
@@ -87,6 +100,10 @@ public class AuthServiceImpl implements AuthService {
         this.passwordEncoder = passwordEncoder;
         this.jwtTokenProvider = jwtTokenProvider;
         this.properties = properties;
+        this.permissionGroupService = permissionGroupService;
+        this.passwordHistoryRepository = passwordHistoryRepository;
+        this.passwordBreachService = passwordBreachService;
+        this.mfaService = mfaService;
     }
 
     @Override
@@ -117,6 +134,8 @@ public class AuthServiceImpl implements AuthService {
                 .orElseThrow(() -> new IdentityException(HttpStatus.INTERNAL_SERVER_ERROR, "ROLE_NOT_FOUND",
                         "Requested public role is not configured."));
 
+        validatePasswordPolicy(request.password());
+
         UserAccount user = new UserAccount();
         user.setFullName(request.fullName().trim());
         user.setEmail(normalizedEmail);
@@ -125,6 +144,11 @@ public class AuthServiceImpl implements AuthService {
         user.setAccountStatus(AccountStatus.PENDING_VERIFICATION);
         user.setInternalStaff(false);
         user = userAccountRepository.save(user);
+
+        PasswordHistory history = new PasswordHistory();
+        history.setUserId(user.getId());
+        history.setPasswordHash(user.getPasswordHash());
+        passwordHistoryRepository.save(history);
 
         UserRole userRole = new UserRole();
         userRole.setUserId(user.getId());
@@ -256,13 +280,46 @@ public class AuthServiceImpl implements AuthService {
                 .orElseThrow(() -> new IdentityException(HttpStatus.UNAUTHORIZED, "AUTH_INVALID_CREDENTIALS",
                         "Invalid credentials."));
 
+        if (user.getLockedUntil() != null && user.getLockedUntil().isAfter(Instant.now())) {
+            recordAudit(null, user.getId(), "LOGIN_FAILED", Map.of("reason", "ACCOUNT_LOCKED"));
+            throw new IdentityException(HttpStatus.LOCKED, "AUTH_ACCOUNT_LOCKED",
+                    "Account is temporarily locked. Try again later.");
+        }
+
         if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
+            int count = user.getFailedLoginCount() + 1;
+            user.setFailedLoginCount(count);
+            if (count >= 5) {
+                user.setLockedUntil(Instant.now().plusSeconds(15 * 60));
+                user.setFailedLoginCount(0);
+            }
+            userAccountRepository.save(user);
             recordAudit(null, user.getId(), "LOGIN_FAILED", Map.of("reason", "INVALID_PASSWORD"));
             throw new IdentityException(HttpStatus.UNAUTHORIZED, "AUTH_INVALID_CREDENTIALS",
                     "Invalid credentials.");
         }
 
+        user.setFailedLoginCount(0);
+        user.setLockedUntil(null);
+        userAccountRepository.save(user);
+
         assertActiveForAuth(user);
+
+        if (user.isMfaEnabled()) {
+            String code = request.mfaCode();
+            if (code == null || code.isBlank()) {
+                recordAudit(user.getId(), user.getId(), "LOGIN_MFA_REQUIRED", Map.of());
+                throw new IdentityException(HttpStatus.UNAUTHORIZED, "AUTH_MFA_REQUIRED",
+                        "MFA code is required to complete login.");
+            }
+            boolean valid = mfaService.verifyCode(user.getMfaSecret(), code);
+            if (!valid) {
+                recordAudit(user.getId(), user.getId(), "LOGIN_FAILED", Map.of("reason", "INVALID_MFA"));
+                throw new IdentityException(HttpStatus.UNAUTHORIZED, "AUTH_INVALID_MFA",
+                        "Invalid MFA code.");
+            }
+        }
+
         recordAudit(user.getId(), user.getId(), "USER_LOGIN", Map.of());
         return issueTokenBundle(user, UUID.randomUUID(), request.deviceInfo());
     }
@@ -326,6 +383,25 @@ public class AuthServiceImpl implements AuthService {
         recordAudit(userId, userId, "USER_LOGOUT", Map.of());
     }
 
+    private void validatePasswordPolicy(String password) {
+        if (password == null || password.length() < 12) {
+            throw new IdentityException(HttpStatus.BAD_REQUEST, "IDENTITY_WEAK_PASSWORD",
+                    "Password must be at least 12 characters.");
+        }
+        boolean hasUpper = password.chars().anyMatch(Character::isUpperCase);
+        boolean hasLower = password.chars().anyMatch(Character::isLowerCase);
+        boolean hasDigit = password.chars().anyMatch(Character::isDigit);
+        boolean hasSymbol = password.chars().anyMatch(c -> !Character.isLetterOrDigit(c));
+        if (!(hasUpper && hasLower && hasDigit && hasSymbol)) {
+            throw new IdentityException(HttpStatus.BAD_REQUEST, "IDENTITY_WEAK_PASSWORD",
+                    "Password must include upper, lower, digit, and symbol.");
+        }
+        if (passwordBreachService.isBreached(password)) {
+            throw new IdentityException(HttpStatus.BAD_REQUEST, "IDENTITY_BREACHED_PASSWORD",
+                    "Password has appeared in a known data breach. Choose a different password.");
+        }
+    }
+
     private AuthTokenResponse issueTokenBundle(UserAccount user, UUID familyId, String deviceInfo) {
         List<UserRole> assignments = userRoleRepository.findByUserIdWithRole(user.getId());
         List<String> roles = assignments.stream()
@@ -334,20 +410,9 @@ public class AuthServiceImpl implements AuthService {
                 .sorted()
                 .toList();
 
-        List<UUID> roleIds = assignments.stream()
-                .map(UserRole::getRoleId)
-                .distinct()
-                .toList();
-        List<String> rolePermissions = roleIds.isEmpty()
-                ? List.of()
-                : rolePermissionRepository.findPermissionCodesByRoleIds(roleIds);
-
-        List<String> directPermissions = userPermissionRepository.findByUserIdWithPermission(user.getId()).stream()
-                .map(up -> up.getPermission().getCode())
-                .toList();
-
-        // Effective permissions come from role defaults plus explicit user grants; the client never supplies them.
-        List<String> permissions = Stream.concat(rolePermissions.stream(), directPermissions.stream())
+        // Effective permissions combine role defaults, permission groups, and direct user overrides (deny handled upstream).
+        // The client never supplies these; identity is the sole authority.
+        List<String> permissions = permissionGroupService.effectivePermissions(user.getId()).stream()
                 .distinct()
                 .sorted()
                 .toList();

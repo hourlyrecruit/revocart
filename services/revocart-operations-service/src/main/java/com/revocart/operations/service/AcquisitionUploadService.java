@@ -1,5 +1,7 @@
 package com.revocart.operations.service;
 
+import com.revocart.operations.dto.response.StoredFile;
+
 import com.revocart.operations.exception.ApiException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.FileSystemResource;
@@ -88,6 +90,5 @@ public class AcquisitionUploadService {
         }
     }
 
-    public record StoredFile(String storageKey, String originalFilename, String contentType, long sizeBytes) {
-    }
+    
 }

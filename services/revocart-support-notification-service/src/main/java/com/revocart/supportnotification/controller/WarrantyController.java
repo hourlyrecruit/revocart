@@ -35,16 +35,16 @@ public class WarrantyController {
 
     @PreAuthorize("hasRole('BUYER')")
     @GetMapping("/api/v1/warranty/entitlements")
-    public ResponseEntity<List<WarrantyService.EntitlementResponse>> entitlements(
+    public ResponseEntity<List<com.revocart.supportnotification.dto.response.EntitlementResponse>> entitlements(
             @AuthenticationPrincipal Jwt jwt) {
         return ResponseEntity.ok(warrantyService.listOwnEntitlements(UUID.fromString(jwt.getSubject())));
     }
 
     @PreAuthorize("hasRole('BUYER')")
     @PostMapping("/api/v1/warranty/claims")
-    public ResponseEntity<WarrantyService.ClaimDetail> createClaim(
+    public ResponseEntity<com.revocart.supportnotification.dto.response.ClaimDetail> createClaim(
             @AuthenticationPrincipal Jwt jwt,
-            @RequestBody WarrantyService.CreateClaimRequest request) {
+            @RequestBody com.revocart.supportnotification.dto.request.CreateClaimRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(warrantyService.createClaim(UUID.fromString(jwt.getSubject()), request));
     }
@@ -60,38 +60,38 @@ public class WarrantyController {
 
     @PreAuthorize("hasRole('BUYER')")
     @GetMapping("/api/v1/warranty/claims/{id}")
-    public ResponseEntity<WarrantyService.ClaimDetail> getOwnClaim(
+    public ResponseEntity<com.revocart.supportnotification.dto.response.ClaimDetail> getOwnClaim(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID id) {
         return ResponseEntity.ok(warrantyService.getOwnClaim(UUID.fromString(jwt.getSubject()), id));
     }
 
     @GetMapping("/api/v1/warranty/policies/effective")
-    public ResponseEntity<WarrantyService.PolicyResponse> effectivePolicy(
+    public ResponseEntity<com.revocart.supportnotification.dto.response.PolicyResponse> effectivePolicy(
             @RequestParam UUID categoryId,
             @RequestParam(required = false) String date) {
         return ResponseEntity.ok(warrantyService.effectivePolicy(categoryId, date));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @GetMapping("/api/v1/admin/warranty/policies")
-    public ResponseEntity<List<WarrantyService.PolicyResponse>> listPolicies(
+    public ResponseEntity<List<com.revocart.supportnotification.dto.response.PolicyResponse>> listPolicies(
             @RequestParam(required = false) UUID categoryId) {
         return ResponseEntity.ok(warrantyService.listPolicies(categoryId));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @PostMapping("/api/v1/admin/warranty/policies")
-    public ResponseEntity<WarrantyService.PolicyResponse> createPolicy(
+    public ResponseEntity<com.revocart.supportnotification.dto.response.PolicyResponse> createPolicy(
             @AuthenticationPrincipal Jwt jwt,
-            @RequestBody WarrantyService.PolicyRequest request) {
+            @RequestBody com.revocart.supportnotification.dto.request.PolicyRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(warrantyService.createPolicy(actor(jwt), request));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @PostMapping("/api/v1/admin/warranty/policies/{id}/active")
-    public ResponseEntity<WarrantyService.PolicyResponse> setPolicyActive(
+    public ResponseEntity<com.revocart.supportnotification.dto.response.PolicyResponse> setPolicyActive(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID id,
             @RequestBody Map<String, Object> body) {
@@ -99,7 +99,7 @@ public class WarrantyController {
                 Boolean.TRUE.equals(body.get("active"))));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @GetMapping("/api/v1/admin/warranty/claims")
     public ResponseEntity<Map<String, Object>> listAdminClaims(
             @RequestParam(required = false) String status,
@@ -108,42 +108,42 @@ public class WarrantyController {
         return ResponseEntity.ok(warrantyService.listAdminClaims(status, page, size));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @GetMapping("/api/v1/admin/warranty/claims/{id}")
-    public ResponseEntity<WarrantyService.ClaimDetail> getAdminClaim(@PathVariable UUID id) {
+    public ResponseEntity<com.revocart.supportnotification.dto.response.ClaimDetail> getAdminClaim(@PathVariable UUID id) {
         return ResponseEntity.ok(warrantyService.getAdminClaim(id));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @PostMapping("/api/v1/admin/warranty/claims/{id}/appointments")
-    public ResponseEntity<WarrantyService.ClaimDetail> scheduleAppointment(
+    public ResponseEntity<com.revocart.supportnotification.dto.response.ClaimDetail> scheduleAppointment(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID id,
-            @RequestBody WarrantyService.AppointmentRequest request) {
+            @RequestBody com.revocart.supportnotification.dto.request.AppointmentRequest request) {
         return ResponseEntity.ok(warrantyService.scheduleAppointment(actor(jwt), id, request));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @PostMapping("/api/v1/admin/warranty/claims/{id}/inspection")
-    public ResponseEntity<WarrantyService.ClaimDetail> recordInspection(
+    public ResponseEntity<com.revocart.supportnotification.dto.response.ClaimDetail> recordInspection(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID id,
-            @RequestBody WarrantyService.InspectionRequest request) {
+            @RequestBody com.revocart.supportnotification.dto.request.InspectionRequest request) {
         return ResponseEntity.ok(warrantyService.recordInspection(actor(jwt), id, request));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @PostMapping("/api/v1/admin/warranty/claims/{id}/resolution")
-    public ResponseEntity<WarrantyService.ClaimDetail> resolve(
+    public ResponseEntity<com.revocart.supportnotification.dto.response.ClaimDetail> resolve(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID id,
-            @RequestBody WarrantyService.ResolutionRequest request) {
+            @RequestBody com.revocart.supportnotification.dto.request.ResolutionRequest request) {
         return ResponseEntity.ok(warrantyService.resolveClaim(actor(jwt), id, request));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @PostMapping("/api/v1/admin/warranty/claims/{id}/additional-charge")
-    public ResponseEntity<WarrantyService.ClaimDetail> updateAdditionalCharge(
+    public ResponseEntity<com.revocart.supportnotification.dto.response.ClaimDetail> updateAdditionalCharge(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID id,
             @RequestBody Map<String, Object> body) {
@@ -151,32 +151,32 @@ public class WarrantyController {
                 body.get("status") == null ? null : String.valueOf(body.get("status"))));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @PostMapping("/api/v1/admin/warranty/claims/{id}/refund")
-    public ResponseEntity<WarrantyService.ClaimDetail> processRefund(
+    public ResponseEntity<com.revocart.supportnotification.dto.response.ClaimDetail> processRefund(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID id) {
         return ResponseEntity.ok(warrantyService.processRefund(actor(jwt), id));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @PostMapping("/api/v1/admin/warranty/claims/{id}/cost")
-    public ResponseEntity<WarrantyService.ClaimDetail> recordCost(
+    public ResponseEntity<com.revocart.supportnotification.dto.response.ClaimDetail> recordCost(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID id,
-            @RequestBody WarrantyService.CostRequest request) {
+            @RequestBody com.revocart.supportnotification.dto.request.CostRequest request) {
         return ResponseEntity.ok(warrantyService.recordCost(actor(jwt), id, request));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @PostMapping("/api/v1/admin/warranty/claims/{id}/close")
-    public ResponseEntity<WarrantyService.ClaimDetail> close(
+    public ResponseEntity<com.revocart.supportnotification.dto.response.ClaimDetail> close(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID id) {
         return ResponseEntity.ok(warrantyService.closeClaim(actor(jwt), id));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @GetMapping("/api/v1/admin/warranty/reports")
     public ResponseEntity<Map<String, Object>> report(
             @RequestParam(required = false) String from,
@@ -199,9 +199,9 @@ public class WarrantyController {
     }
 
     @PostMapping("/internal/v1/warranty/entitlements")
-    public ResponseEntity<WarrantyService.EntitlementResponse> createEntitlement(
+    public ResponseEntity<com.revocart.supportnotification.dto.response.EntitlementResponse> createEntitlement(
             @RequestHeader(value = "X-Internal-Token", required = false) String token,
-            @RequestBody WarrantyService.EntitlementRequest request) {
+            @RequestBody com.revocart.supportnotification.dto.request.EntitlementRequest request) {
         if (token == null || !MessageDigest.isEqual(
                 internalToken.getBytes(StandardCharsets.UTF_8), token.getBytes(StandardCharsets.UTF_8))) {
             throw new com.revocart.supportnotification.exception.ApiException(

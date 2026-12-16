@@ -39,8 +39,6 @@ public class OrderInternalClient {
             }
             Map<String, Object> body = spec.retrieve()
                     .body(new ParameterizedTypeReference<>() {});
-                    .retrieve()
-                    .body(new ParameterizedTypeReference<>() {});
             if (body == null) {
                 throw new ApiException(HttpStatus.BAD_GATEWAY, "ORDER_SERVICE_ERROR", "Order could not be created.");
             }

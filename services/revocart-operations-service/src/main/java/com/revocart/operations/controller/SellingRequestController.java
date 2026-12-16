@@ -1,5 +1,14 @@
 package com.revocart.operations.controller;
 
+import com.revocart.operations.dto.request.CancelRequest;
+import com.revocart.operations.dto.request.CreateSellingRequest;
+import com.revocart.operations.dto.request.DecisionRequest;
+import com.revocart.operations.dto.response.AttachmentDownload;
+import com.revocart.operations.dto.response.AttachmentResponse;
+import com.revocart.operations.dto.response.CustomerDetail;
+import com.revocart.operations.dto.response.CustomerSummary;
+import com.revocart.operations.dto.response.PageResponse;
+
 import com.revocart.operations.service.SellingRequestService;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -32,16 +41,16 @@ public class SellingRequestController {
 
     @PreAuthorize("hasRole('BUYER')")
     @PostMapping
-    public ResponseEntity<SellingRequestService.CustomerDetail> create(
+    public ResponseEntity<CustomerDetail> create(
             @AuthenticationPrincipal Jwt jwt,
-            @RequestBody SellingRequestService.CreateSellingRequest request) {
+            @RequestBody CreateSellingRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(sellingRequestService.create(UUID.fromString(jwt.getSubject()), request));
     }
 
     @PreAuthorize("hasRole('BUYER')")
     @GetMapping
-    public ResponseEntity<SellingRequestService.PageResponse<SellingRequestService.CustomerSummary>> list(
+    public ResponseEntity<PageResponse<CustomerSummary>> list(
             @AuthenticationPrincipal Jwt jwt,
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String query,
@@ -53,42 +62,24 @@ public class SellingRequestController {
 
     @PreAuthorize("hasRole('BUYER')")
     @GetMapping("/{id}")
-    public ResponseEntity<SellingRequestService.CustomerDetail> get(
+    public ResponseEntity<CustomerDetail> get(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID id) {
         return ResponseEntity.ok(sellingRequestService.getOwn(UUID.fromString(jwt.getSubject()), id));
     }
 
     @PreAuthorize("hasRole('BUYER')")
-    @PostMapping("/{id}/offer/accept")
-    public ResponseEntity<SellingRequestService.CustomerDetail> acceptOffer(
-            @AuthenticationPrincipal Jwt jwt,
-            @PathVariable UUID id,
-            @RequestBody(required = false) SellingRequestService.DecisionRequest request) {
-        return ResponseEntity.ok(sellingRequestService.acceptOffer(UUID.fromString(jwt.getSubject()), id, request));
-    }
-
-    @PreAuthorize("hasRole('BUYER')")
-    @PostMapping("/{id}/offer/decline")
-    public ResponseEntity<SellingRequestService.CustomerDetail> declineOffer(
-            @AuthenticationPrincipal Jwt jwt,
-            @PathVariable UUID id,
-            @RequestBody(required = false) SellingRequestService.DecisionRequest request) {
-        return ResponseEntity.ok(sellingRequestService.declineOffer(UUID.fromString(jwt.getSubject()), id, request));
-    }
-
-    @PreAuthorize("hasRole('BUYER')")
     @PostMapping("/{id}/cancel")
-    public ResponseEntity<SellingRequestService.CustomerDetail> cancel(
+    public ResponseEntity<CustomerDetail> cancel(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID id,
-            @RequestBody(required = false) SellingRequestService.CancelRequest request) {
+            @RequestBody(required = false) CancelRequest request) {
         return ResponseEntity.ok(sellingRequestService.cancelOwn(UUID.fromString(jwt.getSubject()), id, request));
     }
 
     @PreAuthorize("hasRole('BUYER')")
     @PostMapping(value = "/{id}/attachments", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public ResponseEntity<SellingRequestService.AttachmentResponse> uploadAttachment(
+    public ResponseEntity<AttachmentResponse> uploadAttachment(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID id,
             @RequestPart("file") MultipartFile file,
@@ -103,7 +94,7 @@ public class SellingRequestController {
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID id,
             @PathVariable UUID attachmentId) {
-        SellingRequestService.AttachmentDownload download = sellingRequestService.downloadAttachment(
+        AttachmentDownload download = sellingRequestService.downloadAttachment(
                 UUID.fromString(jwt.getSubject()), false, id, attachmentId);
         return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType(download.contentType()))

@@ -51,7 +51,7 @@ public class SecurityConfig {
                         .requestMatchers("/actuator/health/**", "/actuator/info").permitAll()
                         .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
                         .requestMatchers("/internal/**").permitAll()
-                        .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
+                        .requestMatchers("/api/v1/admin/**").hasAnyAuthority("ANALYTICS_SALES_READ", "ANALYTICS_INVENTORY_READ", "ANALYTICS_REPAIR_READ", "ANALYTICS_SUPPORT_READ", "ANALYTICS_FINANCE_READ", "REPORT_EXPORT", "REPORT_READ")
                         .anyRequest().authenticated()
                 )
                 .oauth2ResourceServer(oauth2 -> oauth2.jwt(jwt -> jwt.jwtAuthenticationConverter(new RevocartJwtAuthenticationConverter())))

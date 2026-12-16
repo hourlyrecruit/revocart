@@ -18,7 +18,7 @@ import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/admin/support/tickets")
-@PreAuthorize("hasRole('ADMIN')")
+@PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
 public class AdminSupportController {
 
     private final SupportService supportService;
@@ -28,7 +28,7 @@ public class AdminSupportController {
     }
 
     @GetMapping
-    public ResponseEntity<SupportService.PageResponse<SupportService.TicketSummary>> list(
+    public ResponseEntity<com.revocart.supportnotification.dto.response.PageResponse<com.revocart.supportnotification.dto.response.TicketSummary>> list(
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String query,
             @RequestParam(defaultValue = "0") int page,
@@ -37,24 +37,24 @@ public class AdminSupportController {
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<SupportService.TicketDetail> get(@PathVariable UUID id) {
+    public ResponseEntity<com.revocart.supportnotification.dto.response.TicketDetail> get(@PathVariable UUID id) {
         return ResponseEntity.ok(supportService.getAdmin(id));
     }
 
     @PatchMapping("/{id}/status")
-    public ResponseEntity<SupportService.TicketDetail> updateStatus(
+    public ResponseEntity<com.revocart.supportnotification.dto.response.TicketDetail> updateStatus(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID id,
-            @RequestBody SupportService.UpdateStatusRequest request) {
+            @RequestBody com.revocart.supportnotification.dto.request.UpdateStatusRequest request) {
         return ResponseEntity.ok(supportService.updateStatusAdmin(UUID.fromString(jwt.getSubject()),
                 id, request.status(), request.note()));
     }
 
     @PostMapping("/{id}/messages")
-    public ResponseEntity<SupportService.TicketDetail> addMessage(
+    public ResponseEntity<com.revocart.supportnotification.dto.response.TicketDetail> addMessage(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID id,
-            @RequestBody SupportService.AddMessageRequest request) {
+            @RequestBody com.revocart.supportnotification.dto.request.AddMessageRequest request) {
         return ResponseEntity.ok(supportService.addAdminMessage(UUID.fromString(jwt.getSubject()), id,
                 request.message(), request.internal() != null && request.internal()));
     }

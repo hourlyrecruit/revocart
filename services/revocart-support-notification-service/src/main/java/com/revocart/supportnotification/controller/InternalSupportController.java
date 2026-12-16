@@ -34,9 +34,9 @@ public class InternalSupportController {
     }
 
     @PostMapping("/notifications")
-    public ResponseEntity<NotificationService.NotificationResponse> createNotification(
+    public ResponseEntity<com.revocart.supportnotification.dto.response.NotificationResponse> createNotification(
             @RequestHeader(value = "X-Internal-Token", required = false) String token,
-            @RequestBody NotificationService.CreateNotificationRequest request) {
+            @RequestBody com.revocart.supportnotification.dto.request.CreateNotificationRequest request) {
         verify(token);
         return ResponseEntity.status(HttpStatus.CREATED).body(notificationService.createInternal(request));
     }

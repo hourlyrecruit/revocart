@@ -416,3 +416,10 @@ Status: `IMPLEMENTED` (source) / `NOT VERIFIED`.
 - Layered JdbcTemplate architecture established for M05 (Pricing & Checkout): DTOs, repositories, mappers, service interfaces + impls.
 - No new Flyway migrations; existing schemas preserved.
 - Build/tests/migrations/runtime remain `NOT VERIFIED`.
+
+## 15. M03 Entity Layer Decision (2026-12-16)
+
+- M03 remains JdbcTemplate-based by design; no JPA entities created (would be unused duplicates).
+- `entity/` package intentionally contains only package-info.java.
+- Layer status: Entity = NOT APPLICABLE (JDBC-based); DTO/Repository/Mapper/Service/Controller = IMPLEMENTED (source).
+- Build/tests/migrations/runtime remain `NOT VERIFIED`.
