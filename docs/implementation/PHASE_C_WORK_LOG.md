@@ -238,3 +238,12 @@ All entries are source-level only. Build, automated tests, migrations and runtim
 - Split CatalogService, CatalogExtService, WishlistService into interfaces plus impl classes under service/impl.
 - Controllers updated to use dedicated DTOs and service interfaces; business logic and API contracts preserved.
 - No builds, tests, migrations, or service starts performed.
+
+## M05 Pricing & Checkout Layered Refactor (2026-12-16)
+- Refactored M05 to consistent layered architecture while retaining JdbcTemplate.
+- Extracted nested request/response records into dedicated DTO classes under dto/request and dto/response.
+- Created PricingRepository and CartCheckoutRepository with all SQL/data access and business logic.
+- Created PricingMapper and CartMapper for ResultSet/DTO mapping.
+- Split PricingService and CartCheckoutService into interfaces plus impl classes under service/impl.
+- Controllers updated to use dedicated DTOs and service interfaces; pricing, GST, coupon, shipping, checkout rules preserved.
+- No builds, tests, migrations, or service starts performed.

@@ -408,3 +408,11 @@ Status: `IMPLEMENTED` (source) / `NOT VERIFIED`.
 - Layered JdbcTemplate architecture established for M03 (Catalog): DTOs, repositories, mappers, service interfaces + impls.
 - Entities/JPA not used (JdbcTemplate retained by decision); no new Flyway migrations.
 - Build/tests/migrations/runtime remain `NOT VERIFIED`.
+
+## 14. M05 Layered Architecture Refactor (2026-12-16)
+
+Status: `IMPLEMENTED` (source) / `NOT VERIFIED`.
+
+- Layered JdbcTemplate architecture established for M05 (Pricing & Checkout): DTOs, repositories, mappers, service interfaces + impls.
+- No new Flyway migrations; existing schemas preserved.
+- Build/tests/migrations/runtime remain `NOT VERIFIED`.

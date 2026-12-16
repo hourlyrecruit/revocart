@@ -1,5 +1,18 @@
 package com.revocart.pricingcheckout.controller;
 
+import com.revocart.pricingcheckout.dto.request.CouponRequest;
+import com.revocart.pricingcheckout.dto.request.GstRegistrationRequest;
+import com.revocart.pricingcheckout.dto.request.PromotionRequest;
+import com.revocart.pricingcheckout.dto.request.ShippingQuoteRequest;
+import com.revocart.pricingcheckout.dto.request.ShippingRateRequest;
+import com.revocart.pricingcheckout.dto.request.ShippingZoneRequest;
+import com.revocart.pricingcheckout.dto.request.TaxConfigurationRequest;
+import com.revocart.pricingcheckout.dto.response.CouponResponse;
+import com.revocart.pricingcheckout.dto.response.GstRegistrationResponse;
+import com.revocart.pricingcheckout.dto.response.PromotionResponse;
+import com.revocart.pricingcheckout.dto.response.ShippingRateResponse;
+import com.revocart.pricingcheckout.dto.response.ShippingZoneResponse;
+import com.revocart.pricingcheckout.dto.response.TaxConfigurationResponse;
 import com.revocart.pricingcheckout.service.PricingService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -36,22 +49,22 @@ public class PricingController {
 
     @PreAuthorize("hasRole('ADMIN')")
     @GetMapping("/admin/pricing/tax-configurations")
-    public ResponseEntity<List<PricingService.TaxConfigurationResponse>> listTax() {
+    public ResponseEntity<List<TaxConfigurationResponse>> listTax() {
         return ResponseEntity.ok(pricingService.listTaxConfigurations());
     }
 
     @PreAuthorize("hasRole('ADMIN')")
     @PostMapping("/admin/pricing/tax-configurations")
-    public ResponseEntity<PricingService.TaxConfigurationResponse> saveTax(
+    public ResponseEntity<TaxConfigurationResponse> saveTax(
             @AuthenticationPrincipal Jwt jwt,
-            @RequestBody PricingService.TaxConfigurationRequest request) {
+            @RequestBody TaxConfigurationRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(pricingService.saveTaxConfiguration(actor(jwt), request));
     }
 
     @PreAuthorize("hasRole('ADMIN')")
     @PatchMapping("/admin/pricing/tax-configurations/{id}/active")
-    public ResponseEntity<PricingService.TaxConfigurationResponse> setTaxActive(
+    public ResponseEntity<TaxConfigurationResponse> setTaxActive(
             @PathVariable UUID id,
             @RequestBody Map<String, Object> body) {
         return ResponseEntity.ok(pricingService.setTaxActive(id, Boolean.TRUE.equals(body.get("active"))));
@@ -59,36 +72,36 @@ public class PricingController {
 
     @PreAuthorize("hasRole('ADMIN')")
     @GetMapping("/admin/pricing/gst-configuration")
-    public ResponseEntity<PricingService.GstRegistrationResponse> getGst() {
+    public ResponseEntity<GstRegistrationResponse> getGst() {
         return ResponseEntity.ok(pricingService.getGstRegistration());
     }
 
     @PreAuthorize("hasRole('ADMIN')")
     @PutMapping("/admin/pricing/gst-configuration")
-    public ResponseEntity<PricingService.GstRegistrationResponse> saveGst(
+    public ResponseEntity<GstRegistrationResponse> saveGst(
             @AuthenticationPrincipal Jwt jwt,
-            @RequestBody PricingService.GstRegistrationRequest request) {
+            @RequestBody GstRegistrationRequest request) {
         return ResponseEntity.ok(pricingService.saveGstRegistration(actor(jwt), request));
     }
 
     @PreAuthorize("hasRole('ADMIN')")
     @GetMapping("/admin/promotions/coupons")
-    public ResponseEntity<List<PricingService.CouponResponse>> listCoupons() {
+    public ResponseEntity<List<CouponResponse>> listCoupons() {
         return ResponseEntity.ok(pricingService.listCoupons());
     }
 
     @PreAuthorize("hasRole('ADMIN')")
     @PostMapping("/admin/promotions/coupons")
-    public ResponseEntity<PricingService.CouponResponse> createCoupon(
+    public ResponseEntity<CouponResponse> createCoupon(
             @AuthenticationPrincipal Jwt jwt,
-            @RequestBody PricingService.CouponRequest request) {
+            @RequestBody CouponRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(pricingService.createCoupon(actor(jwt), request));
     }
 
     @PreAuthorize("hasRole('ADMIN')")
     @PatchMapping("/admin/promotions/coupons/{id}/active")
-    public ResponseEntity<PricingService.CouponResponse> setCouponActive(
+    public ResponseEntity<CouponResponse> setCouponActive(
             @PathVariable UUID id,
             @RequestBody Map<String, Object> body) {
         return ResponseEntity.ok(pricingService.setCouponActive(id, Boolean.TRUE.equals(body.get("active"))));
@@ -96,22 +109,22 @@ public class PricingController {
 
     @PreAuthorize("hasRole('ADMIN')")
     @GetMapping("/admin/promotions/rules")
-    public ResponseEntity<List<PricingService.PromotionResponse>> listPromotions() {
+    public ResponseEntity<List<PromotionResponse>> listPromotions() {
         return ResponseEntity.ok(pricingService.listPromotions());
     }
 
     @PreAuthorize("hasRole('ADMIN')")
     @PostMapping("/admin/promotions/rules")
-    public ResponseEntity<PricingService.PromotionResponse> createPromotion(
+    public ResponseEntity<PromotionResponse> createPromotion(
             @AuthenticationPrincipal Jwt jwt,
-            @RequestBody PricingService.PromotionRequest request) {
+            @RequestBody PromotionRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(pricingService.createPromotion(actor(jwt), request));
     }
 
     @PreAuthorize("hasRole('ADMIN')")
     @PatchMapping("/admin/promotions/rules/{id}/active")
-    public ResponseEntity<PricingService.PromotionResponse> setPromotionActive(
+    public ResponseEntity<PromotionResponse> setPromotionActive(
             @PathVariable UUID id,
             @RequestBody Map<String, Object> body) {
         return ResponseEntity.ok(pricingService.setPromotionActive(id, Boolean.TRUE.equals(body.get("active"))));
@@ -119,28 +132,28 @@ public class PricingController {
 
     @PreAuthorize("hasRole('ADMIN')")
     @GetMapping("/admin/pricing/shipping-zones")
-    public ResponseEntity<List<PricingService.ShippingZoneResponse>> listZones() {
+    public ResponseEntity<List<ShippingZoneResponse>> listZones() {
         return ResponseEntity.ok(pricingService.listShippingZones());
     }
 
     @PreAuthorize("hasRole('ADMIN')")
     @PostMapping("/admin/pricing/shipping-zones")
-    public ResponseEntity<PricingService.ShippingZoneResponse> createZone(
-            @RequestBody PricingService.ShippingZoneRequest request) {
+    public ResponseEntity<ShippingZoneResponse> createZone(
+            @RequestBody ShippingZoneRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(pricingService.createShippingZone(request));
     }
 
     @PreAuthorize("hasRole('ADMIN')")
     @GetMapping("/admin/pricing/shipping-rates")
-    public ResponseEntity<List<PricingService.ShippingRateResponse>> listRates(
+    public ResponseEntity<List<ShippingRateResponse>> listRates(
             @RequestParam(required = false) UUID zoneId) {
         return ResponseEntity.ok(pricingService.listShippingRates(zoneId));
     }
 
     @PreAuthorize("hasRole('ADMIN')")
     @PostMapping("/admin/pricing/shipping-rates")
-    public ResponseEntity<PricingService.ShippingRateResponse> createRate(
-            @RequestBody PricingService.ShippingRateRequest request) {
+    public ResponseEntity<ShippingRateResponse> createRate(
+            @RequestBody ShippingRateRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(pricingService.createShippingRate(request));
     }
 
@@ -156,19 +169,19 @@ public class PricingController {
     }
 
     @GetMapping("/pricing/gst-configuration")
-    public ResponseEntity<PricingService.GstRegistrationResponse> publicGst() {
+    public ResponseEntity<GstRegistrationResponse> publicGst() {
         return ResponseEntity.ok(pricingService.getGstRegistration());
     }
 
     @GetMapping("/internal/v1/pricing/gst-configuration")
-    public ResponseEntity<PricingService.GstRegistrationResponse> internalGst(
+    public ResponseEntity<GstRegistrationResponse> internalGst(
             @org.springframework.web.bind.annotation.RequestHeader(value = "X-Internal-Token", required = false) String token) {
         verifyInternal(token);
         return ResponseEntity.ok(pricingService.getGstRegistration());
     }
 
     @GetMapping("/internal/v1/pricing/tax-configurations")
-    public ResponseEntity<List<PricingService.TaxConfigurationResponse>> internalTax(
+    public ResponseEntity<List<TaxConfigurationResponse>> internalTax(
             @org.springframework.web.bind.annotation.RequestHeader(value = "X-Internal-Token", required = false) String token) {
         verifyInternal(token);
         return ResponseEntity.ok(pricingService.listTaxConfigurations());
@@ -192,6 +205,4 @@ public class PricingController {
         }
     }
 
-    public record ShippingQuoteRequest(String pincode, String city, String state, BigDecimal subtotal) {
-    }
 }

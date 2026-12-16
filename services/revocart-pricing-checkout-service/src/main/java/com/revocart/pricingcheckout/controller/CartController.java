@@ -1,5 +1,10 @@
 package com.revocart.pricingcheckout.controller;
 
+import com.revocart.pricingcheckout.dto.request.AddItemRequest;
+import com.revocart.pricingcheckout.dto.request.CheckoutRequest;
+import com.revocart.pricingcheckout.dto.request.UpdateItemRequest;
+import com.revocart.pricingcheckout.dto.response.CartResponse;
+import com.revocart.pricingcheckout.dto.response.CheckoutPreviewResponse;
 import com.revocart.pricingcheckout.service.CartCheckoutService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -30,13 +35,13 @@ public class CartController {
 
     @PreAuthorize("hasRole('BUYER')")
     @GetMapping("/carts")
-    public ResponseEntity<CartCheckoutService.CartResponse> getCart(@AuthenticationPrincipal Jwt jwt) {
+    public ResponseEntity<CartResponse> getCart(@AuthenticationPrincipal Jwt jwt) {
         return ResponseEntity.ok(cartCheckoutService.getCart(userId(jwt)));
     }
 
     @PreAuthorize("hasRole('BUYER')")
     @PostMapping("/carts/items")
-    public ResponseEntity<CartCheckoutService.CartResponse> addItem(@AuthenticationPrincipal Jwt jwt,
+    public ResponseEntity<CartResponse> addItem(@AuthenticationPrincipal Jwt jwt,
                                                                     @RequestBody AddItemRequest request) {
         if (request.productId() == null) {
             throw new com.revocart.pricingcheckout.exception.ApiException(
@@ -49,7 +54,7 @@ public class CartController {
 
     @PreAuthorize("hasRole('BUYER')")
     @PatchMapping("/carts/items/{itemId}")
-    public ResponseEntity<CartCheckoutService.CartResponse> updateItem(@AuthenticationPrincipal Jwt jwt,
+    public ResponseEntity<CartResponse> updateItem(@AuthenticationPrincipal Jwt jwt,
                                                                        @PathVariable UUID itemId,
                                                                        @RequestBody UpdateItemRequest request) {
         return ResponseEntity.ok(cartCheckoutService.updateItem(userId(jwt), itemId,
@@ -58,20 +63,20 @@ public class CartController {
 
     @PreAuthorize("hasRole('BUYER')")
     @DeleteMapping("/carts/items/{itemId}")
-    public ResponseEntity<CartCheckoutService.CartResponse> removeItem(@AuthenticationPrincipal Jwt jwt,
+    public ResponseEntity<CartResponse> removeItem(@AuthenticationPrincipal Jwt jwt,
                                                                        @PathVariable UUID itemId) {
         return ResponseEntity.ok(cartCheckoutService.removeItem(userId(jwt), itemId));
     }
 
     @PreAuthorize("hasRole('BUYER')")
     @DeleteMapping("/carts")
-    public ResponseEntity<CartCheckoutService.CartResponse> clearCart(@AuthenticationPrincipal Jwt jwt) {
+    public ResponseEntity<CartResponse> clearCart(@AuthenticationPrincipal Jwt jwt) {
         return ResponseEntity.ok(cartCheckoutService.clearCart(userId(jwt)));
     }
 
     @PreAuthorize("hasRole('BUYER')")
     @GetMapping("/checkout/preview")
-    public ResponseEntity<CartCheckoutService.CheckoutPreviewResponse> preview(
+    public ResponseEntity<CheckoutPreviewResponse> preview(
             @AuthenticationPrincipal Jwt jwt,
             @org.springframework.web.bind.annotation.RequestParam(required = false) String couponCode,
             @org.springframework.web.bind.annotation.RequestParam(required = false) String fulfillmentMode,
@@ -88,7 +93,7 @@ public class CartController {
     public ResponseEntity<Map<String, Object>> placeOrder(
             @AuthenticationPrincipal Jwt jwt,
             @org.springframework.web.bind.annotation.RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
-            @RequestBody CartCheckoutService.CheckoutRequest request) {
+            @RequestBody CheckoutRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(cartCheckoutService.placeOrder(userId(jwt), request, idempotencyKey));
     }
@@ -97,9 +102,4 @@ public class CartController {
         return UUID.fromString(jwt.getSubject());
     }
 
-    public record AddItemRequest(UUID productId, Integer quantity) {
-    }
-
-    public record UpdateItemRequest(Integer quantity) {
-    }
 }
