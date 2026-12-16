@@ -14,6 +14,6 @@ public class OpenApiConfig {
                 .info(new Info()
                         .title("RevoCart Identity & Access Service")
                         .version("v1")
-                        .description("Module 01: User identity, authentication, public roles (ADMIN, BUYER, PARTNER), and staff permissions"));
+                        .description("Module 01: User identity, authentication, public roles (ADMIN, BUYER), and staff permissions"));
     }
 }

@@ -46,9 +46,30 @@ revocart:
     otp:
       ttl: ${REVOCART_OTP_TTL:10m}
       max-attempts: ${REVOCART_OTP_MAX_ATTEMPTS:5}
+      # Local/demo only: when true, /auth/otp/request returns the generated code in devCode.
+      expose-code: ${REVOCART_OTP_EXPOSE_CODE:false}
     outbox:
       relay-enabled: ${REVOCART_OUTBOX_RELAY_ENABLED:true}
       poll-interval-ms: ${REVOCART_OUTBOX_POLL_INTERVAL_MS:5000}
+      batch-size: ${REVOCART_OUTBOX_BATCH_SIZE:50}
+      initial-retry-delay-ms: ${REVOCART_OUTBOX_INITIAL_RETRY_DELAY_MS:5000}
+      backoff-multiplier: ${REVOCART_OUTBOX_BACKOFF_MULTIPLIER:2.0}
+      max-retry-delay-ms: ${REVOCART_OUTBOX_MAX_RETRY_DELAY_MS:300000}
+      retry-jitter: ${REVOCART_OUTBOX_RETRY_JITTER:0.2}
+      max-attempts: ${REVOCART_OUTBOX_MAX_ATTEMPTS:5}
+      claim-timeout-ms: ${REVOCART_OUTBOX_CLAIM_TIMEOUT_MS:300000}
+    kafka:
+      consumer-enabled: ${REVOCART_KAFKA_CONSUMER_ENABLED:true}
+      consumer:
+        concurrency: ${REVOCART_KAFKA_CONSUMER_CONCURRENCY:1}
+      retry:
+        max-attempts: ${REVOCART_KAFKA_RETRY_MAX_ATTEMPTS:3}
+        initial-interval-ms: ${REVOCART_KAFKA_RETRY_INITIAL_INTERVAL_MS:1000}
+        multiplier: ${REVOCART_KAFKA_RETRY_MULTIPLIER:2.0}
+        max-interval-ms: ${REVOCART_KAFKA_RETRY_MAX_INTERVAL_MS:10000}
+        jitter-ms: ${REVOCART_KAFKA_RETRY_JITTER_MS:250}
+      dlt-topic: ${REVOCART_KAFKA_DLT_TOPIC:revocart.identity.staff-offboarded.DLT}
+      dlt-publish-timeout-ms: ${REVOCART_KAFKA_DLT_PUBLISH_TIMEOUT_MS:5000}
     rate-limit:
       enabled: ${REVOCART_RATE_LIMIT_ENABLED:true}
       max-requests: ${REVOCART_RATE_LIMIT_MAX_REQUESTS:10}

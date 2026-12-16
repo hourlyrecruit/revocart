@@ -5,6 +5,7 @@ import java.time.Instant;
 public record OtpRequestResponse(
         String target,
         Instant expiresAt,
-        String message
+        String message,
+        String devCode
 ) {
 }

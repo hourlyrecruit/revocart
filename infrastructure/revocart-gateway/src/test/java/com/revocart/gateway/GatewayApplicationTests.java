@@ -140,12 +140,21 @@ class GatewayApplicationTests {
     }
 
     @Test
-    void partnerEndpointsRejectBuyerJwtWith403() {
-        webTestClient.get()
-                .uri("/api/v1/partners/me/purchase-orders")
+    void adminInventoryEndpointsRejectBuyerJwtWith403() {
+        webTestClient.post()
+                .uri("/api/v1/admin/inventory/devices")
                 .header(HttpHeaders.AUTHORIZATION, "Bearer buyer-token")
                 .exchange()
                 .expectStatus().isForbidden();
+    }
+
+    @Test
+    void sellingRequestsAreAccessibleToBuyerRole() {
+        webTestClient.get()
+                .uri("/api/v1/selling-requests")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer buyer-token")
+                .exchange()
+                .expectStatus().is5xxServerError();
     }
 
     @Test
@@ -158,7 +167,7 @@ class GatewayApplicationTests {
                 .header(HttpHeaders.COOKIE, "JSESSIONID=secret-cookie")
                 .header(IdentityContextGlobalFilter.HEADER_USER_ID, "spoofed-attacker")
                 .header(IdentityContextGlobalFilter.HEADER_USER_ROLES, "ADMIN")
-                .header(IdentityContextGlobalFilter.HEADER_PARTNER_ID, "spoofed-partner")
+                .header("X-Internal-Token", "revocart-local-internal-token")
                 .exchange()
                 .expectStatus().isOk()
                 .expectBody()
@@ -169,8 +178,8 @@ class GatewayApplicationTests {
         assertThat(forwarded.get(IdentityContextGlobalFilter.HEADER_USER_ID)).containsExactly("buyer-user-123");
         assertThat(forwarded.get(IdentityContextGlobalFilter.HEADER_USER_ROLES)).containsExactly("BUYER");
         assertThat(forwarded.get(IdentityContextGlobalFilter.HEADER_USER_PERMISSIONS)).containsExactly("ORDER_READ");
-        assertThat(forwarded.get(IdentityContextGlobalFilter.HEADER_PARTNER_ID)).isNull();
         assertThat(forwarded.get(HttpHeaders.COOKIE)).isNull();
+        assertThat(forwarded.get("X-Internal-Token")).isNull();
         assertThat(forwarded.get(CorrelationIdWebFilter.CORRELATION_ID_HEADER)).isNotEmpty();
     }
 

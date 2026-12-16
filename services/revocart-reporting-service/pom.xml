@@ -13,7 +13,7 @@
 
     <artifactId>revocart-reporting-service</artifactId>
     <name>RevoCart Reporting &amp; Analytics Service</name>
-    <description>Module 10: CQRS event-driven read models, operational/financial KPIs, and scheduled S3 report exports</description>
+    <description>Module 10: admin reporting and analytics aggregated from owning-service internal statistics endpoints</description>
 
     <dependencies>
         <dependency>

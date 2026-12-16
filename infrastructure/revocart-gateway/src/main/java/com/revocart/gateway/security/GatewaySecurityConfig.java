@@ -55,7 +55,19 @@ public class GatewaySecurityConfig {
                         .pathMatchers("/api/v1/webhooks/**").permitAll()
                         .pathMatchers("/api/v1/internal/**").denyAll()
                         .pathMatchers("/api/v1/admin/**").hasRole("ADMIN")
-                        .pathMatchers("/api/v1/partners/me/**").hasRole("PARTNER")
+                        .pathMatchers(
+                                "/api/v1/selling-requests/**",
+                                "/api/v1/selling-payments/**",
+                                "/api/v1/carts/**",
+                                "/api/v1/checkout/**",
+                                "/api/v1/orders/**",
+                                "/api/v1/payments/**",
+                                "/api/v1/notifications/**",
+                                "/api/v1/support/**",
+                                "/api/v1/returns/**",
+                                "/api/v1/warranty/**",
+                                "/api/v1/wishlist/**"
+                        ).hasAnyRole("ADMIN", "BUYER")
                         .anyExchange().authenticated()
                 )
                 .oauth2ResourceServer(oauth2 -> oauth2

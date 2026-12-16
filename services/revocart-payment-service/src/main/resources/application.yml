@@ -32,6 +32,18 @@ revocart:
   security:
     jwt:
       jwk-set-uri: ${REVOCART_JWT_PUBLIC_KEY_JWK_URI:http://localhost:8081/api/v1/auth/.well-known/jwks.json}
+  internal:
+    token: ${REVOCART_INTERNAL_TOKEN:revocart-local-internal-token}
+  http:
+    connect-timeout-ms: ${REVOCART_HTTP_CONNECT_TIMEOUT_MS:3000}
+    read-timeout-ms: ${REVOCART_HTTP_READ_TIMEOUT_MS:8000}
+  razorpay:
+    key-id: ${RAZORPAY_KEY_ID:}
+    key-secret: ${RAZORPAY_KEY_SECRET:}
+    webhook-secret: ${RAZORPAY_WEBHOOK_SECRET:}
+    base-url: ${RAZORPAY_BASE_URL:https://api.razorpay.com/v1}
+    connect-timeout-ms: ${RAZORPAY_CONNECT_TIMEOUT_MS:3000}
+    read-timeout-ms: ${RAZORPAY_READ_TIMEOUT_MS:10000}
 
 management:
   endpoints:

@@ -1,0 +1,51 @@
+package com.revocart.orderfulfillment.controller;
+
+import com.revocart.orderfulfillment.service.OrderService;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.UUID;
+
+@RestController
+@RequestMapping("/api/v1/orders")
+public class OrderController {
+
+    private final OrderService orderService;
+
+    public OrderController(OrderService orderService) {
+        this.orderService = orderService;
+    }
+
+    @PreAuthorize("hasRole('BUYER')")
+    @GetMapping
+    public ResponseEntity<OrderService.PageResponse<OrderService.OrderSummary>> listOwn(
+            @AuthenticationPrincipal Jwt jwt,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String query,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size) {
+        return ResponseEntity.ok(orderService.listOwn(UUID.fromString(jwt.getSubject()), status, query, page, size));
+    }
+
+    @PreAuthorize("hasRole('BUYER')")
+    @GetMapping("/{id}")
+    public ResponseEntity<OrderService.OrderResponse> getOwn(@AuthenticationPrincipal Jwt jwt,
+                                                             @PathVariable UUID id) {
+        return ResponseEntity.ok(orderService.getOwn(UUID.fromString(jwt.getSubject()), id));
+    }
+
+    @PreAuthorize("hasRole('BUYER')")
+    @PostMapping("/{id}/cancel")
+    public ResponseEntity<OrderService.OrderResponse> cancelOwn(@AuthenticationPrincipal Jwt jwt,
+                                                                @PathVariable UUID id) {
+        return ResponseEntity.ok(orderService.cancelOwn(UUID.fromString(jwt.getSubject()), id));
+    }
+}

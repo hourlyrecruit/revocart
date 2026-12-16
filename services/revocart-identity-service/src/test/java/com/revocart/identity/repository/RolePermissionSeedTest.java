@@ -39,6 +39,8 @@ class RolePermissionSeedTest {
                 .toList();
 
         assertThat(codes).containsExactly(
+                "IDENTITY_OUTBOX_READ",
+                "IDENTITY_OUTBOX_REPLAY",
                 "IDENTITY_PERM_MANAGE",
                 "IDENTITY_ROLE_PERM_MANAGE",
                 "IDENTITY_ROLE_PERM_READ",
@@ -48,8 +50,8 @@ class RolePermissionSeedTest {
     }
 
     @Test
-    void buyerAndPartnerHaveNoIdentityDefaultPermissions() {
-        for (PublicRole roleCode : List.of(PublicRole.BUYER, PublicRole.PARTNER)) {
+    void buyerHasNoIdentityDefaultPermissions() {
+        for (PublicRole roleCode : List.of(PublicRole.BUYER)) {
             Role role = roleRepository.findByCode(roleCode).orElseThrow();
             assertThat(rolePermissionRepository.findByRoleIdWithPermission(role.getId())).isEmpty();
         }

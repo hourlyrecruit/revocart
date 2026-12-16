@@ -3,6 +3,7 @@ package com.revocart.identity.service.impl;
 import com.revocart.identity.entity.UserAccount;
 import com.revocart.identity.exception.IdentityException;
 import com.revocart.identity.mapper.IdentityMapper;
+import com.revocart.identity.dto.request.UpdateProfileRequest;
 import com.revocart.identity.dto.response.UserProfileResponse;
 import com.revocart.identity.repository.UserAccountRepository;
 import com.revocart.identity.repository.UserPermissionRepository;
@@ -38,6 +39,37 @@ public class UserProfileServiceImpl implements UserProfileService {
         UserAccount user = userAccountRepository.findById(userId)
                 .orElseThrow(() -> new IdentityException(HttpStatus.NOT_FOUND, "IDENTITY_USER_NOT_FOUND",
                         "User account not found."));
+
+        return identityMapper.toUserProfileResponse(
+                user,
+                userRoleRepository.findByUserIdWithRole(userId),
+                userPermissionRepository.findByUserIdWithPermission(userId)
+        );
+    }
+
+    @Override
+    @Transactional
+    public UserProfileResponse updateProfile(UUID userId, UpdateProfileRequest request) {
+        UserAccount user = userAccountRepository.findById(userId)
+                .orElseThrow(() -> new IdentityException(HttpStatus.NOT_FOUND, "IDENTITY_USER_NOT_FOUND",
+                        "User account not found."));
+
+        String normalizedPhone = request.phone() == null || request.phone().isBlank()
+                ? null
+                : request.phone().trim();
+        if (normalizedPhone != null && !normalizedPhone.equals(user.getPhone())
+                && userAccountRepository.existsByPhone(normalizedPhone)) {
+            throw new IdentityException(HttpStatus.CONFLICT, "IDENTITY_DUPLICATE_EMAIL_OR_PHONE",
+                    "An account with this phone number already exists.");
+        }
+        if (normalizedPhone == null && user.getEmail() == null) {
+            throw new IdentityException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED",
+                    "Phone number is required when no email is registered.");
+        }
+
+        user.setFullName(request.fullName().trim());
+        user.setPhone(normalizedPhone);
+        userAccountRepository.save(user);
 
         return identityMapper.toUserProfileResponse(
                 user,

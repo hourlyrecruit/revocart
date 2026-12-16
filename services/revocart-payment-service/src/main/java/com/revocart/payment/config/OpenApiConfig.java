@@ -14,6 +14,6 @@ public class OpenApiConfig {
                 .info(new Info()
                         .title("RevoCart Payment & Financial Settlement Service")
                         .version("v1")
-                        .description("Module 07: Razorpay gateway integration, webhooks, refunds, reconciliation, and partner payout records"));
+                        .description("Module 07: Purchase payment processing, customer selling payouts, webhooks, refunds, and reconciliation"));
     }
 }

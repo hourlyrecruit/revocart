@@ -29,6 +29,16 @@ spring:
       auto-offset-reset: earliest
 
 revocart:
+  internal:
+    token: ${REVOCART_INTERNAL_TOKEN:revocart-local-internal-token}
+  services:
+    identity-url: ${REVOCART_IDENTITY_URL:http://localhost:8081}
+    catalog-url: ${REVOCART_CATALOG_URL:http://localhost:8083}
+    inventory-url: ${REVOCART_INVENTORY_URL:http://localhost:8084}
+    order-url: ${REVOCART_ORDER_URL:http://localhost:8086}
+    payment-url: ${REVOCART_PAYMENT_URL:http://localhost:8087}
+    operations-url: ${REVOCART_OPERATIONS_URL:http://localhost:8088}
+    support-url: ${REVOCART_SUPPORT_URL:http://localhost:8089}
   security:
     jwt:
       jwk-set-uri: ${REVOCART_JWT_PUBLIC_KEY_JWK_URI:http://localhost:8081/api/v1/auth/.well-known/jwks.json}

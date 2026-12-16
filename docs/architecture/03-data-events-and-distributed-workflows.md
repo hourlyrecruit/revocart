@@ -1,202 +1,313 @@
-# 03 — Data Ownership, Events & Distributed Workflows
+# 03 - Data Ownership, Events & Distributed Workflows
 
-**Document Status:** Planned Baseline — Pending Architectural Review & Approval  
-**Project Phase:** Planning → Technical Documentation → Architecture Review → Approval → Implementation  
-**Source Specification:** `RevoCart_Backend_Architecture_Technical_Specification.md`
+**Document Status (verified against repository 2026-12-15, updated 2026-12-16 for OD-08):** Implemented backend **source baseline** reconciled against expanded approved scope. Nine PostgreSQL databases and 29 Flyway migrations define 44 tables across 8 service databases; reporting has only a V1 baseline with no business tables. No cross-service table access, foreign keys, or shared JPA entities. All baseline behavior is evidence-labeled; expanded gaps are `PLANNED`/`CONFIGURED ONLY`/`OPEN BUSINESS DECISION`.
 
----
+**Execution status:** Static documentation verification only; **`NOT VERIFIED`** for runtime/build/tests. Prior audit results are historical evidence (2026-12-15): reporting fails startup (`RestClient.Builder` missing), payments simulated/direct-recorded, internal `RestClient` calls lack configured timeouts/retries/circuit breakers, and several error-contract defects exist.
 
-## 1. Data Ownership & PostgreSQL Isolation
-
-### 1.1 Database-per-Module / Service Rules
-
-Every module (and every sub-service boundary inside a multi-service module) is the **sole writer and authoritative owner** of its data:
-
-1. **No Cross-Service Table Access:** Module A must never run `SELECT`, `INSERT`, `UPDATE`, or `DELETE` against Module B's tables.
-2. **No Cross-Service Foreign Keys:** References to entities owned by another module (e.g., `buyerId`, `partnerId`, `productId`, `orderId`, `storeId`) are stored as opaque UUID/scalar identifiers without SQL `FOREIGN KEY` constraints across boundaries.
-3. **No Shared JPA Entities:** Never place `@Entity` classes or Spring Data `Repository` interfaces in shared libraries.
-4. **RDS Topology (`PROPOSED — REQUIRES APPROVAL`):** Initially, a single Amazon RDS for PostgreSQL cluster may host isolated databases (or isolated schemas with dedicated per-module database roles/credentials). High-load modules (e.g., M04 Inventory, M06 Orders, M07 Payments) can migrate to separate RDS instances later without code changes.
-5. **Logical Sub-Domain Schema Separation:** Inside multi-service modules (M02, M03, M04, M05, M06, M08, M09), each reconciled sub-service owns distinct schema/table prefixes (e.g., `partner_*` vs. `procurement_*`) with zero cross-table FKs so future extraction into standalone microservices requires only database split + HTTP/Kafka client swap.
-
-### 1.2 Flyway Migration Standards
-
-- Each module owns and executes its own Flyway migrations (`classpath:db/migration`).
-- Versioned naming (`PROPOSED — REQUIRES APPROVAL`): `V{N}__{short_description}.sql` (e.g., `V1__init_identity_schema.sql`).
-- Never write a global migration spanning multiple module databases.
-- **Rolling-Deployment Compatibility:** Migrations must be backward-compatible with the currently running application version during rolling ECS deployments (expand-and-contract pattern for column drops/renames).
-- Every module using Kafka Outbox must include its `outbox_events` table (and `processed_events` table where consuming events) in its Flyway migrations.
+**Companion documents:** architecture overview/D-OD register `01`; API/security `02`; evidence matrix `docs/traceability/REQUIREMENTS_TRACEABILITY.md`; ERDs `05-service-erds.md`; sequence diagrams `06-critical-workflow-sequence-diagrams.md`; data/external flows `07-data-flow-and-external-integrations.md`.
 
 ---
 
-## 2. Kafka Event-Driven Architecture
+## 1. Database-per-Service Ownership
 
-### 2.1 Synchronous REST vs. Asynchronous Kafka
+Every service owns one PostgreSQL database created by `docker/postgres/init-databases.sql` (9 databases) and its `src/main/resources/db/migration` Flyway migrations. Cross-service references are opaque UUIDs/references resolved via internal APIs.
 
-- **Use REST** when the caller requires immediate validation or synchronous response (e.g., cart price calculation, stock reservation check at checkout, store lookup).
-- **Use Kafka** when work is asynchronous, multiple modules react to a business fact, or workflows need decoupling and retry resilience (e.g., `OrderPlaced`, `QualityCheckPassed`, `PaymentCaptured`).
-- **Rule:** Publish meaningful business facts, not fine-grained CRUD/method chatter.
+| Service | Database | Flyway migrations (implemented) | Tables owned (count) |
+|---|---|---|---|
+| M01 identity | `revocart_identity` | `V1__init_identity_tables.sql`; `V2__init_sessions_and_audit.sql`; `V3__seed_public_roles_and_base_permissions.sql` (legacy seed); `V4__enforce_immutable_audit_logs.sql`; `V5__seed_role_permissions_and_admin_defaults.sql`; `V6__add_outbox_retry_tracking.sql`; `V7__add_outbox_replay_audit_and_permissions.sql`; `V8__consolidate_public_roles.sql` | `user_accounts`, `roles`, `user_roles`, `permissions`, `role_permissions`, `user_permissions`, `refresh_sessions`, `otp_challenges`, `identity_audit_logs`, `outbox_events`, `processed_events`, `outbox_replay_audit` (12) |
+| M03 catalog | `revocart_catalog_search` | `V1__initial_schema.sql` (`SELECT 1`); `V2__catalog_products.sql`; `V3__remove_catalog_stock_authority.sql`; `V4__wishlist.sql` | `catalog_products` (seeded with 8 products; `stock_quantity` dropped in V3), `wishlist_items` (2) |
+| M04 inventory | `revocart_inventory_refurb` | `V1__initial_schema.sql` (`SELECT 1`); `V2__inventory_management.sql`; `V3__inventory_authority_and_reservations.sql`; `V4__inventory_integrity_constraints.sql` | `warehouses` (seeded `MAIN-WH`), `supplier_stock_receipts`, `inventory_devices`, `inventory_quality_checks`, `inventory_refurbishment_tasks`, `inventory_movements`, `inventory_product_configs`, `inventory_stock_items`, `inventory_stock_movements`, `inventory_stock_transfers`, `inventory_reservations`, `inventory_reservation_items` (12) |
+| M05 pricing/checkout | `revocart_pricing_checkout` | `V1__initial_schema.sql` (`SELECT 1`); `V2__cart_and_checkout.sql` | `carts`, `cart_items` (2). **No checkout records or snapshots tables exist** (earlier documentation claiming them was inaccurate). |
+| M06 orders | `revocart_order_fulfillment` | `V1__initial_schema.sql` (`SELECT 1`); `V2__orders.sql`; `V3__order_inventory_reservations.sql` | `orders`, `order_items`, `order_status_history` (3); V3 adds `orders.reservation_reference` |
+| M07 payments | `revocart_payments` | `V1__initial_schema.sql` (`SELECT 1`); `V2__payments.sql` | `purchase_payments`, `selling_payments` (2) |
+| M08 operations | `revocart_operations` | `V1__initial_schema.sql` (`SELECT 1`); `V2__store_and_appointments.sql`; `V3__appointment_visit_type_request.sql`; `V4__selling_requests.sql` | `stores` (3 seeded), `appointments`, `appointment_history`, `selling_requests`, `selling_request_status_history`, `selling_request_messages`, `selling_request_attachments`, `selling_request_audit_logs` (8) |
+| M09 support/notifications | `revocart_support_notification` | `V1__initial_schema.sql` (`SELECT 1`); `V2__notifications_and_support.sql` | `notifications`, `support_tickets`, `support_ticket_messages` (3) |
+| M10 reporting | `revocart_reporting` | `V1__initial_schema.sql` (`SELECT 1`) only | No business tables; stateless aggregation over internal stats endpoints |
 
-### 2.2 Standard Event Envelope (`PROPOSED — REQUIRES APPROVAL`)
+### 1.1 Role Data Migration Note
 
-Every Kafka message must conform to this JSON envelope (aligned with Section 7.3 of the architecture spec):
+Identity V1/V3/V5 are historical migrations retained for Flyway immutability and contain legacy references (including `PARTNER` seed and retired-module permission codes). `V8__consolidate_public_roles.sql` migrates existing `PARTNER` role assignments to `BUYER`, deletes `PARTNER` role mappings/role, enforces `CHECK (code IN ('ADMIN','BUYER'))`, and updates the `BUYER` description. New environments execute all migrations and end with exactly `ADMIN` and `BUYER` roles. Legacy permission rows for retired modules remain in `permissions` table (no active service consumers).
 
-```json
-{
-  "eventId": "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
-  "eventType": "OrderPlaced",
-  "eventVersion": "1.0",
-  "occurredAt": "2026-12-14T11:20:00Z",
-  "producer": "revocart-order-service",
-  "correlationId": "f47ac10b-58cc-4372-a567-0e02b2c3d479",
-  "aggregateId": "ord_01J...",
-  "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
-  "payload": {
-    "orderId": "01J...",
-    "buyerId": "01J...",
-    "totalAmount": 24999.00,
-    "currency": "INR"
-  }
-}
-```
+### 1.2 Seed Data
 
-**PII Restriction Rule:** Never embed raw KYC documents, Aadhaar/PAN values, passwords, tokens, raw card details, or unnecessary personal data in Kafka payloads. Pass entity IDs and minimal business facts; authorized consumers query the owning service if extra details are required.
+- `catalog_products`: 8 seed products (`NEW`/`REFURBISHED` only) in catalog V2.
+- `warehouses`: default `MAIN-WH` in inventory V2.
+- `stores`: 3 seed stores (`RC-MUM-ANH`, `RC-BLR-IND`, `RC-DEL-CP`) in operations V2.
+- Identity V3/V5/V7 seed roles, permission codes, and ADMIN default role-permission mappings.
+- No seeded admin account: operator runs one-time `--bootstrap-admin` (see `02`/`04`).
 
-### 2.3 Reliability Patterns (Mandatory)
+### 1.3 Inventory Schema Highlights (M04 V2)
 
-1. **Transactional Outbox Pattern:**
-   - Business state mutation and insertion into `outbox_events` happen inside the **same local PostgreSQL transaction** (`@Transactional`).
-   - An outbox relay/poller (or CDC — `OPEN DECISION — NOT SPECIFIED IN ARCHITECTURE`: scheduled Spring outbox publisher vs. Debezium CDC) publishes unpublished outbox rows to Kafka and marks them published.
-2. **Idempotent Consumers:**
-   - Consumers record `eventId` in a local `processed_events` table within the consumer's `@Transactional` boundary (unique PK on `event_id` + `consumer_group`). Duplicate deliveries are acknowledged and safely skipped.
-3. **Retry, Backoff & Dead-Letter Queue (DLQ):**
-   - Topic naming (`PROPOSED — REQUIRES APPROVAL`): `revocart.<domain>.<event-name>.v1` and DLQ `revocart.<domain>.<event-name>.v1.dlq`.
-   - Partition key: `aggregateId` (ensures per-aggregate ordering where required, e.g., all events for one `orderId` or `deviceId`).
-   - Transient failures use bounded exponential backoff retries before routing to `.dlq` with alerting.
-4. **Schema Evolution:**
-   - Additive optional fields stay backward-compatible within `v1`. Breaking changes require a new `eventVersion` or versioned topic and consumer-first rollout.
+- `warehouses`: code unique, name, address, active flag; V3 adds `location_type IN ('WAREHOUSE','STORE')` and nullable logical `store_id` (M08 reference, unique when present).
+- `supplier_stock_receipts`: unique `receipt_reference`, `supplier_name`, optional `supplier_invoice_reference`, FK `warehouse_id`, `received_by`, notes, `total_units > 0`.
+- `inventory_devices`: unique `unit_code`; `source_type IN ('SUPPLIER_STOCK','CUSTOMER_ACQUISITION')`; `supplier_receipt_id` FK / unique `selling_request_id`; customer/reference fields; `catalog_product_id`/`sku`; device identity fields (`device_category`, `brand`, `model`, `variant`, `storage`, `purchase_year`); case-insensitive unique partial indexes on `imei` and `serial_number`; `acquisition_cost >= 0`, currency; `condition_grade IN ('NEW','USED','GRADE_A','GRADE_B','GRADE_C','SCRAP')`; inspection fields; `condition_checklist JSONB NOT NULL DEFAULT '{}'`; `quality_status IN ('PENDING','PASSED','FAILED')`; `refurbishment_status IN ('NOT_REQUIRED','REQUIRED','IN_PROGRESS','COMPLETED')`; `status IN ('INTAKE_PENDING','REFURBISHMENT_REQUIRED','REFURB_IN_PROGRESS','QUALITY_APPROVAL','AVAILABLE','RESERVED','SOLD','SCRAPPED')`; warehouse FK; V3 reservation linkage (`reserved_by_reservation_id`, `reserved_at`); audit fields; optimistic `version`; check constraints require selling_request_id for acquisitions and supplier_receipt_id for supplier stock.
+- `inventory_quality_checks`: `check_type`, `result IN ('PASS','FAIL')`, notes, `checked_by`, `checked_at`.
+- `inventory_refurbishment_tasks`: `task_type`, `status IN ('IN_PROGRESS','COMPLETED','CANCELLED')`, `assigned_to`, notes, `created_by`, start/completion fields.
+- `inventory_movements`: `movement_type`, from/to status/warehouse, reference type/id, details, actor id/role, timestamp (append-only history by convention, not DB-enforced immutable).
 
----
+### 1.4 Acquisition Schema Highlights (M08 V4 + V2/V3)
 
-## 3. Master Domain Event Catalog (`PROPOSED — REQUIRES APPROVAL`)
+- `selling_requests`: unique `request_reference`, `customer_id`, `status`, device fields (`device_category`, `brand`, `model`, `variant`, `storage`, `purchase_year`, `imei_serial`, `condition_checklist JSONB`, `accessories`, `customer_notes`), visit fields (`visit_type IN ('HOME_VISIT','STORE_VISIT')`, `preferred_store_id`, preferred date/start/end, address fields; check requires store for STORE_VISIT), customer contact fields, `customer_visible_message`, `internal_notes`, offer fields (`offer_amount`, currency, notes, made_at/by, `offer_version`, `customer_decision IN ('ACCEPTED','DECLINED')`, decision_at/note), inspection fields (timestamps, inspected_by, result, findings, tests JSONB, photos JSONB), collection fields (`collected_by/at`, `collection_receipt`), rejection/cancellation reasons, timestamps.
+- `selling_request_status_history`: from/to status, customer-visible description (NOT NULL), internal note, actor id/role, timestamp.
+- `selling_request_messages`: author id/role, `visibility IN ('CUSTOMER','INTERNAL')`, message, timestamp.
+- `selling_request_attachments`: uploader id/role, `attachment_type IN ('IMAGE','DOCUMENT')`, original filename, content type, size > 0, unique `storage_key`, timestamp.
+- `selling_request_audit_logs`: action, actor id/role, details, timestamp (no DB immutability trigger).
+- `appointments` (V2 + V3 columns): unique `selling_request_id`, `customer_id`, store FK for store visits, visit type, scheduled start/end with end > start, status `SCHEDULED/COMPLETED/CANCELLED/MISSED`, address fields, notes, reschedule count, cancellation reason, created/updated by, labels (`selling_request_reference`, `customer_name`, `customer_phone`).
+- `appointment_history`: appointment FK, event, previous/new start/store, reason, actor id/role, occurred_at.
+- `stores`: code unique, contact/address, working days, open/close times, slot duration, max bookings/slot, optional lat/long, active flag.
 
-*Reconciles all illustrative events in Section 7.2 of the architecture spec into module producers and consumers.*
+### 1.5 Payment Schema Highlights (M07 V2)
 
-| Event Type | Topic (`PROPOSED`) | Producer Module | Consumer Modules | Partition Key |
-|---|---|---|---|---|
-| `UserAccountStatusChanged` | `revocart.identity.account-status.v1` | M01 Identity | M02, M08, M09 | `userId` |
-| `PartnerApproved` / `PartnerSuspended` | `revocart.partner.status.v1` | M02 Partner & Procurement | M02 (Procurement), M09, M10 | `partnerId` |
-| `SupplySubmissionAccepted` | `revocart.partner.supply-accepted.v1` | M02 Partner & Procurement | M04 Inventory, M09 | `submissionId` |
-| `PurchaseOrderCreated` / `GoodsReceived` | `revocart.procurement.po.v1` | M02 Partner & Procurement | M04 Inventory, M09, M10 | `purchaseOrderId` |
-| `DeviceIntakeCompleted` | `revocart.refurbishment.intake.v1` | M04 Inventory & Refurb | M04 (Inventory), M10 | `deviceUnitId` |
-| `RefurbishmentCompleted` | `revocart.refurbishment.completed.v1` | M04 Inventory & Refurb | M04 (Inventory), M10 | `deviceUnitId` |
-| `QualityCheckPassed` / `QualityCheckRejected` | `revocart.refurbishment.quality.v1` | M04 Inventory & Refurb | M04 (Inventory), M03 Catalog, M10 | `deviceUnitId` |
-| `InventoryReceived` / `StockAvailabilityChanged` | `revocart.inventory.stock.v1` | M04 Inventory & Refurb | M03 Catalog & Search, M10 | `productId` |
-| `InventoryReserved` / `InventoryReleased` | `revocart.inventory.reservation.v1` | M04 Inventory & Refurb | M05 Checkout, M06 Orders | `reservationId` |
-| `ProductPublished` / `ProductUnpublished` | `revocart.catalog.product.v1` | M03 Catalog & Search | M03 (Search), M05 Pricing, M09, M10 | `productId` |
-| `PriceOrPromotionChanged` | `revocart.pricing.updated.v1` | M05 Pricing & Checkout | M03 (Search), M10 | `productId` |
-| `OrderPlaced` | `revocart.orders.placed.v1` | M06 Orders & Fulfillment | M07 Payment, M04 Inventory, M09, M10 | `orderId` |
-| `OrderCancelled` / `ReturnRequested` | `revocart.orders.lifecycle.v1` | M06 Orders & Fulfillment | M04 Inventory, M07 Payment, M06 (Fulfillment), M09, M10 | `orderId` |
-| `PaymentAuthorized` / `PaymentCaptured` / `PaymentFailed` | `revocart.payment.status.v1` | M07 Payment | M06 Orders, M09, M10 | `orderId` |
-| `RefundCompleted` / `PartnerPayoutRecorded` | `revocart.payment.settlement.v1` | M07 Payment | M06 Orders, M02 Procurement, M09, M10 | `paymentId` |
-| `ShipmentCreated` / `DeliveryStatusUpdated` | `revocart.fulfillment.shipment.v1` | M06 Orders & Fulfillment | M06 (Orders), M09, M10 | `orderId` |
-| `RepairBooked` / `RepairStatusChanged` | `revocart.repair.lifecycle.v1` | M08 Repair, Store & Workforce | M08 (Workforce), M09, M10 | `repairJobId` |
-| `TechnicianAssigned` | `revocart.workforce.assignment.v1` | M08 Repair, Store & Workforce | M08 (Repair), M09 | `assignmentId` |
-| `SupportTicketCreated` / `SupportTicketEscalated` | `revocart.support.ticket.v1` | M09 Support & Notification | M09 (Notification), M10 | `ticketId` |
+- `purchase_payments`: unique `payment_reference`, `order_id`/`order_number`/`user_id` (logical references, no cross-service FK), amount/currency, method, `status CHECK IN ('PROCESSING','SUCCESS','FAILED','REFUNDED')` (code currently writes PROCESSING/SUCCESS/FAILED; no refund flow), `gateway_reference` (currently `SIM-...`), failure_reason, timestamps.
+- `selling_payments`: unique `payment_reference`, `selling_request_id`/reference, `customer_id`, amount/currency, method, `status CHECK IN ('COMPLETED','FAILED')`, `provider_reference` (currently admin-entered or `SIM-...`), failure_reason, `recorded_by`, timestamps.
+
+### 1.6 Cart/Order/Schema Notes
+
+- M05 owns only `carts` (unique `customer_id`) and `cart_items` (cart FK, product UUID, denormalized sku/name/brand/image/product_type/unit_price/currency/quantity, unique `(cart_id, product_id)`). There is no checkout-session, reservation, or snapshot table in M05; order item snapshots are stored in M06 `order_items`. **Reservations are owned by M04** (`inventory_reservations`/`inventory_reservation_items`).
+- M06 `orders`: unique `order_number`, `user_id`, `status`, subtotal/shipping_fee/total/currency, shipping address fields, timestamps; V3 adds `reservation_reference` (nullable, unique when present). `order_items` denormalizes product snapshot/price/quantity/line_total; `order_status_history` stores from/to status, actor id/role, note, occurred_at.
+- M03 `catalog_products`: unique sku, name/brand/category/description, `product_type IN ('NEW','REFURBISHED')`, price >= 0, currency, image_url, specs TEXT, `status IN ('ACTIVE','INACTIVE')`, featured flag, timestamps. V3 drops `stock_quantity`; M04 is the single stock authority (`IMPLEMENTED` source, OD-08 direction approved; runtime `NOT VERIFIED`).
+- M04 `inventory_stock_items`, `inventory_stock_movements`, `inventory_stock_transfers`, `inventory_reservations`, `inventory_reservation_items`, `inventory_product_configs` and device `RESERVED`/`SOLD` statuses implement authoritative stock, reservations/expiry, transfers and low-stock queries. Store mapping is `warehouses.store_id` (logical M08 reference).
+- M09 `notifications`, `support_tickets` (reference unique, status `OPEN/IN_PROGRESS/RESOLVED/CLOSED`, resolved_at), `support_ticket_messages` (ticket FK, author, role, message, internal flag). There is no support status-history table despite earlier module text; history is not modeled.
 
 ---
 
-## 4. Distributed Workflows & Saga Specifications
+## 2. State Machines & Status Models
 
-### 4.1 Workflow A: Cart, Checkout, Order & Payment Saga (`PROPOSED — REQUIRES APPROVAL`)
+### 2.1 Acquisition Lifecycle (`AcquisitionStatus`, M08) — `IMPLEMENTED` baseline with conflict
 
-* **Initiating Service & Command:** M05 (`POST /api/v1/checkout/confirm` with `Idempotency-Key`).
-* **State Owners:** M05 (Checkout Session), M04 (Inventory Reservation), M06 (Order State), M07 (Payment Transaction).
+Current implementation includes online offer/accept/decline states (`OFFER_MADE`, `CUSTOMER_ACCEPTED`, `OFFER_DECLINED`) which conflict with approved face-to-face pricing/no-online-offer rule (`OPEN BUSINESS DECISION` D-02/OD-01).
 
 ```mermaid
-sequenceDiagram
-    actor Buyer
-    participant M05 as M05 Checkout & Pricing
-    participant M03 as M03 Catalog
-    participant M04 as M04 Inventory
-    participant M06 as M06 Order Management
-    participant M07 as M07 Payment (Razorpay)
-    participant M09 as M09 Notification
+stateDiagram-v2
+    [*] --> SUBMITTED
+    SUBMITTED --> UNDER_REVIEW
+    SUBMITTED --> CONTACT_PENDING
+    SUBMITTED --> REJECTED
+    SUBMITTED --> CUSTOMER_CANCELLED
+    UNDER_REVIEW --> CONTACT_PENDING
+    UNDER_REVIEW --> CONTACTED
+    UNDER_REVIEW --> REJECTED
+    UNDER_REVIEW --> CUSTOMER_CANCELLED
+    CONTACT_PENDING --> CONTACTED
+    CONTACT_PENDING --> CUSTOMER_UNAVAILABLE
+    CONTACT_PENDING --> REJECTED
+    CONTACT_PENDING --> CUSTOMER_CANCELLED
+    CONTACTED --> VISIT_SCHEDULED
+    CONTACTED --> CUSTOMER_UNAVAILABLE
+    CONTACTED --> REJECTED
+    CONTACTED --> CUSTOMER_CANCELLED
+    VISIT_SCHEDULED --> INSPECTION_IN_PROGRESS
+    VISIT_SCHEDULED --> CUSTOMER_UNAVAILABLE
+    VISIT_SCHEDULED --> REJECTED
+    VISIT_SCHEDULED --> CUSTOMER_CANCELLED
+    INSPECTION_IN_PROGRESS --> INSPECTION_COMPLETED
+    INSPECTION_IN_PROGRESS --> INSPECTION_FAILED
+    INSPECTION_IN_PROGRESS --> CUSTOMER_CANCELLED
+    INSPECTION_COMPLETED --> OFFER_MADE
+    INSPECTION_COMPLETED --> REJECTED
+    INSPECTION_COMPLETED --> CUSTOMER_CANCELLED
+    OFFER_MADE --> CUSTOMER_ACCEPTED
+    OFFER_MADE --> OFFER_DECLINED
+    OFFER_MADE --> CUSTOMER_CANCELLED
+    CUSTOMER_ACCEPTED --> DEVICE_COLLECTED
+    DEVICE_COLLECTED --> PAYMENT_PENDING
+    PAYMENT_PENDING --> PAYMENT_COMPLETED
+    PAYMENT_PENDING --> PAYMENT_FAILED
+    PAYMENT_FAILED --> PAYMENT_PENDING
+    PAYMENT_FAILED --> CUSTOMER_UNAVAILABLE
+    PAYMENT_COMPLETED --> COMPLETED
+    COMPLETED --> [*]
+    REJECTED --> [*]
+    CUSTOMER_CANCELLED --> [*]
+    CUSTOMER_UNAVAILABLE --> [*]
+    OFFER_DECLINED --> [*]
+    INSPECTION_FAILED --> [*]
 
-    Buyer->>M05: POST /api/v1/checkout/confirm (Idempotency-Key)
-    M05->>M03: Validate sellable product status (NEW/REFURBISHED)
-    M05->>M05: Evaluate retail prices, taxes & coupon lock
-    M05->>M04: POST /internal/v1/inventory/reservations (TTL lock)
-    M04-->>M05: Reservation CONFIRMED (reservationId, expiresAt)
-    M05->>M06: POST /internal/v1/orders (Order PENDING_PAYMENT + price snapshot)
-    M06-->>M05: orderId created
-    M05->>M07: POST /internal/v1/payments/intents (orderId, amount, Idempotency-Key)
-    M07-->>M05: paymentIntentId + Razorpay order reference
-    M05-->>Buyer: Checkout confirmed -> Proceed to Razorpay UI
-
-    Note over M07: Razorpay Webhook (Signature Verified)
-    M07->>M07: Mark Payment CAPTURED
-    M07->>M06: Kafka PaymentCaptured
-    M06->>M06: Order -> CONFIRMED (trigger fulfillment)
-    M06->>M04: Confirm/Commit inventory deduction
-    M06->>M09: Trigger order confirmation notification
+    note right of VISIT_RESCHEDULED
+      VISIT_RESCHEDULED exists in AcquisitionStatus map
+      with outgoing transitions to VISIT_SCHEDULED,
+      CUSTOMER_CANCELLED, CUSTOMER_UNAVAILABLE; no
+      incoming transition edge is defined in TRANSITIONS.
+      Reschedule endpoints keep status VISIT_SCHEDULED.
+    end note
+    VISIT_SCHEDULED --> VISIT_RESCHEDULED : no transition edge defined
 ```
 
-* **Failure, Timeout & Compensation:**
-  1. **Reservation Failure / Out of Stock:** Checkout fails immediately with `409 Conflict`; no order created.
-  2. **Payment Timeout / Uncertain Gateway Outcome:** M07 **must not** treat a network timeout as failed; M07 runs active reconciliation against Razorpay status API (`OPEN DECISION` on exact timeout threshold, e.g., 15–30 min reservation TTL).
-  3. **Confirmed Payment Failure / Reservation Expiry:** M07 emits `PaymentFailed` -> M06 marks Order `CANCELLED` -> M04 releases reservation (`RESERVED` -> `SELLABLE`) -> M05 unlocks coupon if held.
-  4. **Duplicate Webhook / Retry:** Handled via `Idempotency-Key` and M07 gateway event deduplication.
-  5. **Manual Intervention:** Admin reconciliation queue for payment captured after reservation expiry (either allocate alternate stock or trigger automated refund).
+Notes (verified in `AcquisitionStatus`/`SellingRequestService`):
+
+- Customer cancellation via `POST /api/v1/selling-requests/{id}/cancel` is allowed only in pre-collection states per `canCustomerCancel` (SUBMITTED through OFFER_MADE where allowed); cross-customer returns not-found.
+- Generic admin `POST /{id}/status` is restricted to `GENERIC_ADMIN_TARGETS` (`UNDER_REVIEW`, `CONTACT_PENDING`, `CONTACTED`, `CUSTOMER_UNAVAILABLE`, `REJECTED`, `CUSTOMER_CANCELLED`, `INSPECTION_FAILED`, `COMPLETED`) and still validates the allowed transition map; dedicated endpoints handle scheduling, inspection start/complete, offer, collection, payment initiate/record. Generic target `COMPLETED` is only reachable from `PAYMENT_COMPLETED` and also calls inventory intake.
+- `VISIT_RESCHEDULED` is defined as a status with outgoing transitions, but no incoming transition is listed in `TRANSITIONS`; reschedule endpoints keep status `VISIT_SCHEDULED` and write history/audit notifications.
+- Current `makeOffer` requires `INSPECTION_COMPLETED` (or revises an existing `OFFER_MADE`), sets/revises offer and moves to `OFFER_MADE`. Buyer `offer/accept` requires `OFFER_MADE` and moves to `CUSTOMER_ACCEPTED` or `OFFER_DECLINED`.
+- On payment record outcome COMPLETED, operations calls payment `POST /internal/v1/selling-payments` and transitions `PAYMENT_COMPLETED`; on FAILED transitions `PAYMENT_FAILED`.
+- On transition to `COMPLETED`, operations calls inventory `POST /internal/v1/inventory/acquired-devices` synchronously inside the transaction; failure rolls back. Inventory intake is idempotent by unique `selling_request_id`.
+- DB does not enforce immutability of completed selling requests or their history/messages/attachments/audit logs (`OPEN BUSINESS DECISION` OD-01/OD-13). Append-only trigger exists only for `identity_audit_logs`.
+
+### 2.2 Inventory Unit Lifecycle (`InventoryStatus`, M04) — `IMPLEMENTED`
+
+```mermaid
+stateDiagram-v2
+    [*] --> INTAKE_PENDING
+    INTAKE_PENDING --> REFURBISHMENT_REQUIRED
+    INTAKE_PENDING --> QUALITY_APPROVAL
+    INTAKE_PENDING --> SCRAPPED
+    REFURBISHMENT_REQUIRED --> REFURB_IN_PROGRESS
+    REFURBISHMENT_REQUIRED --> SCRAPPED
+    REFURB_IN_PROGRESS --> QUALITY_APPROVAL
+    REFURB_IN_PROGRESS --> SCRAPPED
+    QUALITY_APPROVAL --> AVAILABLE
+    QUALITY_APPROVAL --> REFURBISHMENT_REQUIRED
+    QUALITY_APPROVAL --> SCRAPPED
+    AVAILABLE --> SCRAPPED
+    SCRAPPED --> [*]
+```
+
+Approval gating (verified in `InventoryService`):
+
+- Quality status must be `PASSED` (aggregate of recorded quality checks; any FAIL yields `FAILED`).
+- Refurbishment status must be `COMPLETED` or `NOT_REQUIRED`.
+- Device must resolve to an existing active catalog product (`catalog_product_id` or unique SKU via catalog internal API) with product type not `USED`; catalog product type is already constrained to NEW/REFURBISHED.
+- Device condition grade `SCRAP` / failed quality blocks availability.
+- Approval sets `AVAILABLE` and no longer adjusts catalog stock; catalog stock authority and its internal adjustment endpoint were removed. Scrap is rejected for `RESERVED`/`SOLD` devices; move updates warehouse and writes movement history. Availability is derived by M04 from serialized/quantity state (OD-08 approved direction; runtime `NOT VERIFIED`).
+- Inspection, quality check, refurbishment start/complete, approve, scrap, move are admin endpoints; intake creates `CUSTOMER_ACQUISITION` device in `INTAKE_PENDING` and supplier receipt creates `SUPPLIER_STOCK` devices in `INTAKE_PENDING`.
+
+### 2.3 Order Status Lifecycle (M06) — `IMPLEMENTED`
+
+- Created by checkout via internal `POST /internal/v1/orders` as `PENDING_PAYMENT`.
+- Payment confirmation internal `POST /internal/v1/orders/{id}/payment-confirmed` transitions `PENDING_PAYMENT -> CONFIRMED`, commits the M04 reservation, and sends `ORDER_CONFIRMED` notification; idempotent if already `CONFIRMED`/`PACKED`/`SHIPPED`/`DELIVERED`.
+- Buyer cancel allowed in `PENDING_PAYMENT` or `CONFIRMED`; admin status transitions: `PENDING_PAYMENT -> CANCELLED`, `CONFIRMED -> PACKED | CANCELLED`, `PACKED -> SHIPPED`, `SHIPPED -> DELIVERED`; target set `{CONFIRMED, PACKED, SHIPPED, DELIVERED, CANCELLED}`. Cancellation releases the M04 reservation (active hold or committed sale) instead of restoring a catalog counter.
+- No returns/exchange/refund workflow; paid-order cancellation leaves purchase payment `SUCCESS` and does not call payment service (prior audit; `PLANNED`, OD-07/OD-10).
+
+### 2.4 Purchase & Selling Payment Models (M07) — `PARTIALLY IMPLEMENTED`
+
+- Purchase payment create (`BUYER`): validates order via internal lookup, requires order status `PENDING_PAYMENT`, checks existing SUCCESS payment, inserts `PROCESSING` with `SIM-...` gateway reference, then calls order payment-confirmed; marks `SUCCESS` on success or `FAILED` with reason on failure. No external PSP call, no webhook/signature verification, no refund flow (`SIMULATED PAYMENT`; OD-07).
+- Selling payment record internal: outcome `COMPLETED` or `FAILED`, method `BANK_TRANSFER`/`UPI`/`CASH`/`CHEQUE`, inserts `RC-SPAY...` reference and admin-entered/provider reference (or `SIM-...` when absent). Direct payment recording, not bank/UPI payout (`OD-07`).
+- Status values DB checks: purchase `PROCESSING/SUCCESS/FAILED/REFUNDED` (REFUNDED unused); selling `COMPLETED/FAILED`.
 
 ---
 
-### 4.2 Workflow B: Partner Supply, Procurement, Refurbishment & Resale Workflow
+## 3. Synchronous Internal Integrations
 
-* **Initiating Service & Command:** M02 (`POST /api/v1/partner/supply-submissions`).
-* **State Owners:** M02 (Partner/KYC/Procurement PO), M04 (Intake/Refurbishment/Quality/Inventory), M03 (Catalog/Search), M05 (Retail Pricing).
+All internal calls are HTTP JSON via Spring `RestClient` with `X-Internal-Token`; base URLs configurable via `REVOCART_*_URL` environment variables. No load-balanced client-side discovery for internal clients (direct base URLs). No timeout/retry/circuit-breaker configuration on these clients.
+
+| Caller | Target internal endpoint | Purpose |
+|---|---|---|
+| M05 Pricing/Checkout | Catalog `GET /internal/v1/catalog/products/{id}` | Validate cart product/price/status |
+| M05 Pricing/Checkout | Inventory `GET /internal/v1/inventory/availability/{id}`, `POST /internal/v1/inventory/reservations`, `POST /internal/v1/inventory/reservations/{ref}/release` | Validate authoritative availability, create checkout reservation, release on order-create failure |
+| M05 Pricing/Checkout | Orders `POST /internal/v1/orders` | Create order from cart with reservation reference |
+| M06 Orders | Inventory `POST /internal/v1/inventory/reservations/{ref}/commit`, `.../release` | Commit on payment confirmation; release on buyer/admin cancellation |
+| M06 Orders | Support/Notification `POST /internal/v1/notifications` | Order confirmation/cancellation notifications |
+| M07 Payments | Orders `GET /internal/v1/orders/{id}`; `POST /internal/v1/orders/{id}/payment-confirmed` | Validate payable order/ownership and confirm payment |
+| M08 Operations | Inventory `POST /internal/v1/inventory/acquired-devices` | Create inventory device when selling request reaches `COMPLETED` (sync inside transaction; failure rolls back) |
+| M08 Operations | Payments `POST /internal/v1/selling-payments`; `GET /internal/v1/selling-payments` | Record query selling payout outcome |
+| M08 Operations | Support/Notification `POST /internal/v1/notifications` | Notify customer at submission/status/messages/visit/inspection/offer/collection/payment milestones |
+| M04 Inventory | Catalog `GET /internal/v1/catalog/products/{id}` | Validate catalog link on intake/approval (no stock adjustment) |
+| M10 Reporting | All domain `GET /internal/v1/*/stats` (identity, catalog, inventory, order, payment, operations/selling-requests, support, notifications) | Aggregate admin analytics sections; downstream errors degrade section to `available=false` with error detail. Prior audit recorded startup failure because the `RestClient.Builder` bean was missing; Phase C added an explicit builder bean. Runtime is `NOT VERIFIED`. |
+
+### 3.1 Failure & Consistency Behavior
+
+- Internal token validation: constant-time check in controllers; prior audit exception: identity stats returns 500 for missing/wrong token.
+- Operations completion -> inventory intake is synchronous inside transaction: if inventory intake fails, completion rolls back (no completed acquisition without inventory device). Idempotency by unique `selling_request_id` handles retries after ambiguous response; if duplicate with mismatched payload, inventory rejects conflict. Payment notification calls during completion are not transactional/idempotent with the same guarantee (no idempotency keys for notifications/payment recording; `OPEN BUSINESS DECISION` OD-13 / D-06).
+- Payment create marks payment FAILED if order confirmation call fails after payment insert. Checkout creates an M04 reservation before order creation and releases it if order creation fails; payment confirmation commits the reservation and a failed commit rolls back the order confirmation. A late payment after expiry returns `409` (no re-reservation rule is invented).
+- Reporting catches client errors/resource access errors per section; overview aggregates available sections. The missing `RestClient.Builder` wiring defect is repaired at source level (explicit bean); runtime is `NOT VERIFIED` and resilience/architecture decisions remain OD-12/OD-13.
+- No configured timeouts/retries/circuit breakers on internal clients; several calls execute inside `@Transactional` methods (dual-write/consistency and thread-blocking risk). Prior audit evidence in `docs/audit/INTER_SERVICE_COMMUNICATION.md`.
+
+### 3.2 Database & Messaging Diagram
 
 ```mermaid
 flowchart LR
-    S1["1. Partner KYC Approved (M02)"] --> S2["2. Partner Supply Submission (M02)"]
-    S2 --> S3["3. Procurement Review & PO Issued (M02)"]
-    S3 --> S4["4. Physical Goods Receipt (M02 + M04)"]
-    S4 -->|"NEW Device"| S5["5a. Authenticity & Warranty Check (M04)"]
-    S4 -->|"USED Intake"| S6["5b. Intake, Wipe, Refurbish & QC (M04)"]
-    S5 -->|"Passed"| S7["6. Stock marked SELLABLE (M04)"]
-    S6 -->|"QualityCheckPassed -> REFURBISHED"| S7
-    S7 --> S8["7. Catalog Published (M03) & Retail Price Set (M05)"]
-    S8 --> S9["8. RevoCart Sells to Buyer (M05/M06/M07)"]
-    S3 -.->|"Separate Financial Track"| S10["Partner Payable / Settlement (M02 + M07)"]
+  subgraph Services["Business services (Spring Boot)"]
+    M01[M01 Identity :8081]
+    M03[M03 Catalog & Search :8083]
+    M04[M04 Inventory & Refurb :8084]
+    M05[M05 Pricing/Checkout :8085]
+    M06[M06 Orders :8086]
+    M07[M07 Payments :8087]
+    M08[M08 Operations :8088]
+    M09[M09 Support/Notifications :8089]
+    M10[M10 Reporting :8090]
+  end
+
+  subgraph DBs["PostgreSQL databases (:5433 local)"]
+    DB01[(revocart_identity<br/>12 tables)]
+    DB03[(revocart_catalog_search<br/>1 table)]
+    DB04[(revocart_inventory_refurb<br/>12 tables)]
+    DB05[(revocart_pricing_checkout<br/>2 tables)]
+    DB06[(revocart_order_fulfillment<br/>3 tables)]
+    DB07[(revocart_payments<br/>2 tables)]
+    DB08[(revocart_operations<br/>8 tables)]
+    DB09[(revocart_support_notification<br/>3 tables)]
+    DB10[(revocart_reporting<br/>0 business tables)]
+  end
+
+  M01 --- DB01
+  M03 --- DB03
+  M04 --- DB04
+  M05 --- DB05
+  M06 --- DB06
+  M07 --- DB07
+  M08 --- DB08
+  M09 --- DB09
+  M10 -. Flyway baseline only .- DB10
+
+  M05 -->|REST /internal/v1| M03
+  M05 -->|REST /internal/v1| M06
+  M07 -->|REST /internal/v1| M06
+  M07 -->|REST /internal/v1| M03
+  M08 -->|REST /internal/v1| M04
+  M08 -->|REST /internal/v1| M07
+  M08 -->|REST /internal/v1| M09
+  M06 -->|REST /internal/v1| M03
+  M06 -->|REST /internal/v1| M09
+  M04 -->|REST /internal/v1| M03
+  M10 -. REST /internal/v1 stats (prior audit startup failure, source fix applied) .-> M01
+  M10 -.-> M03
+  M10 -.-> M04
+  M10 -.-> M06
+  M10 -.-> M07
+  M10 -.-> M08
+  M10 -.-> M09
+
+  M01 <-->|outbox relay / consumer / DLT| KAFKA[(Kafka :9092)]
+  M01 ---|auth rate limit Redis + local fallback| REDIS[(Redis :6379)]
+  GW[Gateway :8080] ---|rate limit Redis + local fallback| REDIS
+  M03 -. unused ES client/health .-> ES[(Elasticsearch :9200)]
+  M08 -. local filesystem uploads; MinIO config only .-> FS[[REVOCART_UPLOAD_DIR]]
+
+  classDef planned stroke-dasharray: 5 5;
+  class KAFKA,ES,FS planned;
 ```
 
-* **Critical Guardrails:**
-  * `USED` devices **cannot** transition to `SELLABLE` or be published in M03 Catalog until M04 Refurbishment records data-wipe confirmation (where applicable), grading, and `QualityCheckPassed`.
-  * Partner supply cost in M02 never exposes or dictates buyer-facing retail price in M05.
-  * Partner payout in M07 is strictly decoupled from buyer order payment collection.
+### 3.3 Kafka / Outbox Status (`PARTIALLY IMPLEMENTED`)
+
+- M01 Identity implements transactional outbox (`outbox_events`, V6 retry columns), `processed_events`, `outbox_replay_audit`; relay scheduler with claiming/retry/backoff/jitter/max attempts; admin failed-event inspection/replay endpoints guarded by identity permissions; Kafka consumer with idempotency/DLT (`StaffOffboardedConsumer`, DLT topic configurable). Protected docs: `docs/development/KAFKA-OUTBOX-RETRY.md`, `KAFKA-OUTBOX-RECOVERY.md`, `KAFKA-CONSUMER-RELIABILITY.md` (unchanged).
+- Other 8 services include Kafka starter/configuration (`bootstrap-servers`, consumer group) but no business producers/consumers/outbox tables. Commerce/acquisition workflows rely on synchronous REST calls. Broad Kafka event choreography is `PLANNED` / `OPEN BUSINESS DECISION` (OD-12).
+- Identity `StaffOffboardedConsumer` comments refer to M08 workforce events; no producer for those events exists in current repo (workforce module is not implemented) — `CONFIGURED ONLY`/consumer path remains for future events.
+- Gateway `application.yml` and identity YAML configure Kafka/Redis; no broker startup requirement is enforced in code beyond connectivity for outbox relay/consumer when enabled.
 
 ---
 
-### 4.3 Workflow C: Repair Booking, Diagnosis, Estimate Approval & Completion
+## 4. Transactions & Consistency Constraints
 
-* **Initiating Service & Command:** M08 (`POST /api/v1/repairs`).
-* **State Owners:** M08 (Repair Job, Store Location, Workforce Assignment), M04 (Optional spare parts stock), M07 (Repair payment if online), M09 (Customer updates).
-
-1. Buyer books repair at a RevoCart Store (validated via M08 Store & Location) or pickup slot.
-2. M08 validates service availability and publishes `RepairBooked`.
-3. Store/Warehouse staff receive device and record intake condition.
-4. M08 Workforce Management assigns an available, skill-matched RevoCart Technician (`TechnicianAssigned`).
-5. Technician records diagnosis + itemized repair estimate -> M09 notifies Buyer.
-6. Buyer approves (`POST /api/v1/repairs/{id}/estimate/approve`) or rejects estimate.
-   - If **rejected**: device moves to `RETURN_PENDING` (diagnostic fee rules `OPEN DECISION — NOT SPECIFIED IN ARCHITECTURE`).
-   - If **approved**: Technician executes repair, records spare parts used (reserved/deducted via M04 Inventory if tracked), and submits for QC.
-7. Authorized RevoCart Quality Staff verify repair -> Payment collected (M07) -> Device handed over/delivered (M06) -> `RepairStatusChanged` (`COMPLETED`).
+- Each service uses local PostgreSQL transactions via `JdbcTemplate`/repositories; no distributed transaction/XA.
+- Operations completion -> inventory intake: remote call inside local transaction gives rollback on failure but holds DB transaction open during HTTP I/O; remote success followed by local commit failure is possible (no formal compensation; retry idempotent for inventory).
+- Checkout: obtains M04 authoritative availability, creates a reservation with configurable expiry, creates the order with the reservation reference, and releases the reservation on order-create failure. M04 row locking prevents concurrent oversell. Payment confirmation commits; cancellation releases; abandoned checkouts expire. Exact TTL/payment-failure policy is pending/ configurable (OD-08 resolved direction; runtime `NOT VERIFIED`; remote calls remain in local transactions, OD-13).
+- Payments: local insert then remote order confirmation; marks FAILED on failure; no outbox/idempotency keys; paid-order cancellation does not refund (OD-07).
+- Reporting: read-only aggregation, no data duplication; section degradation only after startup works.
+- No cross-service foreign keys or shared database connections.
 
 ---
 
-### 4.4 Workflow D: Order Cancellation, Return, Exchange & Refund Saga
+## 5. Deviations, Conflicts & Open Business Decisions
 
-* **Initiating Service & Command:** M06 (`POST /api/v1/orders/{id}/cancel` or `POST /api/v1/orders/{id}/returns`).
-* **Compensation & Recovery:**
-  1. **Pre-Shipment Cancel:** M06 validates cancellable state -> emits `OrderCancelled` -> M04 releases/restocks inventory -> M07 initiates Razorpay refund (`Idempotency-Key`) -> M06 cancels shipment request if pending.
-  2. **Post-Delivery Return/Exchange:** M06 creates Return/Exchange request (`OPEN DECISION` on return eligibility window & inspection rules) -> M06 Fulfillment creates reverse pickup shipment -> M04 inspects returned device (`SELLABLE` vs. `INSPECTION`/`DAMAGED`) -> M07 triggers refund (for return) or M06 creates replacement fulfillment (for exchange).
-  3. **Failure Handling:** If Razorpay refund times out, M07 retries with idempotency key and reconciles gateway refund status before alerting operations.
+| ID | Decision conflict / gap | Required decision |
+|---|---|---|
+| D-06 | Acquisition completion uses synchronous REST with transaction rollback; no compensation/outbox | Decide retry/outbox/compensation and remote call transaction boundary (OD-13). |
+| OD-07 | Payment gateway simulated; selling payout direct-recorded; no refunds/webhooks | Razorpay integration/flow/signatures/webhooks; refunds on cancellation; reconciliation; idempotency; COD. |
+| OD-08 | **Direction approved and source-implemented; runtime `NOT VERIFIED`.** M04 is the single stock authority; catalog stock removed; both serialized/quantity models, store mapping, reservations/expiry, transfers and low-stock queries exist. | Remaining configurable/pending: business TTL, payment-failure/late-payment rules, checkout store routing/serviceability, transfer approvals, low-stock notification channels (`01` §7.1). |
+| OD-09 | Supplier master/POs/payments/reconciliation absent | Minimum offline supplier data/approval process (no supplier portal). |
+| OD-12 | Kafka domain events only identity; Config Server absent; Elasticsearch unused; reporting live aggregation/startup | Event scope/topics/schemas/outbox rollout; Config Server backend; ES disposition; reporting architecture and startup fix. |
+| OD-13 | Audit immutability partial; async/outbox compensation/integration idempotency | Define immutable completion/audit guarantees, idempotency keys and testing strategy. |
+| D-02 / OD-01 | Online offer states/endpoints conflict with approved face-to-face pricing/no online offer | Decide removal/disable/exception and migration of existing offer data. |
+| D-01 / OD-02 | Attachment schema allows `DOCUMENT`/PDF and local FS storage conflicts with product-photos-only/private S3 | Decide schema/content restrictions, S3 migration, retention/scanning. |
+| D-03 / OD-03 | Buyer notification inbox/read-unread implemented despite approved exclusion | Decide remove/deprecate endpoints/columns or approve exception. |

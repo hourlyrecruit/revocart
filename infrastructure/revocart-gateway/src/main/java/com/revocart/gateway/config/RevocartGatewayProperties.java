@@ -28,8 +28,8 @@ public class RevocartGatewayProperties {
                 "X-User-Id",
                 "X-User-Roles",
                 "X-User-Permissions",
-                "X-Partner-Id",
-                "X-Staff-Id"
+                "X-Staff-Id",
+                "X-Internal-Token"
         ));
 
         public List<String> getAllowedOriginPatterns() {

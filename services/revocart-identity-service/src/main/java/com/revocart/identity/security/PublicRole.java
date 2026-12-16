@@ -7,6 +7,5 @@ package com.revocart.identity.security;
  */
 public enum PublicRole {
     ADMIN,
-    BUYER,
-    PARTNER
+    BUYER
 }

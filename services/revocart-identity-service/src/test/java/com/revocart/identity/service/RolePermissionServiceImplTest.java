@@ -112,9 +112,9 @@ class RolePermissionServiceImplTest {
 
     @Test
     void unknownRoleIsReportedAsNotFound() {
-        when(roleRepository.findByCode(PublicRole.PARTNER)).thenReturn(Optional.empty());
+        when(roleRepository.findByCode(PublicRole.BUYER)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.getPermissions(PublicRole.PARTNER))
+        assertThatThrownBy(() -> service.getPermissions(PublicRole.BUYER))
                 .isInstanceOfSatisfying(IdentityException.class, ex -> {
                     assertThat(ex.getStatus()).isEqualTo(HttpStatus.NOT_FOUND);
                     assertThat(ex.getCode()).isEqualTo("IDENTITY_ROLE_NOT_FOUND");

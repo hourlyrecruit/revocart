@@ -46,12 +46,12 @@ class FlywayUpgradeIT {
 
         migrate("test", null);
 
-        assertThat(count("test", "SELECT COUNT(*) FROM roles")).isEqualTo(rolesBefore);
-        assertThat(count("test", "SELECT COUNT(*) FROM permissions")).isEqualTo(permissionsBefore + 2);
+        assertThat(count("test", "SELECT COUNT(*) FROM roles")).isEqualTo(rolesBefore - 1);
+        assertThat(count("test", "SELECT COUNT(*) FROM permissions")).isEqualTo(permissionsBefore + 4);
         assertThat(count("test", "SELECT COUNT(*) FROM user_accounts")).isEqualTo(usersBefore);
         assertThat(count("test", "SELECT COUNT(*) FROM user_roles")).isEqualTo(userRolesBefore);
         assertThat(count("test", "SELECT COUNT(*) FROM user_permissions")).isEqualTo(userPermissionsBefore);
-        assertThat(count("test", "SELECT COUNT(*) FROM role_permissions")).isEqualTo(rolePermissionsBefore + 4);
+        assertThat(count("test", "SELECT COUNT(*) FROM role_permissions")).isEqualTo(rolePermissionsBefore + 6);
 
         assertThat(count("test",
                 "SELECT COUNT(*) FROM permissions WHERE code = 'IDENTITY_ROLE_PERM_READ'")).isEqualTo(1);
@@ -59,6 +59,8 @@ class FlywayUpgradeIT {
                 "SELECT COUNT(*) FROM permissions WHERE code = 'IDENTITY_ROLE_PERM_MANAGE'")).isEqualTo(1);
 
         assertThat(adminRolePermissions()).containsExactly(
+                "IDENTITY_OUTBOX_READ",
+                "IDENTITY_OUTBOX_REPLAY",
                 "IDENTITY_PERM_MANAGE",
                 "IDENTITY_ROLE_PERM_MANAGE",
                 "IDENTITY_ROLE_PERM_READ",
@@ -67,8 +69,14 @@ class FlywayUpgradeIT {
         );
 
         assertThat(rolePermissions("BUYER")).containsExactly("ORDER_READ");
-        assertThat(count("test", "SELECT COUNT(*) FROM user_roles WHERE role_id = "
-                + "(SELECT id FROM roles WHERE code = 'PARTNER')")).isEqualTo(1);
+        assertThat(count("test", "SELECT COUNT(*) FROM roles WHERE code = 'PARTNER'")).isZero();
+        assertThat(count("test", """
+                SELECT COUNT(*)
+                FROM user_roles ur
+                JOIN roles r ON r.id = ur.role_id AND r.code = 'BUYER'
+                JOIN user_accounts u ON u.id = ur.user_id
+                WHERE u.email = 'existing-partner@example.com'
+                """)).isEqualTo(1);
 
         assertThat(count("test",
                 "SELECT COUNT(*) FROM flyway_schema_history WHERE version = '5' AND success")).isEqualTo(1);
@@ -133,7 +141,7 @@ class FlywayUpgradeIT {
                 FROM role_permissions rp
                 JOIN roles r ON r.id = rp.role_id
                 WHERE r.code = 'ADMIN'
-                """)).isEqualTo(5);
+                """)).isEqualTo(7);
     }
 
     private void seedPreV5Data() throws Exception {

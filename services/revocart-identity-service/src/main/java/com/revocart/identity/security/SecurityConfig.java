@@ -62,6 +62,7 @@ public class SecurityConfig {
                                 "/api/v1/auth/.well-known/jwks.json"
                         ).permitAll()
                         .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
+                        .requestMatchers("/internal/**").permitAll()
                         .anyRequest().authenticated()
                 )
                 .oauth2ResourceServer(oauth2 -> oauth2

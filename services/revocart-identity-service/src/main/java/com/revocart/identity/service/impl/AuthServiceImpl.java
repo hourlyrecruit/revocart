@@ -171,12 +171,13 @@ public class AuthServiceImpl implements AuthService {
             }
         }
 
-        Instant expiresAt = createOtpChallenge(
+        OtpCreation otp = createOtpChallenge(
                 userOpt.map(UserAccount::getId).orElse(null),
                 target,
                 request.channel(),
                 request.purpose()
         );
+        Instant expiresAt = otp.expiresAt();
 
         if (userOpt.isPresent()) {
             outboxService.enqueue(
@@ -191,7 +192,12 @@ public class AuthServiceImpl implements AuthService {
             );
         }
 
-        return new OtpRequestResponse(target, expiresAt, "OTP challenge generated.");
+        return new OtpRequestResponse(
+                target,
+                expiresAt,
+                "OTP challenge generated.",
+                properties.getOtp().isExposeCode() ? otp.rawCode() : null
+        );
     }
 
     @Override
@@ -367,7 +373,7 @@ public class AuthServiceImpl implements AuthService {
         );
     }
 
-    private Instant createOtpChallenge(UUID userId, String target, OtpChannel channel, OtpPurpose purpose) {
+    private OtpCreation createOtpChallenge(UUID userId, String target, OtpChannel channel, OtpPurpose purpose) {
         String rawOtp = TokenHashUtil.generateSixDigitOtp();
         Instant expiresAt = Instant.now().plus(properties.getOtp().getTtl());
 
@@ -379,7 +385,10 @@ public class AuthServiceImpl implements AuthService {
         challenge.setOtpHash(passwordEncoder.encode(rawOtp));
         challenge.setExpiresAt(expiresAt);
         otpChallengeRepository.save(challenge);
-        return expiresAt;
+        return new OtpCreation(rawOtp, expiresAt);
+    }
+
+    private record OtpCreation(String rawCode, Instant expiresAt) {
     }
 
     private Optional<UserAccount> findByIdentifier(String identifier) {

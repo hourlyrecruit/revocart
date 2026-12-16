@@ -13,7 +13,7 @@
 
     <artifactId>revocart-inventory-refurb-service</artifactId>
     <name>RevoCart Inventory &amp; Refurbishment Quality Service</name>
-    <description>Module 04: Stock, serial/IMEI tracking, reservations, USED intake, refurbishment, grading, and QC approval</description>
+    <description>Module 04: RevoCart-owned inventory, supplier stock receipt, acquired used-device tracking, inspection, refurbishment, quality approval and availability</description>
 
     <dependencies>
         <dependency>

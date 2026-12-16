@@ -13,7 +13,7 @@
 
     <artifactId>revocart-payment-service</artifactId>
     <name>RevoCart Payment &amp; Financial Settlement Service</name>
-    <description>Module 07: Razorpay gateway integration, webhooks, refunds, reconciliation, and partner payout records</description>
+    <description>Module 07: Purchase payment processing, customer selling payouts, webhooks, refunds, and reconciliation</description>
 
     <dependencies>
         <dependency>

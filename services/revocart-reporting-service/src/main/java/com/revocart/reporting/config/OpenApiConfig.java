@@ -14,6 +14,6 @@ public class OpenApiConfig {
                 .info(new Info()
                         .title("RevoCart Reporting & Analytics Service")
                         .version("v1")
-                        .description("Module 10: CQRS event-driven read models, operational/financial KPIs, and scheduled S3 report exports"));
+                        .description("Module 10: admin reporting and analytics aggregated from owning-service internal statistics endpoints"));
     }
 }

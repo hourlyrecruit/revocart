@@ -14,8 +14,6 @@ springdoc:
         url: /v3/api-docs
       - name: M01 Identity & Access
         url: http://localhost:8081/v3/api-docs
-      - name: M02 Partner & Procurement
-        url: http://localhost:8082/v3/api-docs
       - name: M03 Catalog & Search
         url: http://localhost:8083/v3/api-docs
       - name: M04 Inventory & Refurbishment

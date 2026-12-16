@@ -17,16 +17,15 @@
     <packaging>pom</packaging>
 
     <name>RevoCart Backend</name>
-    <description>RevoCart Domain-Oriented Microservices Backend (10 Approved Business Modules + Infrastructure)</description>
+    <description>RevoCart Domain-Oriented Microservices Backend (9 Approved Business Modules + Infrastructure)</description>
 
     <modules>
         <!-- Infrastructure Applications -->
         <module>infrastructure/revocart-eureka</module>
         <module>infrastructure/revocart-gateway</module>
 
-        <!-- 10 Approved Business Module Services -->
+        <!-- 9 Approved Business Module Services -->
         <module>services/revocart-identity-service</module>
-        <module>services/revocart-partner-procurement-service</module>
         <module>services/revocart-catalog-search-service</module>
         <module>services/revocart-inventory-refurb-service</module>
         <module>services/revocart-pricing-checkout-service</module>

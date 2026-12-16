@@ -1,552 +1,97 @@
-# Module 01 — Identity & Access Management
+# Module 01 - Identity & Access Management
 
-**Document Status:** Planned Specification — Pending Architectural Review & Approval  
-**Target Delivery Phase:** Phase 1 — Platform Foundation  
-**Reconciled Proposed Service(s):** #1 Identity and Access Service (`revocart-identity-service` `PROPOSED — REQUIRES APPROVAL`)  
-**Implementation Status:** Implemented in `services/revocart-identity-service` (Phase 1). Permission-code authorization, role-permission mapping, and the first-admin bootstrap command are described in sections 8–10.
+**Service:** `services/revocart-identity-service` (`revocart-identity-service`, port `8081`)
+**Database:** `revocart_identity`
+**Status:** `PARTIALLY IMPLEMENTED` — implemented finalized-model source baseline (uncommitted) reconciled against the expanded approved identity/security scope. Baseline auth/JWT/roles/permissions/outbox exist; Super Admin flag, permission groups + Redis cache, MFA, password complexity, lockout and unified audit are `PLANNED`/`OPEN BUSINESS DECISION`.
+**Verification:** static read-only review 2026-12-15; execution/build/tests **`NOT VERIFIED`** in this pass (prior audit evidence is historical).
 
----
-
-## 1. Module Overview, Dependencies & Exclusions
-
-### 1.1 Purpose & Responsibilities
-
-Module 01 is the authoritative owner of user identity, authentication integration, public application roles (`ADMIN`, `BUYER`, `PARTNER`), internal staff identity linkage, fine-grained permissions, session/refresh-token lifecycle, and account activation/revocation.
-
-### 1.2 Upstream & Downstream Dependencies
-
-| Direction | Peer Module / External System | Interaction Purpose |
-|---|---|---|
-| **Upstream** | `revocart-gateway` | Public auth traffic routing & edge rate-limiting |
-| **Upstream / Internal** | All Business Modules (M02–M10) | Token/JWKS verification and permission resolution |
-| **Downstream (Async)** | **M09** Notification (via Kafka / internal command) | Dispatch OTP, password reset, and account status notifications (SMS/Email) |
-| **Downstream (Linked)** | **M08** Workforce Management | References `userId` to associate internal staff profiles, job functions, and store locations |
-| **Downstream (Linked)** | **M02** Partner Management | References `userId` to associate partner owner/operator accounts |
-
-### 1.3 Explicit Exclusions (Boundary Rules)
-
-1. **KYC & Partner Business State:** KYC status, business profiles, partner agreements, and partner approval/suspension states belong to **M02 Partner Management**, not M01.
-2. **Workforce Scheduling & HR Data:** Staff departments, technician skills, shifts, store assignments, and work allocation belong to **M08 Workforce Management**, not M01.
-3. **No Additional Public Roles:** Technicians, support agents, store operators, warehouse staff, and quality staff are internal workforce job functions with scoped permissions—never public application roles.
-4. **No Sensitive Claims in Tokens:** Access tokens must never contain Aadhaar/PAN values, KYC documents, or passwords.
+**Related:** [Requirements Traceability](../traceability/REQUIREMENTS_TRACEABILITY.md) · [Identity ERD](../architecture/05-service-erds.md#1-m01-identity--revocart_identity) · [Auth Sequence](../architecture/06-critical-workflow-sequence-diagrams.md#1-authentication-otp-login-refreshlogout-and-jwt-validation) · [Security Standards](../architecture/02-api-security-and-integration-standards.md)
 
 ---
 
-## 2. Domain Model & State Transitions
+## 1. Responsibilities
 
-### 2.1 Core Aggregates & Rules
+- Customer (`BUYER`) registration, OTP verification, login, JWT access/refresh tokens, logout, JWKS publication (`IMPLEMENTED`).
+- User profile self-service (`GET/PUT /api/v1/users/me`) (`IMPLEMENTED`).
+- Public role catalog and role-permission mapping. **Only `ADMIN` and `BUYER` public roles exist** (`PublicRole` enum; DB constraint enforced by V8) (`IMPLEMENTED`).
+- Internal staff identity provisioning and flat fine-grained identity permissions for ADMIN operators (`PARTIALLY IMPLEMENTED` — enforced only on identity admin endpoints).
+- Admin customer listing; account status changes; user permissions/role permissions administration (`IMPLEMENTED`).
+- Transactional outbox retry/replay administration and Kafka consumer reliability infrastructure (`IMPLEMENTED` in identity only; no domain event rollout across other services).
+- Internal identity stats for reporting (`IMPLEMENTED` baseline; prior audit token-error response defect).
 
-- **`UserAccount`:** Core identity record (unique email/phone, hashed password, account status, `isInternalStaff` flag).
-- **`RoleAssignment`:** Links a `UserAccount` to one or more public roles (`ADMIN`, `BUYER`, `PARTNER`). Multi-role assignment requires explicit approval rules (`OPEN DECISION — NOT SPECIFIED IN ARCHITECTURE`).
-- **`PermissionGrant`:** Fine-grained permissions assigned either directly or via permission templates/workforce job functions (e.g., `REPAIR_JOB_UPDATE`, `INVENTORY_ADJUST`, `KYC_REVIEW`, `REFUND_APPROVE`).
-- **`RefreshSession`:** Tracks active refresh token families, device metadata, expiry, and revocation status.
-- **`AuditLog`:** Immutable security audit trail for logins, role/permission grants, account locks, and revocations.
-
-### 2.2 Account Lifecycle State Machine (`PROPOSED — REQUIRES APPROVAL`)
-
-```mermaid
-stateDiagram-v2
-    [*] --> PENDING_VERIFICATION: User registers
-    PENDING_VERIFICATION --> ACTIVE: Email/Phone OTP verified
-    ACTIVE --> SUSPENDED: Admin suspends or security lock
-    SUSPENDED --> ACTIVE: Admin reactivates
-    ACTIVE --> DEACTIVATED: User/Admin deactivates (revokes sessions)
-    SUSPENDED --> DEACTIVATED: Admin deactivates
-    DEACTIVATED --> [*]
-```
+**Expanded scope not implemented in this module:** Super Admin privilege flag (`PLANNED`), permission groups with Redis caching (`PLANNED`), MFA/TOTP (`PLANNED`), failed-login lockout/unlock (`PLANNED`), password complexity/breach/password-reset flow (`PLANNED`), email/SMS OTP delivery (`PLANNED`), cross-service permission enforcement (`PARTIALLY IMPLEMENTED`/`PLANNED`), unified tamper-evident audit (`PARTIALLY IMPLEMENTED`).
 
 ---
 
-## 3. Database Design & Flyway Plan (`PROPOSED — REQUIRES APPROVAL`)
+## 2. Roles & Migration
 
-**Database / Schema Ownership:** `revocart_identity` (isolated PostgreSQL database/schema owned solely by M01).
+- `ADMIN`: platform administrator; default identity permissions seeded via V5 (`IDENTITY_STAFF_CREATE`, `IDENTITY_PERM_MANAGE`, `IDENTITY_USER_STATUS`, `IDENTITY_ROLE_PERM_READ`, `IDENTITY_ROLE_PERM_MANAGE`) and V7 (`IDENTITY_OUTBOX_READ`, `IDENTITY_OUTBOX_REPLAY`).
+- `BUYER`: customer buying products and selling used mobiles through the same account (`IMPLEMENTED`).
+- No `SELLER`, `PARTNER`, or `AGENT` role is valid. Internal workforce job functions are not separate public roles; staff accounts use `ADMIN` with `is_internal_staff = TRUE`.
+- `V8__consolidate_public_roles.sql`: migrates existing legacy `PARTNER` assignments to `BUYER`, removes legacy role mappings/role, enforces `CHECK (code IN ('ADMIN','BUYER'))`, updates `BUYER` description.
+- Historical migrations V1/V3/V5 retain legacy seed references (`PARTNER`, retired-module permission codes) for Flyway immutability; new databases always end in the finalized two-role state.
+- Registration creates `BUYER` in `PENDING_VERIFICATION`; there is no self-registration for `ADMIN`.
+- One-time admin bootstrap: operator runs service with `--bootstrap-admin` plus `REVOCART_BOOTSTRAP_ADMIN_EMAIL`, `REVOCART_BOOTSTRAP_ADMIN_PASSWORD`, `REVOCART_BOOTSTRAP_ADMIN_FULL_NAME`. No public endpoint; process exits after attempt. Subject to admin self-lockout prevention rules on status/permission changes.
 
-### 3.1 ER Diagram
-
-```mermaid
-erDiagram
-    user_accounts ||--o{ user_roles : "has"
-    user_accounts ||--o{ user_permissions : "granted"
-    user_accounts ||--o{ refresh_sessions : "owns"
-    user_accounts ||--o{ identity_audit_logs : "subject"
-    roles ||--o{ user_roles : "assigned"
-    roles ||--o{ role_permissions : "contains"
-    permissions ||--o{ role_permissions : "mapped"
-    permissions ||--o{ user_permissions : "granted"
-
-    user_accounts {
-        uuid id PK
-        varchar email UK
-        varchar phone UK
-        varchar password_hash
-        varchar full_name
-        varchar account_status
-        boolean is_internal_staff
-        int token_version
-        timestamptz created_at
-        timestamptz updated_at
-    }
-    roles {
-        uuid id PK
-        varchar code UK
-        varchar description
-    }
-    permissions {
-        uuid id PK
-        varchar code UK
-        varchar module_scope
-    }
-    refresh_sessions {
-        uuid id PK
-        uuid user_id FK
-        varchar token_hash UK
-        varchar family_id
-        boolean revoked
-        timestamptz expires_at
-        timestamptz created_at
-    }
-```
-
-### 3.2 Core Tables & Constraints
-
-| Table | Key Columns & Constraints | Purpose |
-|---|---|---|
-| `user_accounts` | `id UUID PK`, `email VARCHAR(255) UNIQUE`, `phone VARCHAR(20) UNIQUE`, `password_hash VARCHAR(255) NOT NULL`, `account_status VARCHAR(32) NOT NULL`, `is_internal_staff BOOLEAN NOT NULL DEFAULT FALSE`, `token_version INT NOT NULL DEFAULT 0`, `created_at`, `updated_at` | Authoritative identity record; `token_version` enables instant session invalidation on permission/status change. |
-| `roles` | `id UUID PK`, `code VARCHAR(32) UNIQUE NOT NULL` (`ADMIN`, `BUYER`, `PARTNER`), `description` | Public role catalog. |
-| `user_roles` | `user_id UUID FK`, `role_id UUID FK`, `assigned_by UUID`, `assigned_at TIMESTAMPTZ`, `PRIMARY KEY (user_id, role_id)` | User-to-public-role assignments. |
-| `permissions` | `id UUID PK`, `code VARCHAR(100) UNIQUE NOT NULL`, `module_scope VARCHAR(32) NOT NULL`, `description` | Fine-grained authorization catalog. |
-| `role_permissions` & `user_permissions` | `(role_id, permission_id)` and `(user_id, permission_id, location_scope UUID NULL)` | Role defaults and scoped staff/admin grants (supports optional `location_scope` for store/warehouse-bound staff). |
-| `refresh_sessions` | `id UUID PK`, `user_id UUID FK`, `token_hash VARCHAR(255) UNIQUE NOT NULL`, `family_id UUID NOT NULL`, `revoked BOOLEAN NOT NULL`, `expires_at TIMESTAMPTZ NOT NULL` | Supports refresh-token rotation and reuse detection. |
-| `identity_audit_logs` | `id UUID PK`, `actor_id UUID`, `target_user_id UUID`, `action VARCHAR(64)`, `metadata JSONB`, `correlation_id VARCHAR(64)`, `created_at` | Security audit history. |
-| `outbox_events` | `id UUID PK`, `aggregate_id VARCHAR(64)`, `event_type VARCHAR(100)`, `payload JSONB`, `status VARCHAR(20)`, `created_at` | Transactional Outbox for Kafka. |
-
-### 3.3 Flyway Migration Plan (`PROPOSED — REQUIRES APPROVAL`)
-
-- `V1__init_identity_tables.sql` — `user_accounts`, `roles`, `permissions`, `user_roles`, `role_permissions`, `user_permissions`, indexes.
-- `V2__init_sessions_and_audit.sql` — `refresh_sessions`, `identity_audit_logs`, `outbox_events`.
-- `V3__seed_public_roles_and_base_permissions.sql` — Seeds `ADMIN`, `BUYER`, `PARTNER` roles and baseline module permissions.
+**Expanded role conflict:** approved scope defines **Super Admin as an `ADMIN` privilege flag**, not a new role. Current schema/JWT has no such flag (`is_internal_staff` and flat permissions only). Recorded as `OPEN BUSINESS DECISION` OD-04 (representation, grant/bootstrap rules, interaction with `IDENTITY_PERM_MANAGE`).
 
 ---
 
-## 4. REST API Contract & DTOs (`PROPOSED — REQUIRES APPROVAL`)
+## 3. Implemented APIs
 
-*Note: Per Section 18.1, concrete endpoints and DTOs are proposed baselines awaiting approval.*
+### Auth (`/api/v1/auth`)
+- `POST /register` — register `BUYER` (email or E.164 phone; BCrypt password length 8–128; absent `PASSWORD_RESET` endpoint)
+- `POST /otp/request` — generate BCrypt-hashed OTP challenge (`otp_challenges`, channel `SMS` when phone present else `EMAIL`; purpose `REGISTRATION`/`LOGIN`/`PASSWORD_RESET`; TTL 10m default, max attempts 5). `local` profile overrides `expose-code` default to `true` so response can include `devCode`.
+- `POST /otp/verify` — verify OTP, activate `PENDING_VERIFICATION` account, return access + refresh tokens
+- `POST /login` — login with credentials for `ACTIVE` account and issue tokens
+- `POST /token/refresh` — refresh token hash lookup/rotation; reuse of revoked token revokes entire session family and audits `REFRESH_TOKEN_REUSE_DETECTED`
+- `POST /logout` — authenticated; revokes optional presented refresh token and/or all sessions for user. Access tokens are not gateway-revoked until expiry; identity's DB `AccountStateTokenValidator` rejects changed account status/`tokenVersion` on identity-validated tokens, while other services/gateway validate signature/JWKS only.
+- `GET /.well-known/jwks.json` — RSA signing key set
 
-### 4.1 Endpoints
+### Profile (`/api/v1/users`)
+- `GET /me`, `PUT /me` — authenticated user's own profile.
 
-| Method | Path | Caller / Permission | Idempotency | Description |
-|---|---|---|---|---|
-| `POST` | `/api/v1/auth/register` | Public | Recommended | Register a `BUYER` (or initiate `PARTNER` user registration). |
-| `POST` | `/api/v1/auth/login` | Public (Rate-limited) | No | Authenticate via email/phone + password; issues access & refresh tokens. |
-| `POST` | `/api/v1/auth/otp/request` | Public (Rate-limited) | Recommended | Request OTP verification (delegates SMS/Email via M09). |
-| `POST` | `/api/v1/auth/otp/verify` | Public (Rate-limited) | No | Verify OTP and activate/authenticate account. |
-| `POST` | `/api/v1/auth/token/refresh` | Public (Refresh token) | No | Rotate refresh token and issue new access token. |
-| `POST` | `/api/v1/auth/logout` | Authenticated | No | Revoke current refresh session. |
-| `GET` | `/api/v1/users/me` | Authenticated | No | Return caller's safe profile, roles, and active permissions. |
-| `POST` | `/api/v1/admin/staff-users` | `ADMIN` (`IDENTITY_STAFF_CREATE`) | `Idempotency-Key` | Provision an internal staff identity linked to M08 Workforce. |
-| `PUT` | `/api/v1/admin/users/{userId}/permissions` | `ADMIN` (`IDENTITY_PERM_MANAGE`) | No | Update user permissions/roles and increment `token_version`. |
-| `POST` | `/api/v1/admin/users/{userId}/status` | `ADMIN` (`IDENTITY_USER_STATUS`) | No | Activate, suspend, or deactivate user and revoke active sessions. |
-| `GET` | `/api/v1/auth/.well-known/jwks.json` | Public / Internal | No | Expose public signing keys for JWT validation (`PROPOSED`). |
+### Admin (`/api/v1/admin/...`, `ROLE_ADMIN` + permission authority where listed)
+- `POST /api/v1/admin/staff-users` (`IDENTITY_STAFF_CREATE`) — create internal staff account with temporary password (8–128 length validation)
+- `PUT /api/v1/admin/users/{userId}/permissions` (`IDENTITY_PERM_MANAGE`)
+- `POST /api/v1/admin/users/{userId}/status` (`IDENTITY_USER_STATUS`)
+- `GET/PUT /api/v1/admin/roles/{roleCode}/permissions` (`IDENTITY_ROLE_PERM_READ` / `IDENTITY_ROLE_PERM_MANAGE`)
+- `GET /api/v1/admin/customers` (`hasRole('ADMIN')` only) — customer listing/filter
+- `GET /api/v1/admin/outbox-events/failed`, `GET /api/v1/admin/outbox-events/{eventId}`, `POST /api/v1/admin/outbox-events/{eventId}/replay` (`IDENTITY_OUTBOX_READ` / `IDENTITY_OUTBOX_REPLAY`)
 
-### 4.2 Key DTO Contracts (`PROPOSED — REQUIRES APPROVAL`)
+### Internal (`/internal/v1/identity`, `X-Internal-Token` constant-time check)
+- `GET /internal/v1/identity/stats` — stats (`totalUsers`, `buyers`, `admins`, `activeAccounts`). Prior audit: missing/wrong token returned `500 INTERNAL_ERROR` instead of 403 (no data leaked); not re-verified in this pass.
 
-**`RegisterRequest`:**
-```json
-{
-  "fullName": "Aarav Sharma",
-  "email": "aarav@example.com",
-  "phone": "+919876543210",
-  "password": "StrongPassword!123",
-  "requestedRole": "BUYER"
-}
-```
-*Validation:* Valid email or E.164 phone; password strength rules (`OPEN DECISION`); `requestedRole` restricted to `BUYER` or `PARTNER` on self-registration (`ADMIN` cannot self-register).
+### Security/Rate Limiting
 
-**`AuthTokenResponse`:**
-```json
-{
-  "accessToken": "<jwt>",
-  "refreshToken": "<opaque-or-jwt-refresh>",
-  "tokenType": "Bearer",
-  "expiresInSeconds": 900,
-  "user": {
-    "userId": "0193f1a2-...",
-    "roles": ["BUYER"],
-    "isInternalStaff": false
-  }
-}
-```
-
-### 4.3 Module Error Codes (`PROPOSED — REQUIRES APPROVAL`)
-
-- `AUTH_INVALID_CREDENTIALS` (`401`)
-- `AUTH_ACCOUNT_SUSPENDED` (`403`)
-- `AUTH_ACCOUNT_DEACTIVATED` (`403`)
-- `AUTH_OTP_INVALID_OR_EXPIRED` (`400`)
-- `AUTH_REFRESH_TOKEN_REUSE_DETECTED` (`401` — revokes entire token family)
-- `IDENTITY_DUPLICATE_EMAIL_OR_PHONE` (`409`)
+- Stateless resource server validates JWTs against local public key with `AccountStateTokenValidator` (DB lookup: `ACTIVE` + `tokenVersion` match). Other services use JWKS only.
+- `AuthRateLimitFilter`/`AuthRateLimiter`: fixed-window limit on sensitive auth endpoints (default 10/min) using Redis when reachable, falling back to local in-memory counter; not failed-login account lockout.
+- JWT claims: `iss`, `sub`, `roles`, `permissions`, `isInternalStaff`, `tokenVersion`, issued for RS256; no `staffId` claim in current issuer despite gateway supporting optional `X-Staff-Id` if present.
+- Roles/permissions: `user_accounts`, `roles`, `user_roles`, `permissions`, `role_permissions`, `user_permissions` (flat codes; optional `location_scope` exists in schema but no permission groups/cache). `token_version` increments on status/permission changes in identity service paths.
+- Password hashing: BCrypt. Password validation is `@Size(min=8,max=128)` only; no complexity/breach/history check. No password reset endpoint despite OTP purpose enum.
+- Public endpoints: register, login, OTP request/verify, refresh, JWKS; logout authenticated; `/api/v1/admin/**` requires `ADMIN` plus permission method annotations where present.
+- Internal `/internal/**` is `permitAll` at filter chain; controllers enforce token. Prior audit: identity stats error contract defect.
+- Identity audit logs are append-only via DB trigger from V4 (`trg_identity_audit_logs_append_only`); other service audit tables lack DB triggers.
 
 ---
 
-## 5. Events Produced, Consumed & Cross-Module Integration
+## 4. Data Model (12 tables, V1–V8)
 
-- **Events Produced:**
-  - `UserAccountRegistered` (`revocart.identity.account-status.v1`) -> Consumed by M09 (welcome/verification notification).
-  - `UserAccountStatusChanged` (`revocart.identity.account-status.v1`) -> Consumed by M02 (suspend partner access if user deactivated), M08 (deactivate staff operational eligibility), M09.
-  - `UserPermissionsChanged` (`revocart.identity.account-status.v1`) -> Consumed by Gateway/Services if cache eviction is used.
-- **Events Consumed:**
-  - `StaffOffboarded` (from M08) -> Triggers staff permission revocation or account deactivation (`PROPOSED — REQUIRES APPROVAL`).
+- `user_accounts` (unique email/phone, contact-present check, status `PENDING_VERIFICATION/ACTIVE/SUSPENDED/DEACTIVATED`, `is_internal_staff`, `token_version`), `roles`, `user_roles`, `permissions`, `role_permissions`, `user_permissions`.
+- `refresh_sessions` (unique `token_hash`, `family_id`, revoked/device/expiry fields), `otp_challenges` (channel/purpose checks, attempts, verified, expiry), `identity_audit_logs` (append-only trigger), `outbox_events` (+ V6 retry fields `next_retry_at`, `last_error`, `failed_at`), `processed_events`, `outbox_replay_audit`.
+- Details and cardinalities in [Identity ERD](../architecture/05-service-erds.md#1-m01-identity--revocart_identity).
 
 ---
 
-## 6. Security, Observability & Failure Recovery
-
-- **Password Hashing:** Adaptive hashing via Spring Security `PasswordEncoder` (Argon2id or BCrypt `PROPOSED — REQUIRES APPROVAL`).
-- **Rate Limiting:** Redis-backed sliding window on `/login`, `/otp/request`, `/otp/verify`, and password reset endpoints.
-- **Session Revocation:** On suspension, deactivation, or permission change, increment `token_version`, revoke `refresh_sessions` in PostgreSQL, and push revoked `userId`/`jti` marker to Redis for immediate gateway/service enforcement (`PROPOSED — REQUIRES APPROVAL`).
-- **PII Redaction:** Passwords, OTPs, and refresh tokens must never appear in logs, metrics, or Kafka events.
-
----
-
-## 7. Test Plan & Open Decisions
-
-### 7.1 Required Test Scenarios
-
-- Registration duplicate email/phone returns `409 Conflict`.
-- Self-registration attempting `ADMIN` role rejected with `400` / `403`.
-- Login rate limit triggers `429 Too Many Requests`.
-- Refresh token rotation succeeds once; replaying a rotated refresh token triggers family revocation (`401`).
-- Suspending/deactivating user immediately invalidates refresh flow and blocks protected actions.
-- Staff permissions enforce `location_scope` where applicable.
-
-### 7.2 Open Decisions & Proposed Approvals
-
-| Type | Item | Details |
-|---|---|---|
-| `OPEN DECISION — NOT SPECIFIED IN ARCHITECTURE` | Identity Provider Choice | Custom Spring Security JWT Authorization Server vs. external OIDC IdP (e.g., AWS Cognito / Keycloak). |
-| `OPEN DECISION — NOT SPECIFIED IN ARCHITECTURE` | Multi-Role Policy | Exact business rules governing when a single user may hold both `BUYER` and `PARTNER` (or `ADMIN`) roles simultaneously. |
-| `OPEN DECISION — NOT SPECIFIED IN ARCHITECTURE` | Password & OTP Policy | Minimum password complexity, OTP length/TTL, max failed attempts, and lockout duration. |
-| `OPEN DECISION — NOT SPECIFIED IN ARCHITECTURE` | Token TTLs & Claims | Exact access token TTL, refresh token TTL, and whether Gateway validates JWTs locally via JWKS or introspects. |
-| `PROPOSED — REQUIRES APPROVAL` | Schema & API Contract | PostgreSQL DDL (`user_accounts`, `refresh_sessions`), `token_version` invalidation pattern, and `/api/v1/auth/**` endpoints. |
-
----
-
-## 8. Permission-Code Authorization Model (Implemented)
-
-Method security is enabled in `SecurityConfig` (`@EnableMethodSecurity`). Every admin endpoint has an explicit `@PreAuthorize` permission check in addition to the URL rule `/api/v1/admin/**` → `hasRole('ADMIN')`.
-
-### 8.1 Naming Convention
-
-- Format: `IDENTITY_<AREA>_<ACTION>`, uppercase, underscore separated.
-- Module scope is `M01`; other modules use their own prefix and scope (e.g. `ORDER_READ` in M06).
-- One code per operation. Do not reuse a generic code for several endpoints.
-- Codes are seeded by Flyway (`V3`, `V5`). The database is the source of truth; code never invents a code at runtime.
-
-### 8.2 Admin Endpoints and Required Codes
-
-| Method | Path | Permission code |
-|---|---|---|
-| `POST` | `/api/v1/admin/staff-users` | `IDENTITY_STAFF_CREATE` |
-| `PUT` | `/api/v1/admin/users/{userId}/permissions` | `IDENTITY_PERM_MANAGE` |
-| `POST` | `/api/v1/admin/users/{userId}/status` | `IDENTITY_USER_STATUS` |
-| `GET` | `/api/v1/admin/roles/{roleCode}/permissions` | `IDENTITY_ROLE_PERM_READ` |
-| `PUT` | `/api/v1/admin/roles/{roleCode}/permissions` | `IDENTITY_ROLE_PERM_MANAGE` |
-
-### 8.3 Behavior
-
-- No token, invalid token, or revoked token → `401` with code `UNAUTHORIZED`.
-- Valid token without the `ADMIN` role, or without the endpoint permission → `403` with code `FORBIDDEN`.
-- PUBLIC endpoints (`/register`, `/login`, `/otp/**`, `/token/refresh`, `/jwks.json`) stay open as before.
-- `LOGIN`/`OTP` rate limiting and immediate token revocation are unchanged.
-- A permission or role change that would leave no active administrator with `IDENTITY_ROLE_PERM_MANAGE` returns `409` with code `IDENTITY_ADMIN_LOCKOUT_PREVENTED` (section 11).
-
-### 8.4 Token Integration
-
-The access token `permissions` claim is the union of:
-
-1. permissions mapped to the user's roles in `role_permissions`;
-2. permissions granted directly to the user in `user_permissions`.
-
-The set is deduplicated and sorted. The client never supplies permissions. `IdentityJwtAuthenticationConverter` turns each entry into a granted authority, so `@PreAuthorize("hasAuthority('CODE')")` works.
-
-A role mapping change increments `token_version` for every user with that role and revokes their refresh sessions. Old access tokens then fail validation immediately.
-
----
-
-## 9. Role-Permission Mapping (Implemented)
-
-### 9.1 Database Relationship
-
-```text
-roles (id, code)
-  └── role_permissions (role_id, permission_id)   PK (role_id, permission_id)
-        └── permissions (id, code, module_scope)
-```
-
-- `role_permissions` has composite primary key `(role_id, permission_id)`, so a duplicate mapping cannot exist.
-- Foreign keys to `roles` and `permissions` prevent invalid references. The service also rejects unknown permission codes with `PERMISSION_NOT_FOUND` before writing.
-
-### 9.2 Default Mappings (Flyway `V5`)
-
-| Role | Default identity permissions |
-|---|---|
-| `ADMIN` | `IDENTITY_STAFF_CREATE`, `IDENTITY_PERM_MANAGE`, `IDENTITY_USER_STATUS`, `IDENTITY_ROLE_PERM_READ`, `IDENTITY_ROLE_PERM_MANAGE` |
-| `BUYER` | none |
-| `PARTNER` | none |
-
-Migration is repeatable on an existing database: permission inserts use `ON CONFLICT (code) DO NOTHING`, mapping inserts use `ON CONFLICT (role_id, permission_id) DO NOTHING`.
-
-`OPEN DECISION — NOT SPECIFIED IN ARCHITECTURE:` default business permissions for `BUYER` and `PARTNER` (for example order or partner API access) are not defined in the module documents. They stay empty until business policy is approved.
-
----
-
-## 10. First-Admin Bootstrap (Implemented)
-
-There is no seeded administrator and no public endpoint. An operator runs the service once with the `--bootstrap-admin` flag and credentials in environment variables. The process exits after the attempt.
-
-### 10.1 Environment Variables
-
-| Variable | Required | Meaning |
-|---|---|---|
-| `REVOCART_BOOTSTRAP_ADMIN_EMAIL` | yes | Unique email of the first administrator |
-| `REVOCART_BOOTSTRAP_ADMIN_PASSWORD` | yes | 8–128 characters; stored only as a BCrypt hash |
-| `REVOCART_BOOTSTRAP_ADMIN_FULL_NAME` | no | Defaults to `RevoCart Administrator` |
-
-### 10.2 Windows (PowerShell)
-
-```powershell
-$env:REVOCART_BOOTSTRAP_ADMIN_EMAIL = "admin@revocart.example"
-$env:REVOCART_BOOTSTRAP_ADMIN_PASSWORD = "<strong-password>"
-$env:REVOCART_BOOTSTRAP_ADMIN_FULL_NAME = "RevoCart Administrator"
-
-java -jar services/revocart-identity-service/target/revocart-identity-service-0.1.0-SNAPSHOT.jar `
-  --bootstrap-admin --server.port=0
-
-Remove-Item Env:REVOCART_BOOTSTRAP_ADMIN_EMAIL, Env:REVOCART_BOOTSTRAP_ADMIN_PASSWORD, Env:REVOCART_BOOTSTRAP_ADMIN_FULL_NAME
-```
-
-### 10.3 Linux / macOS
-
-```bash
-export REVOCART_BOOTSTRAP_ADMIN_EMAIL="admin@revocart.example"
-read -rs REVOCART_BOOTSTRAP_ADMIN_PASSWORD && export REVOCART_BOOTSTRAP_ADMIN_PASSWORD
-export REVOCART_BOOTSTRAP_ADMIN_FULL_NAME="RevoCart Administrator"
-
-java -jar services/revocart-identity-service/target/revocart-identity-service-0.1.0-SNAPSHOT.jar \
-  --bootstrap-admin --server.port=0
-
-unset REVOCART_BOOTSTRAP_ADMIN_EMAIL REVOCART_BOOTSTRAP_ADMIN_PASSWORD REVOCART_BOOTSTRAP_ADMIN_FULL_NAME
-```
-
-Use `--server.port=0` so the command cannot clash with a running instance.
-
-### 10.4 Rules Enforced by the Command
-
-- Refused when any user already has the `ADMIN` role. It cannot reset or replace an existing administrator.
-- Refused when the email is already registered.
-- Runs in one transaction and takes the PostgreSQL advisory lock `pg_advisory_xact_lock` first, so two concurrent attempts create exactly one administrator.
-- Password is hashed with the configured `PasswordEncoder` (BCrypt).
-- Assigns the `ADMIN` role; permissions arrive through the `ADMIN` role mapping.
-- Writes an `ADMIN_BOOTSTRAPPED` row to the append-only `identity_audit_logs` table.
-- Logs the new `userId` only. It never logs the email password, hash, or JWT keys.
-- Exit code `0` = created, `1` = refused or failed.
-
-### 10.5 Verify the Result
-
-1. Log line: `Administrator bootstrap finished successfully. userId=...`
-2. Database:
-
-```sql
-SELECT u.id, u.email, u.account_status, r.code
-FROM user_accounts u
-JOIN user_roles ur ON ur.user_id = u.id
-JOIN roles r ON r.id = ur.role_id
-WHERE r.code = 'ADMIN';
-
-SELECT action, target_user_id, created_at
-FROM identity_audit_logs
-WHERE action = 'ADMIN_BOOTSTRAPPED';
-```
-
-3. API: call `POST /api/v1/auth/login` with the bootstrap email and password, then `GET /api/v1/admin/roles/ADMIN/permissions` with the returned bearer token. A `200` response shows the token permissions reached the security context.
-
-### 10.6 Troubleshooting
-
-| Message | Cause | Fix |
-|---|---|---|
-| `Administrator email is missing.` | Variable not set in the same shell | Export it again, then rerun |
-| `Administrator email is not valid.` | Bad format | Use `name@domain.tld` |
-| `Administrator password must be between 8 and 128 characters.` | Too short or too long | Choose a stronger password |
-| `An administrator account already exists. Bootstrap refused.` | Bootstrap already done | Use normal admin APIs; do not delete audit rows |
-| `An account with this email already exists. Bootstrap refused.` | Email taken by a buyer/partner/staff account | Use a different email |
-| `ADMIN role is not configured.` | Flyway not applied or wrong database | Check `spring.datasource.url` and run migrations |
-| Database connection error | PostgreSQL not running | Start `docker compose -f docker/docker-compose.yml up -d postgres` |
-
----
-
-## 11. Administrator Lockout Prevention (Implemented)
-
-An administrator can no longer remove the last way to manage role permissions.
-
-### 11.1 Rule
-
-After any of these changes, at least one `ACTIVE` user with the `ADMIN` role must still hold `IDENTITY_ROLE_PERM_MANAGE`, either through role mappings or a direct grant:
-
-- replace role permissions (`PUT /api/v1/admin/roles/{roleCode}/permissions`);
-- replace a user's roles and permissions (`PUT /api/v1/admin/users/{userId}/permissions`);
-- suspend or deactivate a user (`POST /api/v1/admin/users/{userId}/status`).
-
-The check counts every active administrator, not only the caller. It reads the database after the change is flushed inside the same transaction. If no administrator keeps the permission, the transaction rolls back and the API returns `409` with code `IDENTITY_ADMIN_LOCKOUT_PREVENTED`.
-
-### 11.2 Concurrency
-
-Permission-management writes take the PostgreSQL transaction advisory lock `pg_advisory_xact_lock` before they change data. Two concurrent requests cannot each rely on the other's permissions and remove both.
-
-### 11.3 Audit
-
-Rejected operations are written in a separate transaction, so the record survives the rollback:
-
-| Action | When |
-|---|---|
-| `ROLE_PERMISSIONS_UPDATE_REJECTED` | Role mapping change blocked |
-| `USER_PERMISSIONS_UPDATE_REJECTED` | User grant change blocked |
-| `USER_STATUS_UPDATE_REJECTED` | Suspension or deactivation blocked |
-
-Metadata contains `reason=ADMIN_LOCKOUT_PREVENTED`, the role code or user id, and the requested status. No credentials are stored.
-
-**Approved decision:** the guard protects `IDENTITY_ROLE_PERM_MANAGE` only. This code can restore every other permission, so it is the only one that can cause a full lockout. Other codes get no separate guard.
-
-There is no account-deletion endpoint. Administrators are deactivated (`POST /api/v1/admin/users/{userId}/status`), and the guard blocks that change when it would remove the last manager. Audit rows are never deleted.
-
----
-
-## 12. V5 Migration Upgrade Validation
-
-`FlywayUpgradeIT` runs against PostgreSQL 17 with Flyway itself:
-
-1. migrate to version `4` (the schema before V5);
-2. insert representative data: two users (`BUYER`, `PARTNER`), their `user_roles`, one direct `user_permissions` grant, one pre-existing `ADMIN` → `IDENTITY_STAFF_CREATE` mapping, one `BUYER` → `ORDER_READ` mapping;
-3. migrate to the latest version (V5 applied).
-
-Verified results:
-
-| Check | Result |
-|---|---|
-| Roles, users, `user_roles`, `user_permissions` counts | unchanged |
-| Permissions count | 38 → 40 (only the two new codes) |
-| `role_permissions` count | +4 (the pre-existing `STAFF_CREATE` mapping was not duplicated) |
-| `ADMIN` mappings | exactly the five `IDENTITY_*` codes |
-| `BUYER` mapping | `ORDER_READ` preserved |
-| Duplicate mappings | none (`ON CONFLICT` handled the existing row) |
-| Orphan foreign keys | none |
-| `flyway_schema_history` | V5 row `success = true`, no failed rows |
-| Invalid foreign key insert | rejected by the database |
-
-Failure behaviour is tested on a second database. A trigger blocks inserts into `role_permissions`; V5 then fails. After the failure:
-
-- no new permission rows exist;
-- `role_permissions` is empty;
-- schema history still records V4 as the current success and has no successful V5 row;
-- after dropping the trigger, `repair()` and `migrate()` apply V5 cleanly.
-
-Note: the Flyway version in this project did not persist a `success = false` history row for the rolled-back transaction. The absence of a successful V5 row is the recorded evidence.
-
----
-
-## 13. Redis Token-Version Writer Removal
-
-The writer `publishTokenVersionMarker` was removed from `AdminIdentityServiceImpl`.
-
-- A repository-wide search found no reader for `revocart:m01:token-version:*`.
-- Token revocation uses `AccountStateTokenValidator`, which compares the `tokenVersion` claim with `user_accounts.token_version` in PostgreSQL on each protected request.
-- Redis stays in the service because the login/OTP rate limiter uses `StringRedisTemplate`. No Redis configuration or dependency was removed.
-- Immediate revocation remains covered by `IdentityAuthFlowIT` (suspension) and `AdminBootstrapIT` (role-permission change).
-
----
-
-## 14. BUYER and PARTNER Permission Decisions
-
-| Operation | BUYER | PARTNER | Reason |
-|---|---|---|---|
-| Register, login, OTP, refresh, JWKS | public | public | No token or permission needed; existing rules unchanged |
-| `GET /api/v1/users/me`, `POST /api/v1/auth/logout` | authenticated | authenticated | No permission code is defined for self-service identity; a valid token is sufficient |
-| All `/api/v1/admin/**` operations | not granted | not granted | Administrative permissions are `IDENTITY_*` and belong to `ADMIN` |
-
-Decision: no identity permission mappings are seeded for `BUYER` or `PARTNER`. `RolePermissionSeedTest` asserts both roles stay empty. This matches the current API responsibilities.
-
-**Approved decision:** business permissions for buyers or partners (orders, partner supply, and similar) belong to their own modules. Module 01 does not define or seed them. Each module adds its own codes and role defaults with its own migration when that API exists.
-
----
-
-## 15. Security Regression Results
-
-All rows were executed in this repository with `clean verify` and Testcontainers PostgreSQL 17. Docker must be running for the integration tests.
-
-| Area | Check | Test |
-|---|---|---|
-| Auth | Login issues tokens | `AuthServiceImplTest.loginIssuesAccessAndRefreshTokens`, `IdentityAuthFlowIT` |
-| Auth | Refresh rotation | `AuthServiceImplTest.refreshRotatesTokenWithinSameFamily` |
-| Auth | Refresh replay revokes family | `AuthServiceImplTest.replayedRefreshTokenRevokesWholeFamily` |
-| Auth | Refresh expiry | `AuthServiceImplTest.expiredRefreshTokenIsRejectedAndRevoked` |
-| Auth | Logout all sessions | `AuthServiceImplTest.logoutCanRevokeEverySessionOfTheUser` |
-| Auth | Single-session logout | `IdentityAuthFlowIT.singleSessionLogoutRevokesOnlyThatRefreshToken` |
-| Auth | OTP verify activates account | `AuthServiceImplTest.otpVerificationActivatesPendingAccountAndIssuesTokens` |
-| Auth | Login rate limit 429 | `AuthRateLimitIT.repeatedLoginAttemptsReturn429` |
-| Auth | OTP rate limit 429 | `AuthRateLimitIT.repeatedOtpRequestsReturn429` |
-| Auth | Password reset | Not added; approved decision (section 15) |
-| Authz | URL role guard | `AdminControllerTest.nonAdminCallerIsForbidden` |
-| Authz | Permission method guard | `AdminControllerTest.adminWithoutRequiredPermissionIsForbidden` |
-| Authz | 401 / 403 responses | `AdminControllerTest`, `UserControllerTest`, `AdminBootstrapIT` |
-| Authz | Role defaults reach token | `AdminBootstrapIT.adminTokenCarriesPermissionsAndPassesMethodSecurity` |
-| Authz | Direct grants merge without duplicates | `AuthServiceImplTest.loginMergesRoleDefaultsWithDirectGrantsWithoutDuplicates` |
-| Authz | Role change revokes tokens | `AdminBootstrapIT.rolePermissionChangeRevokesExistingTokens` |
-| Authz | Lockout prevention + concurrency | `AdminLockoutIT` (4 tests) |
-| Authz | Location scope enforcement | Stored only; approved decision (section 15) |
-| Bootstrap | Success, refusal, concurrency, hashing, audit | `AdminBootstrapIT`, `AdminBootstrapServiceTest`, `AdminBootstrapRunnerTest` |
-| Audit | Append-only table | `AuditLogImmutabilityTest` |
-| Audit | Accepted and rejected permission changes recorded | `AdminLockoutIT`, `RolePermissionServiceImplTest` |
-| API | Validation and status codes | `AuthControllerTest`, `AdminControllerTest`, `UserControllerTest` |
-| API | OpenAPI lists admin endpoints | `AdminBootstrapIT.openApiDocumentListsTheAdminEndpoints` |
-| API | OpenAPI documents error responses | `AdminBootstrapIT.openApiDocumentListsTheAdminEndpoints` (checks `ErrorResponse` and `IDENTITY_ADMIN_LOCKOUT_PREVENTED`) |
-
-### 15.1 Approved Decisions
-
-| Item | Decision | Reason |
-|---|---|---|
-| `location_scope` | No enforcement. The value stays on direct grants and is returned in the profile. | No endpoint carries a location context, so any rule would be invented. Revisit when an API accepts a location. |
-| Password reset | No reset endpoints. | The approved API contract has none. Login, OTP, and refresh cover account recovery for now. |
-| Administrator removal | Deactivate only. There is no delete endpoint, and audit rows are kept. | Deactivation is already guarded, so the last manager cannot be removed. An audit trail must stay complete. |
-| Lockout guard scope | One check for `IDENTITY_ROLE_PERM_MANAGE`. | This code can restore every other permission. |
-
-These decisions are accepted gaps, not hidden behavior. Each one needs a new migration and API change if it is reversed.
-
-The OpenAPI document now lists the documented error responses (`400`, `401`, `403`, `404`, `409`, `429`) per endpoint, all with the `ErrorResponse` schema. The test above checks that the schema and the lockout code appear in `/v3/api-docs`.
-
----
-
-## 16. Startup Database Configuration
-
-### 16.1 Root Cause of the SCRAM Startup Failure
-
-`application.yml` had `spring.datasource.password: ${POSTGRES_PASSWORD:}`. When no Spring profile was active, `application-local.yml` did not load, so the local password default was missing. Spring then passed an empty password to PostgreSQL. PostgreSQL uses SCRAM authentication and rejected the connection with `The server requested SCRAM-based authentication, but no password was provided.` Flyway uses the same datasource, so migration startup failed first.
-
-### 16.2 Configuration Rules
-
-- `spring.profiles.default: local` in `application.yml` activates the `local` profile when no profile is set (for example, an IntelliJ run configuration). Set `SPRING_PROFILES_ACTIVE` or `--spring.profiles.active` to select another profile in other environments.
-- `application.yml` requires `POSTGRES_PASSWORD` with no default. A non-local profile without this variable fails at startup with an unresolved placeholder instead of sending an empty password.
-- `application-local.yml` keeps the existing local default `revocart_local_change_me`, which matches `docker/docker-compose.yml`. Set `POSTGRES_PASSWORD` to override it.
-- Flyway inherits the datasource URL, user, and password. There is no separate `spring.flyway.password` or `SPRING_FLYWAY_PASSWORD`.
-- Eureka settings stay in `application-local.yml`. Eureka errors do not cause the PostgreSQL authentication failure.
-
-### 16.3 Run Commands
-
-```bash
-# Uses the local profile by default; local password matches Docker Compose
-./mvnw -o -pl services/revocart-identity-service spring-boot:run
-
-# Explicit profile and password override
-SPRING_PROFILES_ACTIVE=local POSTGRES_PASSWORD=<local-db-password> \
-  java -jar services/revocart-identity-service/target/revocart-identity-service-0.1.0-SNAPSHOT.jar
-```
-
-For a native PostgreSQL instance with a different password, set `POSTGRES_PASSWORD` in the run configuration or shell. Ensure the `revocart` role and the `revocart_identity` database exist.
+## 5. Limitations / Open Business Decisions
+
+All are documented as `OPEN BUSINESS DECISION`/`PLANNED`; no source or schema was changed by this documentation update:
+
+- **OD-04 (`OPEN BUSINESS DECISION`):** Super Admin as `ADMIN` privilege flag — representation, assignment/revocation, bootstrap, interaction with identity permissions.
+- **OD-05 (`OPEN BUSINESS DECISION`):** Permission groups vs flat codes, Redis permission cache design/keys/TTL/eviction/invalidation, cross-service permission enforcement (non-identity services currently check role only), handling legacy retired-module permission seeds.
+- **OD-06 (`OPEN BUSINESS DECISION`):** MFA/TOTP scope/recovery, password complexity/breach policy, failed-login lockout threshold/duration/unlock path.
+- **OD-12 (`OPEN BUSINESS DECISION`):** Production OTP/email/SMS delivery adapter (`PLANNED`; local profile exposes `devCode` only); production JWT key rotation/secrets management (see protected `docs/development/JWT-KEY-MANAGEMENT.md`; ephemeral keypair generated if PEM unset); Config Server backend (`PLANNED`, no config-server module).
+- **OD-13 (`OPEN BUSINESS DECISION`):** unified cross-service audit immutability/export; identity internal stats error contract; API error contract consistency; testing/CI/observability (no CI workflow, no JaCoCo, no Java formatter).
+- **D-05 (`OPEN BUSINESS DECISION`):** shared static `X-Internal-Token` remains local-dev mechanism; production service-to-service auth/rotation/mTLS/workload identity undefined.
+- **Approved exclusion conflict (OD-03):** buyer notification inbox/read-unread exists in M09 despite approved exclusion; not owned by M01 but relevant to overall IAM/UX decisions.
+- Historical identity tests: 96 unit + 41 Failsafe IT tests (9 suites) historically passed; 30 identity test Java files include 9 IT classes. Fresh execution status **`NOT VERIFIED`**.

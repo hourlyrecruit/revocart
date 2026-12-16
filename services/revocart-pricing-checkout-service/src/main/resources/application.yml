@@ -33,6 +33,12 @@ spring:
       port: ${REDIS_PORT:6379}
 
 revocart:
+  internal:
+    token: ${REVOCART_INTERNAL_TOKEN:revocart-local-internal-token}
+  services:
+    catalog-url: ${REVOCART_CATALOG_URL:http://localhost:8083}
+    inventory-url: ${REVOCART_INVENTORY_URL:http://localhost:8084}
+    order-url: ${REVOCART_ORDER_URL:http://localhost:8086}
   security:
     jwt:
       jwk-set-uri: ${REVOCART_JWT_PUBLIC_KEY_JWK_URI:http://localhost:8081/api/v1/auth/.well-known/jwks.json}

@@ -1,180 +1,308 @@
-# 01 — Architecture Overview & Service Reconciliation
+# 01 - Architecture Overview & Service Reconciliation
 
-**Document Status:** Planned Baseline — Pending Architectural Review & Approval  
-**Project Phase:** Planning → Technical Documentation → Architecture Review → Approval → Implementation  
-**Source Specification:** `RevoCart_Backend_Architecture_Technical_Specification.md`  
-**Implementation Status:** No backend code, microservices, Maven projects, or infrastructure have been created yet.
-
----
-
-## 1. Purpose and Scope
-
-This document establishes the central backend architecture overview for **RevoCart**, an electronics retail and services platform. It reconciles the **18 proposed microservice boundaries** defined in the baseline specification into a cohesive **10-business-module documentation and initial planning structure**, without prematurely creating 18 independent deployable services.
-
-### 1.1 Business Model & Ownership Rules
-
-All backend modules must enforce the following non-negotiable business rules from the architecture specification:
-
-1. **RevoCart is the retailer and seller:** RevoCart sells `NEW` and `REFURBISHED` electronics directly to buyers (`BUYER`).
-2. **Partners are suppliers, not marketplace sellers:** Approved partners (`PARTNER`) supply products or inventory to RevoCart. Partners do **not** transact directly with buyers, set buyer-facing retail prices, or own buyer orders/payments.
-3. **Public application roles:** Strictly three public roles exist: `ADMIN`, `BUYER`, and `PARTNER`.
-   - KYC status, account status, and partner approval are **business states**, not roles.
-   - Technicians, customer-support agents, store operators, warehouse personnel, and refurbishment/quality staff are **internal RevoCart workforce job functions**, not public roles or partner accounts.
-4. **Sellable vs. intake device conditions:**
-   - Customer-facing sellable product types are strictly `NEW` and `REFURBISHED`.
-   - `USED` is strictly a source/intake condition for a pre-owned device; it is **never** customer-facing or sellable until it passes the refurbishment and quality approval workflow.
-5. **Segregated inventory workflows:** New inventory and refurbished inventory follow distinct receiving, validation, and quality workflows.
+**Document Status (verified against repository 2026-12-15):** Implemented backend **source baseline** for 9 active business modules (M01, M03–M10) and 2 infrastructure applications, reconciled against the **expanded approved business and technical requirements**. Baseline modules are **`PARTIALLY IMPLEMENTED`** against expanded scope; many expanded requirements are `PLANNED` or `CONFIGURED ONLY`. Conflicting implemented behavior is documented as `OPEN BUSINESS DECISION` (no source behavior was changed by this documentation update).
+**Scope:** Local multi-module backend in this repository. Changes are currently uncommitted.
+**Execution status:** Static documentation verification only — no tests, Maven builds, Testcontainers, or services were run; execution status is **`NOT VERIFIED`**. Prior audit results are historical evidence.
+**Companion documents:** requirements status in `docs/traceability/REQUIREMENTS_TRACEABILITY.md`; ERDs in `05-service-erds.md`; sequence diagrams in `06-critical-workflow-sequence-diagrams.md`; data-flow/integration boundaries in `07-data-flow-and-external-integrations.md`.
 
 ---
 
-## 2. Technology Baseline & Compatibility Gate
+## 1. Final Business Model
 
-### 2.1 Approved Baseline Stack
+RevoCart is a **single retailer** (not a multi-vendor marketplace) that owns its inventory, sells `NEW` and `REFURBISHED` electronics, and acquires used mobiles from customers for inspection/refurbishment/resale.
 
-| Area | Selected Technology | Backend Role | Status |
+### 1.1 Public Roles and Approved Identity Scope
+
+Exactly two public application roles exist in the implemented baseline:
+
+| Role | Implementation status | Purpose |
+|---|---|---|
+| `ADMIN` | `IMPLEMENTED` | Internal RevoCart operator. Manages customers, catalog, inventory, selling requests, appointments, orders, payments, support, and reporting. |
+| `BUYER` | `IMPLEMENTED` | Customer. Buys products and sells used mobiles through the **same account**. Tracks own orders, payments, selling requests, notifications, and support tickets. |
+
+- **Approved expanded scope:** Super Admin is an `ADMIN` **privilege flag**, not a separate role; granular Admin permission groups with Redis caching; MFA, password policy, and login lockout.
+- **Current implementation:** Only `ADMIN`/`BUYER` roles exist (DB constraint in `V8__consolidate_public_roles.sql`). Fine-grained permission codes, `role_permissions`/`user_permissions`, JWT `permissions` claim, and identity-endpoint `@PreAuthorize` checks exist, but there is no permission-group model, no Redis permission cache, no Super Admin flag, no MFA/TOTP, no failed-login lockout, and password validation is length-only (`8–128`). Non-identity services check `hasRole('ADMIN')` only. Status: `PARTIALLY IMPLEMENTED`; decisions are `OPEN BUSINESS DECISION`.
+- There is **no** `SELLER`, `PARTNER`, `AGENT`, warehouse, inspection, store-manager, delivery-partner, agent portal, seller portal, supplier portal, or partner procurement application. Internal workforce functions are not public roles.
+- Legacy permission seed rows from retired modules remain in historical migrations; new databases still end with exactly `ADMIN` and `BUYER` roles after V8.
+
+### 1.2 Approved Non-Negotiable Rules and Conflicts
+
+1. **One customer account:** a `BUYER` can both purchase products and submit used-mobile selling requests (`IMPLEMENTED`).
+2. **Buying:** `BUYER -> catalog -> cart -> checkout -> order -> payment -> fulfillment` baseline exists; expanded scope adds dynamic catalog/attributes/variants, wishlist (CAT-07 source implemented), coupons/discounts, delivery/pickup/COD, returns/invoices/reviews/recommendations, Razorpay, and courier/shipping rules (`PARTIALLY IMPLEMENTED` / `PLANNED`).
+3. **Customer acquisition stays inside RevoCart:** `BUYER` submits a selling request with **product photos only** → appointment → **mandatory physical inspection** → **face-to-face pricing** → **in-person payment recording** → collection → `COMPLETED` → inventory intake. Completed acquisition records must be immutable; there must be **no online offer/counter-offer workflow** (`OPEN BUSINESS DECISION` conflict: current code still implements online offer/accept/decline and statuses).
+4. **Supplier purchasing is offline/external:** `External Supplier -> RevoCart Team -> Physical Product Receipt -> Admin Inventory Entry -> Quality Approval -> Product Availability`. Suppliers never register, authenticate, or access APIs. Supplier master, POs, supplier payments, and reconciliation are `PLANNED`.
+5. **Roles are strictly `ADMIN` and `BUYER`.** The legacy `PARTNER` role was migrated to `BUYER` by identity migration `V8__consolidate_public_roles.sql`. Historical identity migrations V1/V3 retain legacy references for Flyway immutability.
+6. **Inventory is RevoCart-owned and gated:** individual devices are tracked in M04 by brand/model/variant/IMEI or serial/acquisition cost/inspection/condition/refurbishment status/location/status. Devices only become `AVAILABLE` after required inspection, quality, refurbishment, catalog link, and admin approval (`IMPLEMENTED` baseline).
+7. **Sellable product types are `NEW` and `REFURBISHED`.** `USED` is strictly an intake condition; it is never sold directly to buyers (`IMPLEMENTED`).
+8. **Authorization is enforced at gateway and service layers:** `BUYER` cannot create/modify inventory or access admin resources; customer ownership is derived from JWT subject (`IMPLEMENTED` baseline). Expanded Super Admin/MFA/permission-group model remains `PLANNED`/`OPEN BUSINESS DECISION`.
+9. **Uploads:** approved scope requires **product photos only** for acquisition submissions and private S3 storage. Current code accepts `IMAGE` and `DOCUMENT` attachment types and JPEG/PNG/WebP/PDF content types, and stores files on local filesystem (`OPEN BUSINESS DECISION` conflict; S3 `PLANNED`).
+10. **Conflicts are documented, not silently resolved:** conflicts are recorded as `OPEN BUSINESS DECISION` in the traceability matrix and Section 7.
+
+### 1.3 Participants
+
+| Participant | Application Identity? | Public Role | Notes |
 |---|---|---|---|
-| Language | Java 25 | All Spring Boot business services | Approved Baseline |
-| Framework | Spring Boot | Microservice runtime & dependency injection | Approved Baseline |
-| Security | Spring Security | Authentication integration & RBAC/PBAC | Approved Baseline |
-| Persistence | Spring Data JPA / Hibernate | Repository & ORM layer | Approved Baseline |
-| API Gateway | Spring Cloud Gateway | Public HTTPS routing & edge policies | Approved Baseline |
-| API Style & Docs | REST (HTTPS/JSON) + OpenAPI / Swagger | Synchronous contracts & API docs | Approved Baseline |
-| Messaging | Apache Kafka | Asynchronous domain events | Approved Baseline |
-| Primary Database | PostgreSQL (Amazon RDS in AWS) | Service-owned transactional storage | Approved Baseline |
-| Cache | Redis (Amazon ElastiCache in AWS) | Selected caching, rate-limiting & short-lived coordination | Approved Baseline |
-| Search Engine | Elasticsearch | Derived product search index & filtering | Approved Baseline (Adoption timing `OPEN DECISION`) |
-| Object Storage | Amazon S3 | Product media, inspection/repair files, documents | Approved Baseline |
-| Schema Migrations | Flyway | Versioned per-service SQL migrations | Approved Baseline |
-| Build & Packaging | Maven + Docker | Build toolchain & container packaging | Approved Baseline |
-| CI/CD | GitHub Actions | Build, test, scan, ECR publish & deploy | Approved Baseline |
-| Production Runtime | Amazon ECS with Fargate | Serverless container orchestration | Proposed Baseline |
-| Local Discovery | Spring Cloud Netflix Eureka Server/Client + Spring Cloud LoadBalancer | Local `lb://` service resolution | Approved Local Baseline |
-| Prod Discovery | AWS Cloud Map / ECS Service Discovery | Internal service discovery in AWS | Proposed Baseline |
-| Observability | Spring Boot Actuator + Micrometer + OpenTelemetry + Amazon CloudWatch | Health, metrics, distributed tracing, logs & alarms | Approved Baseline |
-| Secrets | AWS Secrets Manager | Credentials, keys, external provider secrets | Approved Baseline |
-
-### 2.2 Excluded Technologies
-
-- **MongoDB:** Explicitly excluded from the initial backend stack.
-- **Kubernetes:** Explicitly excluded from the initial ECS/Fargate deployment baseline.
-- **Extra databases/brokers:** Do not introduce additional databases, message brokers, or infrastructure tools without documented justification and approval.
-
-### 2.3 Version Compatibility Gate (`OPEN DECISION`)
-
-> [!IMPORTANT]
-> **OPEN DECISION — NOT SPECIFIED IN ARCHITECTURE:** Exact pinned versions for Java 25 toolchain, Spring Boot release line, Spring Cloud release train, Maven Wrapper, Flyway, Testcontainers, and OpenTelemetry BOM must be verified against the official Spring Boot / Spring Cloud Java 25 compatibility matrix and pinned before repository scaffolding begins.
+| RevoCart administrator | Yes | `ADMIN` | Operational management; bootstrapped by operator command; Super Admin privilege flag `PLANNED` |
+| Customer (buyer and used-mobile seller) | Yes | `BUYER` | One account; owns orders, payments, selling requests, tickets, notifications |
+| External supplier | No | None | Offline procurement; recorded by ADMIN via supplier stock receipts only |
+| Internal staff | Optional staff account | No separate public role | Uses `ADMIN` role with identity permission codes; not an agent/seller/partner account; permission groups `PLANNED` |
+| Payment gateway / notification / storage / courier providers | No | None | External integration boundaries; Razorpay `SELECTED`, integration `PLANNED`; S3/email/SMS/courier `PLANNED` |
 
 ---
 
-## 3. Reconciliation: 10 Business Modules vs. 18 Proposed Services
+## 2. Repository & Deployment Topology
 
-The source specification defines **18 proposed business microservice boundaries** (Section 4.1) while explicitly noting: *"These are architecture boundaries, not proof that all services must be implemented in the first delivery phase."* To prevent premature fragmentation (18 empty repositories/deployments) while preserving strict domain boundaries, the backend architecture is organized into **10 planned business modules**.
+- Maven multi-module monorepo rooted at `pom.xml`, Java 25, Spring Boot 4.1.3, Spring Cloud 2025.1.5, Springdoc 3.2.0.
+- **2 infrastructure applications:** `revocart-eureka` (`8761`), `revocart-gateway` (`8080`).
+- **9 business services:** M01, M03–M10. **M02 Partner Procurement Service was removed** from modules, routes, Docker/Postgres init, environment config, docs, and IDE Maven config.
+- Every service owns its PostgreSQL database and Flyway migrations. There are 30 migrations defining 44 tables across 8 service databases; reporting has only a V1 baseline with no business tables. No cross-service table access, foreign keys, or shared JPA entities.
+- Gateway routes use Eureka discovery URIs (`lb://...`); public traffic enters through gateway port `8080`.
+- **Prior audit evidence (historical, not re-verified in this pass):** `BUILD SUCCESS`, 200 tests, 0 failures/errors/skipped; reporting service failed startup (`RestClient.Builder` bean missing), catalog actuator health was DOWN, payments were simulated/direct-recorded, and several client/route errors returned 500. See `docs/audit/PRODUCTION_READINESS.md`.
 
-### 3.1 Reconciliation Matrix
-
-| Module ID | Business Module Name | Reconciled Proposed Services (from 18-Service Register) | Logical Cohesion Rationale | Target Delivery Phase |
-|---|---|---|---|---|
-| **M01** | Identity & Access Management | #1 Identity and Access Service | Foundational user identity, authentication, public roles (`ADMIN`, `BUYER`, `PARTNER`), staff identity linkage, and permission enforcement. | Phase 1 |
-| **M02** | Partner & Procurement Management | #2 Partner Management Service<br>#4 Procurement Service | End-to-end B2B supply acquisition: partner onboarding/KYC/agreements/supply submissions feed directly into procurement RFQs, quotations, POs, and goods receiving. | Phase 1 (Partner) / Phase 2 (Procurement) |
-| **M03** | Product Catalog & Search Discovery | #3 Product Catalog Service<br>#17 Search and Discovery Service | Catalog owns authoritative product definitions (`NEW`/`REFURBISHED`); Search builds the derived, rebuildable Elasticsearch index from Catalog and Inventory events. | Phase 1 (Catalog) / Phase 2 (Search) |
-| **M04** | Inventory & Refurbishment Quality | #5 Inventory Service<br>#6 Refurbishment and Quality Service | Intake of `USED` devices, inspection, refurbishment, grading, and quality approval directly gate `REFURBISHED` stock becoming `SELLABLE` in Inventory. | Phase 1 (Inventory) / Phase 2 (Refurbishment) |
-| **M05** | Pricing, Promotions & Cart/Checkout | #7 Pricing and Promotion Service<br>#8 Cart and Checkout Service | Pre-order buyer commerce: retail pricing rules, coupons, and cashback are evaluated during cart validation and checkout coordination before order creation. | Phase 2 (Pricing) / Phase 3 (Checkout) |
-| **M06** | Order Management & Fulfillment | #9 Order Management Service<br>#11 Fulfillment and Delivery Service | Post-checkout lifecycle: order creation, item snapshots, cancellations, returns/exchanges coordinate directly with shipments, carrier tracking, and delivery status. | Phase 3 |
-| **M07** | Payment & Financial Settlement | #10 Payment Service | Isolated financial boundary: payment intents, Razorpay gateway adapters, webhook verification, refunds, gateway reconciliation, and partner payout records. | Phase 3 |
-| **M08** | Repair, Store & Workforce Operations | #12 Repair and Service Management Service<br>#13 Store and Location Service<br>#14 Workforce Management Service | RevoCart-operated physical & field operations: store master data, internal staff profiles/skills/schedules, and device repair booking/diagnosis/technician assignment. | Phase 4 |
-| **M09** | Customer Support & Notifications | #15 Customer Support Service<br>#16 Notification Service | Customer & partner communications: support ticketing/queues/SLAs and centralized multi-channel delivery (Email via SES, SMS/OTP, website notifications). | Phase 4 |
-| **M10** | Reporting, Analytics & Administration | #18 Reporting and Analytics Service | CQRS/event-driven operational & financial read models, dashboards, scheduled reports, and cross-platform administrative reporting. | Phase 5 |
-
-### 3.2 Deployment Granularity Strategy (`PROPOSED — REQUIRES APPROVAL`)
-
-> [!NOTE]
-> **PROPOSED — REQUIRES APPROVAL:** Implement each of the **10 business modules** as a **modular deployable unit** (10 Spring Boot services initially, plus `revocart-eureka` for local dev and `revocart-gateway` for edge routing), rather than immediately deploying 18 separate services.
-
-To ensure any of the 18 proposed services can be cleanly extracted into an independent deployable microservice later without re-architecting:
-
-1. **Strict Internal Sub-Domain Isolation:** Inside multi-service modules (M02, M03, M04, M05, M06, M08, M09), each sub-service has its own internal package namespace (`partner` vs. `procurement`), its own distinct PostgreSQL schema or clearly prefixed/isolated tables, and **zero cross-sub-domain foreign keys or direct repository calls**.
-2. **Contract-Based Sub-Domain Communication:** Sub-domains within the same module communicate via defined internal application service interfaces or domain events, matching the external REST/Kafka contracts they would use if split.
-3. **Independent Extraction Trigger:** A sub-service (e.g., `Search and Discovery`, `Notification`, or `Fulfillment`) can be extracted into its own deployable Spring Boot service when scaling, release cadence, security isolation, or team ownership requires it.
-
-> [!IMPORTANT]
-> **OPEN DECISION — NOT SPECIFIED IN ARCHITECTURE:** Confirm final deployment topology before scaffolding:
-> - **Option A (Recommended):** 10 modular Spring Boot deployable services aligned 1:1 with the 10 business modules (plus Gateway & local Eureka).
-> - **Option B:** 18 independent Spring Boot deployable services from Day 1, phased over Phases 1–5.
-> - **Option C:** Hybrid (e.g., extracting Notification #16 and Search #17 early while keeping M02/M04/M05/M06/M08 bundled).
-
----
-
-## 4. High-Level System Architecture
-
-### 4.1 Component Topology
+### 2.1 Architecture Diagram (current implementation and target gaps)
 
 ```mermaid
 flowchart TB
-    Clients["Web / Mobile / Admin Clients"] -->|"HTTPS"| ALB["Application Load Balancer + ACM"]
-    ALB --> Gateway["revocart-gateway (Spring Cloud Gateway)"]
+  Client[API Clients] --> GW[revocart-gateway :8080<br/>Spring Cloud Gateway / JWT RS]
+  GW --> EU[revocart-eureka :8761<br/>service registry]
 
-    subgraph LocalDev["Local Development Only"]
-        Eureka["revocart-eureka (Port 8761)"]
-    end
+  GW --> M01[M01 Identity :8081]
+  GW --> M03[M03 Catalog & Search :8083]
+  GW --> M04[M04 Inventory & Refurb :8084]
+  GW --> M05[M05 Pricing & Checkout :8085]
+  GW --> M06[M06 Order Fulfillment :8086]
+  GW --> M07[M07 Payment :8087]
+  GW --> M08[M08 Operations :8088]
+  GW --> M09[M09 Support & Notifications :8089]
+  GW --> M10[M10 Reporting :8090<br/>prior audit: startup failure<br/>source wiring repaired<br/>runtime NOT VERIFIED]
 
-    Gateway -->|"lb:// (Local) / Cloud Map (AWS)"| Modules["10 Business Modules (Spring Boot / Java 25)"]
-    Modules -.->|"Local Register/Discover"| Eureka
+  M01 --- DB1[(revocart_identity)]
+  M03 --- DB3[(revocart_catalog_search)]
+  M04 --- DB4[(revocart_inventory_refurb)]
+  M05 --- DB5[(revocart_pricing_checkout)]
+  M06 --- DB6[(revocart_order_fulfillment)]
+  M07 --- DB7[(revocart_payments)]
+  M08 --- DB8[(revocart_operations)]
+  M09 --- DB9[(revocart_support_notification)]
+  M10 -.- DB10[(revocart_reporting<br/>baseline only)]
 
-    Modules -->|"Service-Owned Schemas"| RDS["PostgreSQL (Amazon RDS)"]
-    Modules -->|"Transactional Outbox / Events"| Kafka["Apache Kafka (Amazon MSK)"]
-    Modules -->|"Cache / Rate Limit / Short-Lived State"| Redis["Redis (ElastiCache)"]
-    Modules -->|"Media / Documents"| S3["Amazon S3 (Private Buckets)"]
+  M01 -. outbox/Kafka only .-> KAFKA[(Local Kafka :9092)]
+  GW -. rate limit .-> REDIS[(Local Redis :6379)]
+  M01 -. auth rate limit .-> REDIS
+  M03 -. unused config/health probe .-> ES[(Local Elasticsearch :9200)]
+  M08 -. unused config; local FS uploads .-> MINIO[(Local MinIO :9000)]
 
-    M03["M03: Catalog & Search"] -->|"Derived Index"| ES["Elasticsearch"]
-    Modules -->|"Traces & Metrics"| Obs["OpenTelemetry + CloudWatch"]
-    Modules -->|"Credentials"| Secrets["AWS Secrets Manager"]
+  classDef planned stroke-dasharray: 5 5;
+  class KAFKA,REDIS,ES,MINIO planned;
 ```
 
-### 4.2 Infrastructure & Edge Boundaries
+### 2.2 Communication Diagram (implemented vs planned)
 
-- **`revocart-gateway`:** Edge routing, rate limiting, correlation ID injection, and gateway policies. Not a business domain service.
-- **`revocart-eureka`:** Local development service registry (`http://localhost:8761/eureka/`). Must remain a separate Spring Boot application under the `local` Spring profile and must **never** be embedded into business services or production deployments.
-- **Admin & Staff Client:** A client application consuming gateway-routed REST APIs, not a backend microservice.
-- **No Shared Business Domain Library:** Shared JARs (if any) are strictly restricted to technical utilities (error DTOs, event envelope, correlation/tracing filters). Domain entities and business rules must never be shared across modules.
+```mermaid
+flowchart LR
+  subgraph ImplementedSync[Implemented synchronous REST /internal/v1 with shared X-Internal-Token]
+    M05 -->|product lookup| M03
+    M05 -->|availability & reservation| M04
+    M05 -->|create order| M06
+    M07 -->|order lookup & payment-confirmed| M06
+    M06 -->|reservation commit/release| M04
+    M08 -->|acquired-device intake| M04
+    M08 -->|record selling payment| M07
+    M08 -->|customer notifications| M09
+    M06 -->|order confirmation notification| M09
+    M04 -->|catalog product validation| M03
+    M10 -->|stats endpoints| M01
+    M10 --> M03
+    M10 --> M04
+    M10 --> M06
+    M10 --> M07
+    M10 --> M08
+    M10 --> M09
+  end
 
----
+  subgraph ActualAsync[Implemented asynchronous messaging]
+    M01 -->|identity outbox events / DLT / consumer| KAFKA[(Kafka)]
+  end
 
-## 5. Phased Implementation Roadmap
+  subgraph Planned[Planned / approved target integrations]
+    M07 -. Razorpay SELECTED; integration PLANNED .-> RAZ[(Razorpay)]
+    M09 -. email/SMS PLANNED .-> MSG[(Email/SMS providers)]
+    M08 -. private S3 photos PLANNED .-> S3[(S3/MinIO)]
+    M06 -. courier/shipment PLANNED .-> COURIER[(Courier providers)]
+    M01 -. Config Server PLANNED .-> CFG[(Spring Cloud Config)]
+  end
 
-Reconciling Section 17 of the architecture specification with the 10-module structure:
+  classDef planned stroke-dasharray: 5 5;
+  class RAZ,MSG,S3,COURIER,CFG planned;
+```
 
-| Phase | Target Modules / Capabilities | Core End-to-End Business Outcome |
+### 2.3 Platform Requirement Status (summary)
+
+| Requirement | Status | Evidence / gap |
 |---|---|---|
-| **Phase 1: Platform Foundation** | `revocart-gateway`, `revocart-eureka` (local), **M01** (Identity & Access), **M02** (Partner onboarding/KYC), **M03** (Product Catalog core), **M04** (Inventory core) | Secure authentication/RBAC, partner onboarding, product definitions, and baseline stock tracking. |
-| **Phase 2: Supply & Product Readiness** | **M02** (Procurement), **M04** (Refurbishment & Quality), **M03** (Search & Discovery), **M05** (Pricing & Promotions core) | Partner supply acceptance, `USED` device refurbishment & quality approval, `NEW`/`REFURBISHED` publication, search indexing, and retail pricing. |
-| **Phase 3: Core Commerce** | **M05** (Cart & Checkout), **M06** (Order Management & Fulfillment), **M07** (Payment & Settlement) | Complete buyer purchase journey: cart, pricing/coupon validation, stock reservation, order placement, Razorpay payment/webhooks, and shipment delivery. |
-| **Phase 4: RevoCart Operations** | **M08** (Repair, Store & Workforce), **M09** (Customer Support & Notifications) | Store discovery, internal workforce scheduling/assignment, repair booking/diagnosis/estimate approval, support ticketing, and SES/SMS/web notifications. |
-| **Phase 5: Platform Intelligence** | **M10** (Reporting & Analytics), advanced search ranking, operational automation | Event-driven read models, sales/inventory/repair/partner-settlement reports, and executive dashboards. |
+| PostgreSQL per service, Flyway, HikariCP | `IMPLEMENTED` | 9 DBs in `docker/postgres/init-databases.sql`; Flyway migrations per service; Hikari config in YAML |
+| Local Docker Compose infrastructure; Java services run from IDE | `IMPLEMENTED` | `docker/docker-compose.yml` (5 infra containers); local profiles; Maven Wrapper |
+| REST + Kafka | `PARTIALLY IMPLEMENTED` | REST internal APIs across services; Kafka only in identity (starter/config in other 8 services, no business producers/consumers) |
+| Gateway / Eureka / LoadBalancer | `IMPLEMENTED` | Gateway routes `lb://`, Eureka, LoadBalancer starter, JWT resource server |
+| Spring Cloud Config Server | `PLANNED` | No config-server module, dependency, Compose service, or client import |
+| Redis | `PARTIALLY IMPLEMENTED` | Gateway rate limiting and identity auth rate limiter; not used for permission caching/sessions |
+| Java 25 / Spring Boot 4.x / Spring Security 7.x | `IMPLEMENTED` (static) | Java 25 and Boot 4.1.3 in POMs; Security starters Boot-managed; exact resolved Security version not re-verified at runtime |
+| Observability (Actuator/Micrometer/Prometheus/Grafana/JSON logs/OTel) | `PARTIALLY IMPLEMENTED` / `CONFIGURED ONLY` / `PLANNED` | Actuator endpoints implemented; no Prometheus registry dependency, Grafana/Prometheus stack, OpenTelemetry, or JSON logging found |
+| Testing/CI (JUnit 5, Mockito, Spring Boot Test, Testcontainers, GitHub Actions, protected main, Google Java Format) | `PARTIALLY IMPLEMENTED` / `PLANNED` / `NOT VERIFIED` | Test sources/deps present; only identity runs Failsafe ITs; 8 non-identity `*ApplicationIT` unexecuted; no `.github/` CI, no format plugin; branch protection `NOT VERIFIED` |
+| Private S3 media/photo storage | `PLANNED` | MinIO properties present but no SDK; acquisition files stored on local filesystem |
+
+### 2.4 Business Module Map
+
+| Module | Service | Port | Database | Primary Ownership | Expanded-scope status |
+|---|---|---|---:|---|---|---|
+| M01 | `revocart-identity-service` | 8081 | `revocart_identity` | Users, roles/permissions, OTP/auth/JWT, customer profiles/listing, staff accounts, outbox admin | `PARTIALLY IMPLEMENTED` |
+| M03 | `revocart-catalog-search-service` | 8083 | `revocart_catalog_search` | Master product catalog, categories/brands, buyer wishlist, admin catalog updates, internal product lookup | `PARTIALLY IMPLEMENTED` |
+| M04 | `revocart-inventory-refurb-service` | 8084 | `revocart_inventory_refurb` | Authoritative stock (serialized + quantity), inventory locations/store mapping, supplier receipts, inspection/quality/refurbishment, availability, reservations/expiry, transfers, movement history, acquired-device intake | `PARTIALLY IMPLEMENTED` |
+| M05 | `revocart-pricing-checkout-service` | 8085 | `revocart_pricing_checkout` | Cart, checkout preview, order placement coordination | `PARTIALLY IMPLEMENTED` |
+| M06 | `revocart-order-fulfillment-service` | 8086 | `revocart_order_fulfillment` | Orders, buyer cancellation, admin status, internal order stats | `PARTIALLY IMPLEMENTED` |
+| M07 | `revocart-payment-service` | 8087 | `revocart_payments` | Purchase payments (simulated), selling payout recording, admin payment views | `PARTIALLY IMPLEMENTED` |
+| M08 | `revocart-operations-service` | 8088 | `revocart_operations` | Stores/appointments and customer used-mobile acquisition (selling requests, lifecycle, messages, attachments, history, customer communication) | `PARTIALLY IMPLEMENTED` |
+| M09 | `revocart-support-notification-service` | 8089 | `revocart_support_notification` | Support tickets, notifications (in-app), admin support handling, internal notification/stats | `PARTIALLY IMPLEMENTED` |
+| M10 | `revocart-reporting-service` | 8090 | `revocart_reporting` | Read-only admin analytics/reporting aggregation over owning-service stats | `PARTIALLY IMPLEMENTED` |
+
+### 2.5 Domain Ownership Rules and Conflict
+
+- **Operations (M08)** owns selling requests, acquisition lifecycle/state history, customer communication/messages, appointments/visit scheduling, collection records, and acquisition history. Offer fields/endpoints exist in current code but conflict with approved face-to-face pricing (`OPEN BUSINESS DECISION`).
+- **Inventory/Refurb (M04)** owns authoritative stock and availability: serialized devices, quantity stock, inventory locations, store-to-location mapping, reservations, receipts/adjustments/transfers, and movement/location history.
+- **Payment (M07)** owns payment records, payment statuses, and selling payout records. Purchase payments are simulated in current code.
+- **Catalog (M03)** owns product master data and price fields only. `stock_quantity` and the catalog stock-adjustment API were removed; M04 is the single stock authority (OD-08 approved direction, source `IMPLEMENTED`, runtime `NOT VERIFIED`). M08 remains the store master; M04 maps locations to store IDs logically.
+- **Reporting (M10)** owns no business data; it reads internal stats endpoints and degrades individual sections if a service is unavailable. It currently has no business tables.
 
 ---
 
-## 6. AWS Production Architecture Baseline
+## 3. Implemented Workflows
 
-All production infrastructure components are **Proposed Baseline** (`PROPOSED — REQUIRES APPROVAL` for exact sizing and VPC CIDR/subnet plans):
+### 3.1 Buying (BUYER) — baseline
 
-- **Networking:** Amazon VPC with public subnets (ALB only) and private subnets (ECS Fargate tasks, RDS, ElastiCache, MSK, Elasticsearch). Zero public database/broker exposure.
-- **Compute:** Amazon ECS with Fargate running immutable container images pulled from Amazon ECR.
-- **Discovery:** AWS Cloud Map / ECS Service Discovery replacing local Eureka.
-- **Database Hosting:** A single Amazon RDS for PostgreSQL cluster may host isolated databases/schemas per module/service initially, each with dedicated credentials and Flyway ownership, with the ability to split high-load modules (e.g., Inventory, Orders, Payments) onto dedicated instances later.
-- **Secrets & IAM:** Least-privilege ECS IAM task roles; all DB credentials and third-party API secrets stored in AWS Secrets Manager.
+`Browse catalog (M03) -> Cart (M05) -> Checkout preview (M05) -> Reserve availability (M04) -> Create order (M06, PENDING_PAYMENT, reservation reference) -> Pay (M07 simulated) -> Order payment-confirmed (M06 CONFIRMED, reservation committed) -> Admin fulfillment/status (M06)`. Customers view/cancel only their own orders and view/pay only their own payments. Cart is persisted in `carts`/`cart_items`; checkout obtains authoritative availability from M04 and holds a row-locked reservation with configurable expiry. Order-create failure releases the reservation; cancellation releases active or committed stock. Catalog stock is never decremented or restored (`IMPLEMENTED` source, runtime `NOT VERIFIED`).
+
+**Expanded-scope gaps:** dynamic attributes/variants, wishlist, coupons/discounts, delivery/pickup/COD, shipping zones/rates/serviceability/subsidies, courier/shipments, invoices/GST, returns/refunds, reviews, recommendations, idempotency keys, Razorpay integration.
+
+### 3.2 Used-Mobile Acquisition (BUYER + ADMIN, M08 -> M04/M07/M09) — current vs approved
+
+**Approved expanded scope:** `BUYER` submits selling request with **product photos only**; appointment (home/store visit); mandatory physical inspection; **face-to-face pricing**; **in-person payment recording**; completed records immutable; **no online offer/counter-offer workflow**; private S3 photo storage.
+
+**Current implementation:**
+1. `BUYER` submits a selling request (device details, home/store visit preference) and can upload attachments. Current code allows `IMAGE`/`DOCUMENT` attachment types and image/PDF content types, stored on local filesystem (`OPEN BUSINESS DECISION` conflict with product-photos-only/private S3).
+2. `ADMIN` lists/reviews requests, updates notes/status, schedules/reschedules appointment (store slots supported), starts/completes inspection.
+3. Current code includes admin offer creation and `BUYER` online `offer/accept` or `offer/decline` endpoints/statuses (`OPEN BUSINESS DECISION` conflict with approved requirement).
+4. On acceptance, `ADMIN` records collection, initiates/records payout through payment service internal API (`PAYMENT_PENDING -> PAYMENT_COMPLETED` or `PAYMENT_FAILED`).
+5. When request reaches `COMPLETED`, operations calls inventory internal `POST /internal/v1/inventory/acquired-devices` synchronously (idempotent per `sellingRequestId`); failure rolls back completion transaction. The inventory record then follows intake → inspection/quality → refurbishment (if required) → approval → available, or scrap.
+6. Customer notifications are sent through support-notification internal API at lifecycle milestones (in-app only; email/SMS `PLANNED`).
+
+State machine: `AcquisitionStatus` (see `03` and `05`). Terminal statuses have no outgoing transitions; DB-level immutability exists only for `identity_audit_logs` (`OPEN BUSINESS DECISION` on enforcing immutable completed acquisition records).
+
+### 3.3 Supplier Stock Intake (External/Offline, ADMIN -> M04) — baseline
+
+External supplier delivery is received physically by the RevoCart team. An `ADMIN` records a supplier stock receipt in inventory service: serialized units through `POST /api/v1/admin/inventory/supplier-stock`, or aggregate quantity stock through `POST /api/v1/admin/inventory/stock/receipts` (supplier name, optional invoice reference, product/variant/SKU, quantity, unit cost, location). Serialized units then go through inspection/quality/refurbishment and approval; approval makes the device `AVAILABLE` without touching Catalog stock. Quantity receipts increase M04 on-hand stock and write `RECEIVED` movements. No supplier identity, onboarding, portal, login, procurement application, or supplier route exists. Supplier master, purchase orders, supplier payments, and reconciliation are `PLANNED` (OD-09).
 
 ---
 
-## 7. Master Register of Open Decisions & Proposed Approvals
+## 4. Gateway & Service Authorization Overview
 
-| ID | Category | Item | Status |
-|---|---|---|---|
-| **OD-01** | Platform | Pin exact compatible Java 25, Spring Boot, Spring Cloud, and Maven versions. | `OPEN DECISION — NOT SPECIFIED IN ARCHITECTURE` |
-| **OD-02** | Architecture | Approve 10-module deployable packaging vs. 18-service deployment split (and repository strategy: mono-repo vs. multi-repo). | `OPEN DECISION — NOT SPECIFIED IN ARCHITECTURE` |
-| **OD-03** | Security | Finalize JWT issuer, signing algorithm, access/refresh TTLs, refresh rotation, and service-to-service auth mechanism. | `OPEN DECISION — NOT SPECIFIED IN ARCHITECTURE` |
-| **OD-04** | Infrastructure | Confirm adoption timing for Redis, Elasticsearch, and Amazon MSK vs. Phase 1 minimum viable stack. | `OPEN DECISION — NOT SPECIFIED IN ARCHITECTURE` |
-| **OD-05** | Integrations | Select and contractually approve Indian KYC provider, Indian SMS provider, and Courier/Logistics aggregator. | `OPEN DECISION — NOT SPECIFIED IN ARCHITECTURE` |
-| **OD-06** | Operations | Define production availability SLAs, auto-scaling thresholds, backup retention, and RPO/RTO disaster recovery targets. | `OPEN DECISION — NOT SPECIFIED IN ARCHITECTURE` |
-| **OD-07** | Compliance | Define KYC/customer/financial data retention, anonymization, and deletion schedules. | `OPEN DECISION — NOT SPECIFIED IN ARCHITECTURE` |
-| **PA-01** | Structure | Reconciliation of 18 services into 10 modular documentation/service units with strict internal schema boundaries. | `PROPOSED — REQUIRES APPROVAL` |
-| **PA-02** | API / Events | Standardized error payload, event envelope, Kafka topic naming, and module-level OpenAPI/PostgreSQL schemas. | `PROPOSED — REQUIRES APPROVAL` |
+- **Gateway (`revocart-gateway`):** JWT validation against identity JWKS; routes to 9 services via Eureka; permits health/docs/auth/public catalog/store/availability GETs/webhooks; denies `/api/v1/internal/**`; requires `ADMIN` for `/api/v1/admin/**`; requires `ADMIN` or `BUYER` for customer commerce/selling/support routes; strips untrusted identity headers (`X-User-Id`, `X-User-Roles`, `X-User-Permissions`, `X-Staff-Id`, `X-Internal-Token`) and re-injects verified JWT-derived identity headers; Redis-backed rate-limit filter with local fallback.
+- **Services:** stateless JWT resource servers; `/api/v1/admin/**` guarded by `ADMIN`; customer endpoints guarded by `BUYER`; notifications allow `BUYER`/`ADMIN` with per-user ownership; public catalog/store/availability GETs permitted. Only identity admin endpoints enforce fine-grained permission authorities; other services enforce role only (`PARTIALLY IMPLEMENTED`).
+- **Internal APIs:** `/internal/v1/**` are permitted at Spring Security filter level for service mesh/local calls but every internal controller validates the `X-Internal-Token` header in constant time (default local value `revocart-local-internal-token` via `REVOCART_INTERNAL_TOKEN`). Gateway denies external `/api/v1/internal/**` and has no route exposing `/internal/**`. Prior audit evidence: invalid/missing internal token returned 403 on catalog/inventory/orders/payments/operations/support but 500 on identity `/internal/v1/identity/stats` (`NOT VERIFIED` in this pass).
+- **Known route caveat (prior audit evidence):** gateway routing/security matchers include unimplemented prefixes (catalog search, pricing product routes, repairs/workforce, webhook paths); requests to these returned downstream 500 rather than 404. See `docs/audit/API_INVENTORY.md`.
+- **Security conflicts/decisions:** shared static internal token, ephemeral JWT key fallback when PEM unset, MFA/lockout/profile permission model, and token revocation behavior are tracked as gaps/`OPEN BUSINESS DECISION` in `02` and the traceability matrix.
+
+---
+
+## 5. Implementation Status
+
+**Baseline:** 9 active business modules (M01, M03–M10) and 2 infrastructure applications (Eureka, Gateway) exist as the finalized-model backend source baseline; M02 Partner Procurement is retired. Prior audit evidence recorded a green 200-test build but runtime blockers (reporting startup failure, catalog actuator health DOWN, simulated payments, API error-contract defects). For this documentation verification, execution status is **`NOT VERIFIED`**.
+
+**Expanded approved scope status summary:**
+
+| Domain | Status | Key gaps/conflicts |
+|---|---|---|
+| Buyer ecommerce | `PARTIALLY IMPLEMENTED` | Catalog/cart/orders/payment baseline; variants/attributes, wishlist, coupons/discounts, reviews, recommendations, returns/invoices/GST, COD, pickup, courier/shipping rules `PLANNED`; Razorpay `SELECTED`/`PLANNED`; search SQL-only |
+| Inventory & suppliers | `PARTIALLY IMPLEMENTED` | M04 is now the authoritative stock source for serialized devices and quantity stock; store-to-location mapping, reservations/expiry, quantity transfers, movement audit and low-stock queries are implemented at source level. Supplier master/POs/payments, low-stock notification channels and transfer approvals remain `PLANNED`/open (`NOT VERIFIED` runtime). |
+| Customer acquisition | `PARTIALLY IMPLEMENTED` | Appointments/inspection/state machine/in-person payment recording/intake implemented; product-photos-only/private S3 conflict, online offer conflict, immutability partial |
+| CMS/media | `PLANNED` | Homepage/campaigns/media library absent; MinIO config unused |
+| Notifications | `PARTIALLY IMPLEMENTED` | In-app DB notifications; email/SMS/templates/logs/retries/escalation `PLANNED`; buyer inbox/read-unread implemented despite exclusion conflict |
+| Identity/security | `PARTIALLY IMPLEMENTED` | JWT/refresh/OTP/rate-limit/identity permissions/audit trigger exist; MFA, lockout, password complexity, Super Admin flag, permission groups + Redis caching `PLANNED` |
+| Platform/API/observability/testing | `PARTIALLY IMPLEMENTED` / `PLANNED` | REST+Kafka partial (identity only); Config Server, idempotency keys, Prometheus registry/Grafana/OTel/JSON logs, CI/format `PLANNED`; execution `NOT VERIFIED` |
+
+Detailed API surface, schema, DTO, and security evidence per module is in `docs/modules/` and `docs/traceability/REQUIREMENTS_TRACEABILITY.md`. No frontend project exists in this repository.
+
+---
+
+## 6. Deviations, Conflicts & Proposed Items
+
+| ID | Item | Status / evidence |
+|---|---|---|
+| D-01 | Acquisition upload storage and allowed files | `OPEN BUSINESS DECISION`: approved scope requires **product photos only** and private S3; current code uses local filesystem under `REVOCART_UPLOAD_DIR` (default `./data/uploads/acquisition`) and accepts `IMAGE`/`DOCUMENT` attachment types and JPEG/PNG/WebP/PDF content types. MinIO SDK is not in POMs. |
+| D-02 | Online offer workflow | `OPEN BUSINESS DECISION`: current code implements admin offer + buyer `offer/accept|decline` and `OFFER_MADE`/`CUSTOMER_ACCEPTED`/`OFFER_DECLINED`; approved requirement is face-to-face pricing with no online offer workflow. |
+| D-03 | Buyer notification inbox | `OPEN BUSINESS DECISION`: current code exposes `GET /api/v1/notifications`, `/unread-count`, `PATCH /{id}/read`, `POST /read-all`; approved exclusions state no buyer notification inbox/read-unread. |
+| D-04 | Reporting internals and startup | `PARTIALLY IMPLEMENTED`: M10 aggregates read-only snapshots via `RestClient` and degrades downstream sections; prior audit found a missing `RestClient.Builder` bean causing startup failure. Phase C added an explicit builder bean; runtime remains `NOT VERIFIED`. |
+| D-05 | Internal service auth | `PARTIALLY IMPLEMENTED` / `OPEN BUSINESS DECISION`: shared `X-Internal-Token` validated in constant time; stronger service-to-service auth pending decision. |
+| D-06 | Acquisition completion transaction | `PARTIALLY IMPLEMENTED`: operations calls inventory intake synchronously inside completion handling; failure rolls back request completion transaction. Retry/outbox compensation not implemented. |
+| D-07 | Payment gateway and payouts | `SELECTED` Razorpay; integration `PLANNED`. Current payments are simulated/direct-recorded; no webhooks/signature verification/refunds/reconciliation. |
+| D-08 | Identity/payment/email/SMS/Kafka/Config Server integrations | `PLANNED`: email/SMS delivery, notifications templates/logs/retries, Razorpay, S3, courier, Config Server, domain Kafka events beyond identity. |
+
+---
+
+## 7. Open Business Decisions
+
+OD-08's architecture direction was **approved on 2026-12-16** and implemented at source level (Section 7.1). The remaining items below are recorded as `OPEN BUSINESS DECISION` and were **not** resolved by source changes during this documentation update.
+
+| ID | Area | Decision needed / conflict |
+|---|---|---|
+| OD-01 | Acquisition pricing | Remove/disable online buyer offer accept/decline and use face-to-face pricing, or approve an exception? Handle existing offer fields/statuses/endpoints/data accordingly. |
+| OD-02 | Acquisition uploads | Enforce product-photos-only uploads and private S3 storage; decide handling of current `DOCUMENT` attachment type and PDF content type, local files, access/privacy, scanning, retention. |
+| OD-03 | Notifications exclusion | Remove/deprecate buyer notification inbox/read/unread endpoints/columns, or approve an exception? Decide in-app vs email/SMS scope. |
+| OD-04 | Super Admin privilege | Define ADMIN privilege flag representation, grant/bootstrap rules, interaction with `IDENTITY_PERM_MANAGE`. |
+| OD-05 | Permissions & caching | Permission groups vs flat codes; cross-service permission enforcement and token refresh/invalidation; Redis key/TTL/eviction; legacy retired-module permission seeds. |
+| OD-06 | MFA/password/lockout | MFA scope (TOTP/WebAuthn/OTP), recovery; password complexity/breach policy; failed-login threshold/lock duration/unlock path. |
+| OD-07 | Payments/refunds/COD | Razorpay flow/methods/webhooks/signatures; refunds and paid-cancellation handling; reconciliation; idempotency key format/scope; COD eligibility/limits. |
+| OD-08 | Inventory/store/stock model | **Direction approved and implemented at source level; runtime `NOT VERIFIED`.** M04 is the single stock authority; catalog stock was removed; both serialized and quantity models, store-to-location mapping, reservations/expiry, quantity transfers and low-stock queries exist. Remaining configurable/pending details are listed in Section 7.1. |
+| OD-09 | Supplier data depth | Minimum offline supplier master/PO/payment/reconciliation data and approvals (no supplier portal). |
+| OD-10 | Shipping/courier/returns/warranty/GST | Shipping zones/rates/subsidies/serviceability, courier providers and shipment tracking, pickup vs delivery, returns/refunds/warranty policy, GST rates/invoice numbering/reporting. |
+| OD-11 | CMS/media/recommendations | Homepage/campaign/CMS scope and media library; rule-based recommendation inputs/admin configuration (no ML, no Admin UI exception remains exclusion). |
+| OD-12 | Kafka/Config Server/ES/reporting | Kafka domain event scope/topics/schemas/outbox rollout; Config Server backend/secrets; Elasticsearch unused vs implemented; reporting live aggregation vs read models and startup fix. |
+| OD-13 | API/testing/CI/observability | Standard success envelope/error contract, validation ownership, idempotency; Failsafe/Testcontainers rollout and cross-service tests; GitHub Actions/branch protection/format; Prometheus/Grafana/OTel/JSON logging stack. |
+
+Detailed requirement-level decisions and statuses are maintained in `docs/traceability/REQUIREMENTS_TRACEABILITY.md`.
+
+### 7.1 OD-08 — Approved Direction (2026-12-16)
+
+**Status:** direction approved; source implementation `IMPLEMENTED`; runtime `NOT VERIFIED` (no build, migration, test or service startup executed). Detailed plan: `docs/implementation/M04_AUTHORITATIVE_INVENTORY_IMPLEMENTATION_PLAN.md`.
+
+**Approved direction**
+
+- M04 Inventory is the **single source of truth** for stock, movements, reservations, availability and adjustments. M03 Catalog owns product master data only.
+- Both inventory models are supported: `SERIALIZED` units tracked by `inventory_devices` (IMEI/serial) and `QUANTITY` stock tracked by aggregate on-hand/reserved counts. Products are not forced into the serialized model.
+- M08 owns the store master. M04 owns inventory locations and an explicit `warehouses.store_id` logical mapping; M04 does not access the M08 database.
+- Checkout obtains authoritative availability from M04 and creates a concurrency-safe reservation. Orders carry an opaque reservation reference; payment confirmation commits the reservation and cancellation releases it. Catalog stock is never decremented independently.
+- Supplier receipts and customer-acquisition intake increase inventory through M04 with source, cost, quantity/unit, condition and location preserved.
+- Low-stock thresholds are configurable at product, variant and location level; movements are auditable with source, reason, actor, timestamp and reference.
+- Admin stock transfers are supported for quantity stock; serialized device moves continue through the existing device-move operation.
+- The catalog `stock_quantity` column and the catalog stock-adjustment API were removed in Catalog V3. Baseline catalog seed quantities are imported into M04 V3 at `MAIN-WH` with `OPENING_BALANCE` movements.
+
+**Reservation lifecycle (implemented source behavior)**
+
+| Event | M04 behavior |
+|---|---|
+| Checkout starts | M05 creates reservation `ACTIVE` with `CHECKOUT` reference, optional store, and a configurable expiry; stock is validated and held atomically (`FOR UPDATE`). |
+| Order created | M06 stores `reservation_reference`; reservation remains `ACTIVE`. |
+| Payment confirmed | M06 calls M04 commit; quantity stock on-hand/reserved are reduced and serialized units become `SOLD`. Commit is idempotent. |
+| Payment not completed / abandoned | Reservation remains `ACTIVE` until the expiry job releases it (`EXPIRED`). Order remains `PENDING_PAYMENT`. |
+| Order creation fails after reservation | M05 calls M04 release; stock is returned to availability. |
+| Buyer/admin cancels order | M06 calls M04 release. A committed reservation is reversed (`RETURNED` for quantity, device returns to `AVAILABLE`); an active reservation is released/expired. |
+| Payment gateway failure | Current M07 marks `purchase_payments.FAILED`; order stays `PENDING_PAYMENT`. No automatic cancellation is implemented because the payment-failure business rule is not approved. |
+
+**Remaining configurable / unresolved details (not invented)**
+
+1. Exact reservation TTL business value. Implemented as configurable `revocart.inventory.reservation-ttl` (ISO-8601, default operational `PT15M`) and scan interval `revocart.inventory.reservation-expiry-scan-ms` (default `60000`). The approved business TTL is pending.
+2. Payment-failure and late-payment handling: whether to cancel the order immediately, attempt re-reservation, or allow a grace window; how a success after expiry should behave. These remain pending; current code surfaces a reservation conflict rather than inventing a rule.
+3. Store routing/serviceability at checkout: M04 can filter availability/reservations by `storeId`, but M05 currently has no approved store-selection or pincode/serviceability rule, so checkout does not send a store.
+4. Transfer approval workflow: quantity transfers are immediate `COMPLETED` business documents; multi-step approval/authorization is not approved.
+5. Low-stock notification recipients/channels: thresholds and the low-stock query exist; notification delivery is blocked by OD-03 scope.
+6. Reconciliation/backfill for non-seed deployments: the V3 seed imports only the baseline catalog quantities. Existing non-seed deployments need a one-time stock import through the admin stock API (no implicit migration of unknown data).
+7. Runtime verification: migrations, concurrency behavior, expiry scheduling and cross-service calls remain `NOT VERIFIED` until an approved execution phase runs builds/tests.

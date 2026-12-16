@@ -1,200 +1,70 @@
-# Module 07 — Payment & Financial Settlement
+# Module 07 - Payment & Settlement
 
-**Document Status:** Planned Specification — Pending Architectural Review & Approval  
-**Target Delivery Phase:** Phase 3 — Commerce  
-**Reconciled Proposed Service(s):** #10 Payment Service (`revocart-payment-service` `PROPOSED — REQUIRES APPROVAL`)  
-**Implementation Status:** Planned only — no source code, database, or APIs exist yet.
+**Service:** `services/revocart-payment-service` (`revocart-payment-service`, port `8087`)
+**Database:** `revocart_payments`
+**Status:** `PARTIALLY IMPLEMENTED` — implemented finalized-model source baseline (uncommitted) reconciled against expanded approved payments scope. Purchase payments are **simulated** (`SIM-...`) and selling payouts are **direct payment recording**; Razorpay (`SELECTED`) integration, webhooks/signature verification, refunds, reconciliation, COD and real payout transfers are `PLANNED`.
+**Verification:** static read-only review 2026-12-15; execution/build/tests **`NOT VERIFIED`** in this pass.
 
----
-
-## 1. Module Overview, Dependencies & Exclusions
-
-### 1.1 Purpose & Responsibilities
-
-Module 07 is the isolated financial transaction owner for RevoCart:
-- Payment gateway integration (**Razorpay** — proposed baseline).
-- Payment intent / gateway order creation (`Idempotency-Key` enforced).
-- Payment authorization & capture lifecycle tracking.
-- Verified inbound webhook processing and duplicate callback protection.
-- Refund initiation, tracking, and gateway status synchronization.
-- Active reconciliation of uncertain/timed-out gateway transactions.
-- Partner payout / settlement execution records (decoupled from buyer collections).
-
-### 1.2 Upstream & Downstream Dependencies
-
-| Direction | Peer Module / External System | Interaction Purpose |
-|---|---|---|
-| **Upstream** | **M05** Cart & Checkout | Calls M07 to initiate payment intent during checkout confirm |
-| **Upstream (Async)** | **M06** Order Management | Consumes `OrderCancelled` / `ReturnApproved` to initiate refunds; updates order payment state via `PaymentCaptured` / `PaymentFailed` / `RefundCompleted` |
-| **Upstream (Async)** | **M02** Partner & Procurement | Provides PO/payable settlement references for partner payout records |
-| **Peer** | **M08** Repair Service | Optional payment collection for customer-approved paid repairs (`OPEN DECISION`) |
-| **Downstream (Async)** | **M09** Notification & **M10** Analytics | Payment receipts, refund confirmations, reconciled financial reporting |
-| **External** | **Razorpay** (`PROPOSED`) | Payment orders, captures, refunds, payouts (if RazorpayX adopted `OPEN DECISION`), webhooks |
-| **Secrets** | **AWS Secrets Manager** | Stores Razorpay API key/secret and webhook signing secret exclusively for M07 |
-
-### 1.3 Explicit Exclusions (Boundary Rules)
-
-1. **Zero Raw Card Storage:** Never store raw card numbers, CVV, expiry, or UPI PINs anywhere in M07 databases, logs, or events.
-2. **Timeout ≠ Failure Rule:** Never assume a network timeout during payment or refund calls means failure; mark as `RECONCILIATION_REQUIRED` and query Razorpay APIs.
-3. **Separate Buyer & Partner Ledgers:** Partner payout records are strictly decoupled from buyer payment collection.
-4. **No Order Lifecycle Ownership:** **M06 Order Management** owns order state; M07 owns financial transaction state.
+**Related:** [Requirements Traceability](../traceability/REQUIREMENTS_TRACEABILITY.md) · [Payments ERD](../architecture/05-service-erds.md#6-m07-payments--revocart_payments) · [Buying Sequence](../architecture/06-critical-workflow-sequence-diagrams.md#2-buying-cart-checkout-order-payment-and-fulfillment) · [Architecture 03](../architecture/03-data-events-and-distributed-workflows.md)
 
 ---
 
-## 2. Domain Model & State Transitions
+## 1. Responsibilities
 
-### 2.1 Payment Transaction State Machine (`PROPOSED — REQUIRES APPROVAL`)
-
-```mermaid
-stateDiagram-v2
-    [*] --> CREATED: Payment intent created + Razorpay order issued
-    CREATED --> AUTHORIZED: Gateway authorized callback
-    CREATED --> CAPTURED: Direct auto-capture webhook verified
-    CREATED --> RECONCILIATION_REQUIRED: Timeout / uncertain gateway outcome
-    AUTHORIZED --> CAPTURED: Capture confirmed
-    AUTHORIZED --> FAILED: Authorization voided / expired
-    RECONCILIATION_REQUIRED --> CAPTURED: Gateway reconciliation confirms success
-    RECONCILIATION_REQUIRED --> FAILED: Gateway reconciliation confirms failure
-    CREATED --> FAILED: Confirmed gateway failure
-    CAPTURED --> PARTIALLY_REFUNDED: Partial refund completed
-    CAPTURED --> REFUNDED: Full refund completed
-    PARTIALLY_REFUNDED --> REFUNDED: Remaining amount refunded
-```
+- Own purchase payment transaction records/status for buyer orders (`IMPLEMENTED` simulated flow).
+- Own selling payment/payout transaction records/status for used-mobile acquisition, called by operations service (`IMPLEMENTED` direct recording, not bank/UPI transfer).
+- Buyer payment creation/history restricted to owning customer; admin payment listing (`IMPLEMENTED`).
+- Internal APIs for selling-payment recording/listing and payment stats (`IMPLEMENTED`).
+- No partner/seller payout/settlement exists; payouts are customer acquisition payouts and supplier payments are offline/external (`PLANNED` supplier payments/reconciliation, OD-09).
+- **Expanded scope not implemented:** Razorpay integration (`SELECTED`), PSP checkout/webhooks/signature verification, refunds/voids, reconciliation, COD payment handling, real customer payout execution/tax/KYC withholding, payment retries/idempotency keys, invoices/GST settlement reporting (`PLANNED`, OD-07).
 
 ---
 
-## 3. Database Design & Flyway Plan (`PROPOSED — REQUIRES APPROVAL`)
+## 2. Implemented APIs
 
-**Database / Schema Ownership:** `revocart_payments` (strictly isolated credentials and encryption).
+### Buyer (`ROLE_BUYER`, `/api/v1`; controller-level `@PreAuthorize("hasRole('BUYER')")`)
+- `GET /payments` — own purchase payments (status filter/page)
+- `GET /payments/{id}` — own purchase payment detail (ownership checked; 404 otherwise)
+- `POST /payments` — create/pay for own order: validates order via order internal client; requires order `PENDING_PAYMENT`; rejects if SUCCESS payment already exists; allows methods `UPI`, `CARD`, `NETBANKING`, `WALLET`; inserts `PROCESSING` with `gateway_reference = SIM-...`; calls orders `payment-confirmed`; updates to `SUCCESS` or `FAILED` with reason. **Simulated — no PSP call.**
+- `GET /selling-payments` — own selling payout records (filtered by authenticated customer ID, requestId/status/page)
 
-### 3.1 ER Diagram
+### Admin (`ROLE_ADMIN`, `/api/v1/admin/payments`, `@PreAuthorize("hasRole('ADMIN')")`)
+- `GET` — list payment records (`type=ALL|PURCHASE|SELLING`, status, query, pagination), union of purchase/selling payment views. No admin detail/status mutation controller exists in current code.
 
-```mermaid
-erDiagram
-    payment_transactions ||--o{ payment_attempts : "tracks"
-    payment_transactions ||--o{ payment_refunds : "refunds"
-    payment_transactions ||--o{ payment_gateway_webhooks : "correlates"
-    partner_payouts ||--o{ partner_payout_items : "settles"
+### Internal (`/internal/v1`, `X-Internal-Token` constant-time)
+- `GET /payments/stats` — stats for reporting (`totalPurchaseAmount`/success counts, failed counts, selling completed/failed counts/amount)
+- `POST /selling-payments` — record selling payout outcome with payload: `sellingRequestId`, `sellingRequestReference`, `customerId`, `amount`, `currency`, `method` (`BANK_TRANSFER`, `UPI`, `CASH`, `CHEQUE`), `reference`, `outcome` (`COMPLETED`/`FAILED`), `failureReason`, `recordedBy`. Inserts `RC-SPAY...` reference and provider reference (or `SIM-...` if absent); **direct payment recording, not real payout transfer.**
+- `GET /selling-payments` — internal query/filter (by sellingRequestId/status/page)
 
-    payment_transactions {
-        uuid id PK
-        uuid order_id
-        uuid buyer_id
-        varchar idempotency_key UK
-        varchar gateway_provider
-        varchar gateway_order_ref UK
-        varchar gateway_payment_ref UK
-        numeric amount
-        varchar currency
-        varchar status
-        bigint version
-        timestamptz created_at
-    }
-    payment_refunds {
-        uuid id PK
-        uuid payment_id FK
-        varchar idempotency_key UK
-        varchar gateway_refund_ref UK
-        numeric amount
-        varchar status
-        varchar reason
-    }
-    partner_payouts {
-        uuid id PK
-        uuid partner_id
-        varchar idempotency_key UK
-        varchar payout_ref UK
-        numeric total_amount
-        varchar currency
-        varchar status
-        uuid approved_by_admin_id
-    }
-```
-
-### 3.2 Key Tables
-
-| Table | Key Columns & Constraints | Purpose |
-|---|---|---|
-| `payment_transactions` | `id UUID PK`, `order_id UUID NOT NULL`, `buyer_id UUID NOT NULL`, `idempotency_key VARCHAR(100) UNIQUE`, `gateway_provider VARCHAR(32)`, `gateway_order_ref UNIQUE`, `gateway_payment_ref UNIQUE`, `amount NUMERIC(12,2) > 0`, `currency VARCHAR(3)`, `status VARCHAR(32)`, `version BIGINT` | Authoritative buyer payment record. |
-| `payment_attempts` | `id UUID PK`, `payment_id FK`, `attempt_no`, `gateway_status`, `error_code` (sanitized), `created_at` | Tracks payment attempts & timeouts. |
-| `payment_refunds` | `id UUID PK`, `payment_id FK`, `idempotency_key UNIQUE`, `gateway_refund_ref UNIQUE`, `amount NUMERIC(12,2) > 0`, `status` (`INITIATED`, `PROCESSING`, `COMPLETED`, `FAILED`, `RECONCILIATION_REQUIRED`), `initiated_by`, `reason` | Refund lifecycle with total-refunded <= captured guard. |
-| `payment_gateway_webhooks` | `id UUID PK`, `provider`, `gateway_event_id UNIQUE NOT NULL`, `event_type`, `signature_verified BOOLEAN NOT NULL`, `payload_hash`, `processing_status`, `received_at` | Deduplicates and audits inbound Razorpay webhooks. |
-| `payment_reconciliation_logs` | `id UUID PK`, `target_type` (`PAYMENT`/`REFUND`), `target_id UUID`, `local_status`, `gateway_status`, `resolved BOOLEAN`, `notes`, `checked_at` | Tracks automated & manual reconciliation runs. |
-| `partner_payouts` & `partner_payout_items` | `id UUID PK`, `partner_id UUID`, `po_id UUID`, `settlement_ref`, `amount`, `status`, `approved_by_admin_id`, `gateway_payout_ref` | Partner settlement execution records (audited). |
-| `outbox_events` & `processed_events` | Transactional Outbox and Kafka deduplication. | Reliable async publishing. |
-
-### 3.3 Flyway Migration Plan (`PROPOSED — REQUIRES APPROVAL`)
-
-- `V1__init_payment_transactions_and_refunds.sql`
-- `V2__init_webhooks_reconciliation_and_payouts.sql`
-- `V3__init_outbox_and_processed_events.sql`
+**Public webhook matcher:** `/api/v1/webhooks/payments/**` is permitted at gateway/security and routed to payment service, but no webhook controller/adapter/signature verification exists (`CONFIGURED ONLY`); prior audit showed downstream 500 rather than 404.
 
 ---
 
-## 4. REST API Contract & DTOs (`PROPOSED — REQUIRES APPROVAL`)
+## 3. Data & Integration
 
-### 4.1 Endpoints
-
-| Method | Path | Caller / Permission | Idempotency | Description |
-|---|---|---|---|---|
-| `POST` | `/api/v1/internal/payments/intents` | Internal (**M05** / **M08**) | **`Idempotency-Key` Required** | Create payment transaction & Razorpay order reference. |
-| `GET` | `/api/v1/payments/{paymentId}` | `BUYER` (owner) / `ADMIN` (`PAYMENT_READ`) | No | Retrieve safe payment status (never exposes secrets). |
-| `POST` | `/api/v1/webhooks/payments/razorpay` | Public (Razorpay Signature Verified) | Gateway Event ID | Verify `X-Razorpay-Signature` HMAC-SHA256, store webhook, update payment/refund state, emit outbox event. |
-| `POST` | `/api/v1/admin/payments/{paymentId}/refunds` | `ADMIN` (`PAYMENT_REFUND`) | **`Idempotency-Key` Required** | Initiate full or partial refund (audited). |
-| `POST` | `/api/v1/admin/payments/{paymentId}/reconcile` | `ADMIN` (`PAYMENT_RECONCILE`) | No | Force synchronous status query to Razorpay for uncertain payments. |
-| `POST` | `/api/v1/admin/partner-payouts` | `ADMIN` (`PAYOUT_EXECUTE`) | **`Idempotency-Key` Required** | Record/initiate partner settlement payout against verified PO payables. |
-
-### 4.2 Key DTO (`PROPOSED — REQUIRES APPROVAL`)
-
-**`CreatePaymentIntentResponse`:**
-```json
-{
-  "paymentId": "0193f209-...",
-  "orderId": "0193f205-...",
-  "gatewayProvider": "RAZORPAY",
-  "gatewayOrderRef": "order_Rzp123456",
-  "amount": 43000.00,
-  "currency": "INR",
-  "status": "CREATED"
-}
-```
+- V2 `payments.sql` stores 2 tables: `purchase_payments` and `selling_payments` (separate to keep histories unmixed). See [Payments ERD](../architecture/05-service-erds.md#6-m07-payments--revocart_payments).
+  - `purchase_payments`: unique `payment_reference` (`RC-PAY...`), order id/number, user id, amount/currency, method, `status IN ('PROCESSING','SUCCESS','FAILED','REFUNDED')` (code currently writes PROCESSING/SUCCESS/FAILED; `REFUNDED` unused), `gateway_reference`, `failure_reason`, timestamps.
+  - `selling_payments`: unique `payment_reference` (`RC-SPAY...`), selling request id/reference, customer id, amount/currency, method, `status IN ('COMPLETED','FAILED')`, `provider_reference`, `failure_reason`, `recorded_by`, timestamps.
+- Calls orders internal `GET /internal/v1/orders/{id}` and `POST /internal/v1/orders/{id}/payment-confirmed` via `OrderInternalClient`; no catalog/stock call from payment service. Reservation commit is performed by M06 against M04 when payment is confirmed.
+- Operations calls internal `POST /internal/v1/selling-payments` when admin records acquisition payment outcome; payment service stores `COMPLETED`/`FAILED`, operations updates its own selling request fields/history and notifies customer (in-app).
+- Null-safe handling of missing request/reference/failureReason in selling-payment recording; validates required request/customer and amount > 0.
+- No idempotency key on `POST /payments` or `POST /selling-payments`; ambiguous retries can create duplicate rows or duplicate order-confirmation attempts (order service idempotent for confirmation already confirmed).
+- Internal clients have no configured timeouts/retries/circuit breakers; payment create runs inside a transactional method with remote order confirmation call.
 
 ---
 
-## 5. Events Produced, Consumed & Cross-Module Integration
+## 4. Security
 
-- **Events Produced:**
-  - `PaymentAuthorized`, `PaymentCaptured`, `PaymentFailed` (`revocart.payment.status.v1`) -> M06 (Order confirmation/cancellation), M05, M09, M10.
-  - `RefundCompleted` (`revocart.payment.settlement.v1`) -> M06, M09, M10.
-  - `PartnerPayoutRecorded` (`revocart.payment.settlement.v1`) -> M02 (Procurement payable sync), M09, M10.
-- **Events Consumed:**
-  - `OrderCancelled` / `ReturnApproved` (from M06) -> Initiates automated refund where payment was `CAPTURED` (`OPEN DECISION` on auto-refund vs admin approval threshold).
+- Buyer controller `hasRole('BUYER')` with ownership filters (purchase detail checks `user_id`, selling payments filter `customer_id`); admin controller `hasRole('ADMIN')` + admin matcher; internal token validated constant-time; gateway denies `/api/v1/internal/**`.
+- Payment status changes intended for internal/admin flows are not exposed as buyer-only mutations except simulated purchase creation for own order.
+- Fine-grained payment permission codes (`PAYMENT_READ`, `PAYMENT_REFUND`, `PAYMENT_RECONCILE`, `PAYOUT_EXECUTE` legacy seeds) are **not enforced** by this service (`PLANNED`, OD-05).
+- No PCI/PSP secret handling because no PSP integration exists; secrets/config for Razorpay are `PLANNED` (OD-07/OD-12).
 
 ---
 
-## 6. Security, Webhook Verification & Reconciliation
+## 5. Limitations / Open Business Decisions
 
-- **HMAC Signature Verification:** Reject any Razorpay webhook failing constant-time HMAC-SHA256 verification with `401 Unauthorized` / `400 Bad Request` and log a security alert (without logging the signature secret).
-- **Scheduled Reconciliation Job (`PROPOSED — REQUIRES APPROVAL`):** Polls Razorpay Orders/Payments/Refunds APIs for any local record stuck in `CREATED` / `AUTHORIZED` / `RECONCILIATION_REQUIRED` beyond threshold (`OPEN DECISION`), updating state and emitting missing outbox events.
-- **Log Masking:** Mask payment method metadata, tokens, and personal contact fields in structured logs.
-
----
-
-## 7. Test Plan & Open Decisions
-
-### 7.1 Test Plan
-
-- Invalid `X-Razorpay-Signature` returns `401`/`400` and does not mutate payment state.
-- Duplicate Razorpay webhook (`gateway_event_id` replay) returns `200 OK` without emitting duplicate `PaymentCaptured` events.
-- Network timeout during refund call puts refund into `RECONCILIATION_REQUIRED`, not `FAILED`, and subsequent reconciliation succeeds cleanly.
-- Partial refund sum exceeding captured amount is rejected (`400` / `409`).
-
-### 7.2 Open Decisions & Proposed Approvals
-
-| Type | Item | Details |
-|---|---|---|
-| `OPEN DECISION — NOT SPECIFIED IN ARCHITECTURE` | Razorpay Capture Mode | Auto-capture on payment vs. two-step authorize-then-capture on shipment/confirmation. |
-| `OPEN DECISION — NOT SPECIFIED IN ARCHITECTURE` | Cash on Delivery (COD) | Whether COD is supported in Phase 3 alongside online Razorpay payments. |
-| `OPEN DECISION — NOT SPECIFIED IN ARCHITECTURE` | Partner Payout Execution | Automated payout API (e.g., RazorpayX / bank transfer integration) vs. manual bank transfer ledger recording in M07. |
-| `OPEN DECISION — NOT SPECIFIED IN ARCHITECTURE` | Repair Payments | Whether repair estimates in M08 use M07 Razorpay intents or in-store POS settlement. |
-| `PROPOSED — REQUIRES APPROVAL` | Financial Schema & Reconciliation | `payment_transactions`, `payment_gateway_webhooks`, `payment_reconciliation_logs`, and active Razorpay reconciliation pattern. |
+- **OD-07 (`OPEN BUSINESS DECISION`):** Razorpay (`SELECTED`) flow/methods/webhooks/signature verification; refunds and paid-order cancellation handling (current cancellation leaves payment `SUCCESS`); reconciliation; idempotency key format/scope; COD eligibility/limits; customer payout provider/bank/UPI integration, tax/KYC withholding, payout retry policy; supplier payments/reconciliation.
+- **OD-13 (`OPEN BUSINESS DECISION`):** payment API/idempotency/error contract (webhook paths prior audit 500), internal call resilience/timeouts, tests/CI (historical 3 tests; fresh execution **`NOT VERIFIED`**).
+- **OD-12 (`OPEN BUSINESS DECISION`):** Kafka/config server integration for future payment events; current Kafka config in YAML is `CONFIGURED ONLY` with no producers/consumers.
+- **Status:** `PARTIALLY IMPLEMENTED`; simulation/direct-recording is explicitly current behavior, not approved production payment functionality; no source behavior was changed in this documentation pass.

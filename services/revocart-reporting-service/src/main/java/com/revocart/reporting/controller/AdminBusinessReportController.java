@@ -1,0 +1,67 @@
+package com.revocart.reporting.controller;
+
+import com.revocart.reporting.service.BusinessReportService;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+@RestController
+@RequestMapping("/api/v1/admin/reports")
+@PreAuthorize("hasRole('ADMIN')")
+public class AdminBusinessReportController {
+
+    private final BusinessReportService reportService;
+
+    public AdminBusinessReportController(BusinessReportService reportService) {
+        this.reportService = reportService;
+    }
+
+    @GetMapping("/{reportType}")
+    public ResponseEntity<Map<String, Object>> report(
+            @PathVariable String reportType,
+            @RequestParam(required = false) String from,
+            @RequestParam(required = false) String to,
+            @RequestParam(required = false) UUID categoryId,
+            @RequestParam(required = false) UUID storeId,
+            @RequestParam(defaultValue = "false") boolean persist) {
+        Map<String, Object> result = persist
+                ? reportService.generateAndStore(reportType, from, to, categoryId, storeId)
+                : reportService.report(reportType, from, to, categoryId, storeId);
+        return ResponseEntity.ok(result);
+    }
+
+    @GetMapping("/snapshots/history")
+    public ResponseEntity<List<Map<String, Object>>> history(
+            @RequestParam(required = false) String reportType,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        return ResponseEntity.ok(reportService.history(reportType, page, size));
+    }
+
+    @GetMapping("/{reportType}/export")
+    public ResponseEntity<byte[]> export(
+            @PathVariable String reportType,
+            @RequestParam String format,
+            @RequestParam(required = false) String from,
+            @RequestParam(required = false) String to,
+            @RequestParam(required = false) UUID categoryId,
+            @RequestParam(required = false) UUID storeId) {
+        BusinessReportService.ExportFile file = reportService.export(reportType, format, from, to, categoryId, storeId);
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(file.contentType()))
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        ContentDisposition.attachment().filename(file.filename()).build().toString())
+                .body(file.bytes());
+    }
+}

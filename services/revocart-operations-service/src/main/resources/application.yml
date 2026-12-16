@@ -27,16 +27,33 @@ spring:
     consumer:
       group-id: ${spring.application.name}
       auto-offset-reset: earliest
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 25MB
 
 revocart:
+  internal:
+    token: ${REVOCART_INTERNAL_TOKEN:revocart-local-internal-token}
+  services:
+    inventory-url: ${REVOCART_INVENTORY_URL:http://localhost:8084}
+    payment-url: ${REVOCART_PAYMENT_URL:http://localhost:8087}
+    notification-url: ${REVOCART_SUPPORT_URL:http://localhost:8089}
+    order-url: ${REVOCART_ORDER_URL:http://localhost:8086}
+  http:
+    connect-timeout-ms: ${REVOCART_HTTP_CONNECT_TIMEOUT_MS:3000}
+    read-timeout-ms: ${REVOCART_HTTP_READ_TIMEOUT_MS:8000}
   security:
     jwt:
       jwk-set-uri: ${REVOCART_JWT_PUBLIC_KEY_JWK_URI:http://localhost:8081/api/v1/auth/.well-known/jwks.json}
+  shipping:
+    webhook-token: ${REVOCART_SHIPPING_WEBHOOK_TOKEN:}
   storage:
     endpoint: ${MINIO_ENDPOINT:http://localhost:9000}
     bucket: ${MINIO_BUCKET:revocart-local-media}
     access-key: ${MINIO_ACCESS_KEY:}
     secret-key: ${MINIO_SECRET_KEY:}
+    local-upload-dir: ${REVOCART_UPLOAD_DIR:./data/uploads/acquisition}
 
 management:
   endpoints:

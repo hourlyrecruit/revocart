@@ -13,12 +13,12 @@ import java.util.LinkedHashSet;
 import java.util.Set;
 
 /**
- * Extracts RevoCart public roles (ADMIN, BUYER, PARTNER) and scoped workforce/admin
+ * Extracts RevoCart public roles (ADMIN, BUYER) and scoped workforce/admin
  * permissions from validated JWT claims without trusting client-supplied headers.
  */
 public class RevocartJwtAuthenticationConverter implements Converter<Jwt, Mono<AbstractAuthenticationToken>> {
 
-    private static final Set<String> ALLOWED_PUBLIC_ROLES = Set.of("ADMIN", "BUYER", "PARTNER");
+    private static final Set<String> ALLOWED_PUBLIC_ROLES = Set.of("ADMIN", "BUYER");
 
     @Override
     public Mono<AbstractAuthenticationToken> convert(Jwt jwt) {

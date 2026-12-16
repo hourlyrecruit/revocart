@@ -24,7 +24,6 @@ public class IdentityContextGlobalFilter implements GlobalFilter, Ordered {
     public static final String HEADER_USER_ID = "X-User-Id";
     public static final String HEADER_USER_ROLES = "X-User-Roles";
     public static final String HEADER_USER_PERMISSIONS = "X-User-Permissions";
-    public static final String HEADER_PARTNER_ID = "X-Partner-Id";
     public static final String HEADER_STAFF_ID = "X-Staff-Id";
 
     private final RevocartGatewayProperties gatewayProperties;
@@ -80,11 +79,6 @@ public class IdentityContextGlobalFilter implements GlobalFilter, Ordered {
                     .collect(Collectors.joining(","));
             if (!permissions.isBlank()) {
                 headers.set(HEADER_USER_PERMISSIONS, permissions);
-            }
-
-            String partnerId = auth.getToken().getClaimAsString("partnerId");
-            if (partnerId != null && !partnerId.isBlank()) {
-                headers.set(HEADER_PARTNER_ID, partnerId);
             }
 
             String staffId = auth.getToken().getClaimAsString("staffId");

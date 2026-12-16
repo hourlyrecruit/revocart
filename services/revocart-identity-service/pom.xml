@@ -13,7 +13,7 @@
 
     <artifactId>revocart-identity-service</artifactId>
     <name>RevoCart Identity &amp; Access Service</name>
-    <description>Module 01: User identity, authentication, public roles (ADMIN, BUYER, PARTNER), and staff permissions</description>
+    <description>Module 01: User identity, authentication, public roles (ADMIN, BUYER), and staff permissions</description>
 
     <dependencies>
         <dependency>
@@ -108,6 +108,11 @@
         <dependency>
             <groupId>org.testcontainers</groupId>
             <artifactId>testcontainers-postgresql</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>testcontainers-kafka</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>

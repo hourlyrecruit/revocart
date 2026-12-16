@@ -21,7 +21,7 @@ class RevocartJwtAuthenticationConverterTest {
         Jwt jwt = Jwt.withTokenValue("token")
                 .header("alg", "RS256")
                 .subject("user-99")
-                .claim("roles", List.of("BUYER", "PARTNER", "TECHNICIAN"))
+                .claim("roles", List.of("BUYER", "SELLER", "TECHNICIAN"))
                 .claim("permissions", List.of("REPAIR_JOB_UPDATE", "ORDER_READ"))
                 .issuedAt(Instant.now())
                 .expiresAt(Instant.now().plusSeconds(300))
@@ -37,7 +37,6 @@ class RevocartJwtAuthenticationConverterTest {
 
         assertThat(authorities).containsExactlyInAnyOrder(
                 "ROLE_BUYER",
-                "ROLE_PARTNER",
                 "REPAIR_JOB_UPDATE",
                 "ORDER_READ"
         );

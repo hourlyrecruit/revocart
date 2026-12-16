@@ -24,6 +24,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -101,8 +102,33 @@ class StaffOffboardedConsumerTest {
     }
 
     @Test
-    void unrelatedEventTypeIsIgnored() {
-        consumer.onStaffEvent(message(UUID.randomUUID(), "StaffHired", UUID.randomUUID()));
+    void unsupportedEventTypeIsRejected() {
+        assertThatThrownBy(() -> consumer.onStaffEvent(message(UUID.randomUUID(), "StaffHired", UUID.randomUUID())))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        verify(userAccountRepository, never()).findById(any());
+        verify(processedEventRepository, never()).save(any());
+    }
+
+    @Test
+    void missingUserIdIsRejected() {
+        UUID eventId = UUID.randomUUID();
+        String json = message(eventId, "StaffOffboarded", null);
+
+        assertThatThrownBy(() -> consumer.onStaffEvent(json))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        verify(userAccountRepository, never()).findById(any());
+        verify(processedEventRepository, never()).save(any());
+    }
+
+    @Test
+    void malformedUserIdIsRejected() {
+        UUID eventId = UUID.randomUUID();
+        String json = message(eventId, "StaffOffboarded", "not-a-uuid");
+
+        assertThatThrownBy(() -> consumer.onStaffEvent(json))
+                .isInstanceOf(IllegalArgumentException.class);
 
         verify(userAccountRepository, never()).findById(any());
         verify(processedEventRepository, never()).save(any());
@@ -119,7 +145,8 @@ class StaffOffboardedConsumerTest {
         return user;
     }
 
-    private String message(UUID eventId, String eventType, UUID userId) {
+    private String message(UUID eventId, String eventType, Object userId) {
+        String payload = userId == null ? "" : "\"userId\": \"" + userId + "\"";
         return """
                 {
                   "eventId": "%s",
@@ -128,8 +155,8 @@ class StaffOffboardedConsumerTest {
                   "producer": "revocart-operations-service",
                   "correlationId": "corr-123",
                   "aggregateId": "%s",
-                  "payload": { "userId": "%s" }
+                  "payload": { %s }
                 }
-                """.formatted(eventId, eventType, userId, userId);
+                """.formatted(eventId, eventType, eventId, payload);
     }
 }

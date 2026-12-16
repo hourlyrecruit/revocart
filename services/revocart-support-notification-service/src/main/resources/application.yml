@@ -37,6 +37,24 @@ revocart:
     bucket: ${MINIO_BUCKET:revocart-local-media}
     access-key: ${MINIO_ACCESS_KEY:}
     secret-key: ${MINIO_SECRET_KEY:}
+  notifications:
+    max-retries: ${NOTIFICATION_MAX_RETRIES:5}
+    retry-interval-seconds: ${NOTIFICATION_RETRY_INTERVAL_SECONDS:300}
+    backoff-multiplier: ${NOTIFICATION_BACKOFF_MULTIPLIER:2.0}
+    retry-scan-ms: ${NOTIFICATION_RETRY_SCAN_MS:60000}
+    email-gateway-url: ${NOTIFICATION_EMAIL_GATEWAY_URL:}
+    sms-gateway-url: ${NOTIFICATION_SMS_GATEWAY_URL:}
+    gateway-api-key: ${NOTIFICATION_GATEWAY_API_KEY:}
+    from-email: ${NOTIFICATION_FROM_EMAIL:no-reply@revocart.local}
+    from-sms: ${NOTIFICATION_FROM_SMS:REVOCART}
+    connect-timeout-ms: ${NOTIFICATION_CONNECT_TIMEOUT_MS:3000}
+    read-timeout-ms: ${NOTIFICATION_READ_TIMEOUT_MS:8000}
+  services:
+    order-url: ${REVOCART_ORDER_URL:http://localhost:8086}
+    payment-url: ${REVOCART_PAYMENT_URL:http://localhost:8087}
+  http:
+    connect-timeout-ms: ${REVOCART_HTTP_CONNECT_TIMEOUT_MS:3000}
+    read-timeout-ms: ${REVOCART_HTTP_READ_TIMEOUT_MS:8000}
 
 management:
   endpoints:

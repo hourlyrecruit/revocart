@@ -2,6 +2,13 @@ spring:
   datasource:
     password: ${POSTGRES_PASSWORD:revocart_local_change_me}
 
+revocart:
+  identity:
+    otp:
+      # Local development convenience: the OTP request response includes devCode so the
+      # verification flow can be exercised without an SMS/email provider.
+      expose-code: ${REVOCART_OTP_EXPOSE_CODE:true}
+
 eureka:
   client:
     service-url:

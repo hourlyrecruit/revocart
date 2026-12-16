@@ -1,175 +1,88 @@
-# Module 03 — Product Catalog & Search Discovery
+# Module 03 - Product Catalog & Search
 
-**Document Status:** Planned Specification — Pending Architectural Review & Approval  
-**Target Delivery Phase:** Phase 1 (Product Catalog Core) / Phase 2 (Search & Discovery)  
-**Reconciled Proposed Service(s):** #3 Product Catalog Service + #17 Search and Discovery Service (`revocart-catalog-search-service` `PROPOSED — REQUIRES APPROVAL`)  
-**Implementation Status:** Planned only — no source code, database, or APIs exist yet.
+**Service:** `services/revocart-catalog-search-service` (`revocart-catalog-search-service`, port `8083`)
+**Database:** `revocart_catalog_search`
+**Status:** `PARTIALLY IMPLEMENTED` — implemented finalized-model source baseline (uncommitted) reconciled against expanded approved catalog/commerce scope. Catalog owns product master data only; stock authority moved to M04 under approved OD-08. Customer wishlist (CAT-07) is implemented at source level (`IMPLEMENTED` source / `NOT VERIFIED` runtime). Dynamic attributes/variants, reviews, recommendations, media library and Elasticsearch-backed search are `PLANNED`; current search is PostgreSQL filtering.
+**Verification:** static read-only review 2026-12-15; execution/build/tests **`NOT VERIFIED`** in this pass.
 
----
-
-## 1. Module Overview, Dependencies & Exclusions
-
-### 1.1 Purpose & Responsibilities
-
-Module 03 owns customer-facing product definitions and product discovery across two logically separated sub-domains:
-1. **Product Catalog Sub-Domain (#3):** Categories, brands, models, technical specifications, product descriptions, attributes, customer-facing product type (`NEW` or `REFURBISHED`), product image/media metadata (S3 object keys), content moderation, and publication state.
-2. **Search and Discovery Sub-Domain (#17):** Elasticsearch derived product index, searchable attributes, autocomplete/typeahead suggestions, faceted filtering, sorting, search ranking/relevance, and full/incremental reindex workflows.
-
-### 1.2 Upstream & Downstream Dependencies
-
-| Direction | Peer Module / External System | Interaction Purpose |
-|---|---|---|
-| **Upstream (Events)** | **M04** Inventory & Refurbishment | `QualityCheckPassed` allows `REFURBISHED` product publication; `StockAvailabilityChanged` updates search availability facets |
-| **Upstream (Events)** | **M05** Pricing & Promotions | `PriceOrPromotionChanged` updates indexed display price/promo badges in Search |
-| **Downstream** | **M05** Cart & Checkout | Queries M03 Catalog synchronously to verify product existence and `PUBLISHED` + `NEW`/`REFURBISHED` sellable eligibility |
-| **Downstream** | **M09** Notification & **M10** Analytics | Consume `ProductPublished` events |
-| **External** | **Elasticsearch** & **Amazon S3** | Derived search index (ES) and product media storage (S3) |
-| **Cache** | **Redis** | Optional read cache for hot catalog categories/product detail pages |
-
-### 1.3 Explicit Exclusions (Boundary Rules)
-
-1. **No `USED` Customer-Facing Products:** `USED` is an intake condition in M04, never a publishable product type here. Only `NEW` and `REFURBISHED` products may be published.
-2. **Refurbished Publication Gate:** A `REFURBISHED` catalog item/SKU must not become `PUBLISHED` without required quality approval signals from M04.
-3. **No Stock or Reservation Ownership:** M03 does **not** own stock counts, serial numbers, or reservations (owned by M04).
-4. **No Authoritative Pricing:** Search index display prices are derived projections from M05; checkout always queries M05 directly.
-5. **Search Index Is Derived & Rebuildable:** Elasticsearch must never be the sole source of truth and must never authorize checkout.
+**Related:** [Requirements Traceability](../traceability/REQUIREMENTS_TRACEABILITY.md) · [Catalog ERD](../architecture/05-service-erds.md#2-m03-catalog--revocart_catalog_search) · [Data/Integration Flows](../architecture/07-data-flow-and-external-integrations.md) · [Architecture 03](../architecture/03-data-events-and-distributed-workflows.md)
 
 ---
 
-## 2. Domain Model & State Transitions
+## 1. Responsibilities
 
-### 2.1 Product Publication State Machine (`PROPOSED — REQUIRES APPROVAL`)
+- Own master catalog product definitions sold by RevoCart as `NEW` or `REFURBISHED` only. `USED` is not a valid catalog product type (enforced by DB check) — `USED` is an inventory intake condition (`IMPLEMENTED`).
+- Public product listing/detail with SQL search/filter (`query`, category, brand, productType, sort, page, size), category and brand facets (`IMPLEMENTED`).
+- Admin product creation/update/listing/stats. Catalog no longer stores or adjusts stock; authoritative availability, reservations and adjustments belong to M04 (`IMPLEMENTED` source; OD-08 direction approved, runtime `NOT VERIFIED`).
+- Buyer wishlist for active catalog products (CAT-07): list, add and remove saved products for the authenticated buyer (`IMPLEMENTED` source / `NOT VERIFIED` runtime). Wishlist stores only the user and product link; it never copies stock.
+- Internal product lookup and stats for inventory, checkout, orders and reporting. The former internal stock-adjustment endpoint was removed (`IMPLEMENTED` source).
 
-```mermaid
-stateDiagram-v2
-    [*] --> DRAFT: Admin creates catalog product
-    DRAFT --> PENDING_MODERATION: Submitted for content review
-    PENDING_MODERATION --> APPROVED_UNPUBLISHED: Content approved (awaiting stock/QC)
-    PENDING_MODERATION --> DRAFT: Content rejected (edits required)
-    APPROVED_UNPUBLISHED --> PUBLISHED: Sellable eligibility met (NEW or QC-passed REFURBISHED)
-    PUBLISHED --> ARCHIVED: Discontinued / unpublished
-    APPROVED_UNPUBLISHED --> ARCHIVED: Discontinued
-```
+**Expanded scope not implemented here:** dynamic product attributes/variants (current schema has only free-text `specs`, brand/category strings), product media library/uploads (only `image_url` text), customer reviews/ratings, rule-based recommendations, CMS/campaigns/homepage (`PLANNED`); Elasticsearch index/projection (`CONFIGURED ONLY` unused client/health; SQL search `IMPLEMENTED`).
 
 ---
 
-## 3. Database Design & Elasticsearch Index (`PROPOSED — REQUIRES APPROVAL`)
+## 2. Implemented APIs
 
-### 3.1 PostgreSQL ER Diagram (Catalog Sub-Domain Only)
+### Public (`/api/v1`, anonymous GETs permitted at gateway/security)
+- `GET /products` — query, category, brand, productType, sort, page, size
+- `GET /products/{id}` — active public product detail
+- `GET /categories` — category facets with product counts
+- `GET /brands` — brand facets with product counts
 
-*Search & Discovery owns zero authoritative business tables; it maintains derived Elasticsearch indices and optional reindex job tracking.*
+### Buyer wishlist (`/api/v1/wishlist`, `@PreAuthorize("hasRole('BUYER')")`)
+- `GET` — list the authenticated buyer's saved active products with product details and `savedAt`.
+- `POST /items` — save an active product (`{ "productId": "..." }`); idempotent for duplicates; inactive products return `409 PRODUCT_UNAVAILABLE`, unknown products `404 PRODUCT_NOT_FOUND`.
+- `DELETE /items/{productId}` — remove a saved product; idempotent.
 
-```mermaid
-erDiagram
-    categories ||--o{ categories : "parent"
-    categories ||--o{ product_models : "classifies"
-    brands ||--o{ product_models : "owns"
-    product_models ||--o{ catalog_products : "instantiates"
-    catalog_products ||--o{ product_media : "displays"
-    catalog_products ||--o{ product_attributes : "specifies"
+### Admin (`/api/v1/admin/products`, `@PreAuthorize("hasRole('ADMIN')")`)
+- `GET` — list all products (including inactive) with filters
+- `POST` — create product (`NEW`/`REFURBISHED`; price >= 0)
+- `PUT /{id}` — update product master data (stock is not accepted; availability comes from M04)
+- `GET /stats` — catalog stats for admin dashboard/reporting
 
-    catalog_products {
-        uuid id PK
-        uuid model_id FK
-        varchar sku UK
-        varchar title
-        varchar product_type
-        varchar refurbishment_grade
-        varchar publication_status
-        boolean quality_gate_satisfied
-        timestamptz published_at
-    }
-```
+### Internal (`/internal/v1/catalog`, `X-Internal-Token` required constant-time)
+- `GET /stats`
+- `GET /products/{id}` — internal product view regardless of public status
 
-### 3.2 Core Tables & Indices
+The former `POST /products/{id}/stock` endpoint and catalog stock field were removed by `V3__remove_catalog_stock_authority.sql`; M04 is the sole stock authority (OD-08).
 
-| Component | Table / Index | Key Fields & Constraints |
-|---|---|---|
-| **Catalog DB** | `categories` | `id UUID PK`, `parent_id UUID NULL FK`, `name`, `slug UNIQUE`, `active BOOLEAN` |
-| **Catalog DB** | `brands` | `id UUID PK`, `name UNIQUE`, `slug UNIQUE`, `logo_s3_key` |
-| **Catalog DB** | `product_models` | `id UUID PK`, `category_id UUID FK`, `brand_id UUID FK`, `model_name`, `base_specs JSONB` |
-| **Catalog DB** | `catalog_products` | `id UUID PK`, `model_id UUID FK`, `sku VARCHAR(64) UNIQUE NOT NULL`, `title`, `slug UNIQUE`, `product_type VARCHAR(20) CHECK (product_type IN ('NEW', 'REFURBISHED'))`, `refurbishment_grade VARCHAR(32) NULL`, `publication_status VARCHAR(32) NOT NULL`, `quality_gate_satisfied BOOLEAN NOT NULL DEFAULT FALSE`, `description TEXT`, `created_at`, `updated_at` |
-| **Catalog DB** | `product_media` | `id UUID PK`, `product_id UUID FK`, `s3_key`, `media_type`, `sort_order INT`, `is_primary BOOLEAN` |
-| **Catalog DB** | `product_attributes` | `id UUID PK`, `product_id UUID FK`, `attr_key`, `attr_value`, `filterable BOOLEAN` |
-| **Search DB** | `search_reindex_jobs` | `id UUID PK`, `job_type`, `status`, `processed_count`, `started_at`, `completed_at` |
-| **Search ES** | `revocart_products_v1` (Alias) | Indexed fields: `productId`, `sku`, `title` (autocomplete + full-text), `brand`, `categoryPath`, `productType` (`NEW`/`REFURBISHED`), `grade`, `attributes`, `inStock` (derived from M04), `displayPrice` (derived from M05), `popularityScore` |
-
-### 3.3 Flyway Migration Plan (`PROPOSED — REQUIRES APPROVAL`)
-
-- `V1__init_catalog_tables.sql` — Categories, brands, models, catalog products (with `CHECK (product_type IN ('NEW', 'REFURBISHED'))`), media, attributes.
-- `V2__init_search_jobs_and_outbox.sql` — `search_reindex_jobs`, `outbox_events`, `processed_events`.
+**Gateway placeholders:** gateway routes `/api/v1/search/**`, `/api/v1/admin/search/**` to catalog service, but no controllers exist (`CONFIGURED ONLY`); prior audit showed downstream 500 instead of 404. Public security matcher also permits `/api/v1/pricing/products/**` (no handler in M05).
 
 ---
 
-## 4. REST API Contract & DTOs (`PROPOSED — REQUIRES APPROVAL`)
+## 3. Data & Rules
 
-### 4.1 Endpoints
-
-| Method | Path | Role / Permission | Idempotency | Description |
-|---|---|---|---|---|
-| `GET` | `/api/v1/categories` | Public | No | List active category tree. |
-| `GET` | `/api/v1/brands` | Public | No | List active brands. |
-| `GET` | `/api/v1/products/{productId}` | Public (`PUBLISHED` only; Admins see all) | No | Fetch full product specs and media URLs. |
-| `POST` | `/api/v1/admin/products` | `ADMIN` (`CATALOG_WRITE`) | `Idempotency-Key` | Create draft `NEW` or `REFURBISHED` product. |
-| `PATCH` | `/api/v1/admin/products/{productId}/publish` | `ADMIN` (`CATALOG_PUBLISH`) | No | Publish product (blocks `REFURBISHED` if `quality_gate_satisfied == false`). |
-| `POST` | `/api/v1/admin/products/{productId}/media/upload-url` | `ADMIN` (`CATALOG_WRITE`) | No | Generate pre-signed S3 upload URL after validating MIME/size limits. |
-| `GET` | `/api/v1/search/products` | Public | No | Faceted search (`q`, `category`, `brand`, `productType`, `inStock`, `minPrice`, `maxPrice`, `sort`, `page`, `size`). |
-| `GET` | `/api/v1/search/autocomplete` | Public | No | Fast prefix/fuzzy title & brand suggestions. |
-| `POST` | `/api/v1/admin/search/reindex` | `ADMIN` (`SEARCH_ADMIN`) | `Idempotency-Key` | Trigger asynchronous zero-downtime Elasticsearch alias reindex (`202 Accepted`). |
-
-### 4.2 Key DTOs (`PROPOSED — REQUIRES APPROVAL`)
-
-**`ProductDetailResponse`:**
-```json
-{
-  "productId": "0193f1b5-...",
-  "sku": "IPH14-128-REF-A",
-  "title": "Apple iPhone 14 128GB Midnight - Refurbished Grade A",
-  "productType": "REFURBISHED",
-  "refurbishmentGrade": "GRADE_A",
-  "publicationStatus": "PUBLISHED",
-  "brand": { "id": "...", "name": "Apple" },
-  "category": { "id": "...", "name": "Smartphones" },
-  "attributes": { "storage": "128GB", "color": "Midnight", "warrantyMonths": "6" },
-  "media": [{ "url": "https://cdn-or-signed...", "isPrimary": true }]
-}
-```
+- Table `catalog_products` (`V2__catalog_products.sql`, with `V3__remove_catalog_stock_authority.sql`): `id` UUID PK, `sku` unique, `name`, `brand`, `category`, `description`, `product_type IN ('NEW','REFURBISHED')`, `price NUMERIC(12,2) >= 0`, `currency` default INR, `image_url`, `specs` TEXT, `status IN ('ACTIVE','INACTIVE')`, `featured` boolean, timestamps. Indexes on `(status, product_type)`, `category`, `brand`. `stock_quantity` was dropped in V3.
+- Table `wishlist_items` (`V4__wishlist.sql`): `id` UUID PK, `user_id` UUID (logical M01 reference), `product_id` UUID FK to `catalog_products(id) ON DELETE CASCADE`, `created_at`; unique `(user_id, product_id)`; indexes on user/created and product. Availability is not stored here.
+- Seed products: 8 rows inserted by V2 (`NEW`/`REFURBISHED` mix) for local/demo catalog coverage. The V2 seed stock quantities were imported into M04 `inventory_stock_items` at `MAIN-WH` by inventory `V3__inventory_authority_and_reservations.sql` with `OPENING_BALANCE` movements.
+- Public queries only return active products; admin queries can inspect all statuses.
+- Catalog is product master data only. Inventory availability is authoritative in M04 and combines serialized `AVAILABLE` devices with quantity `on_hand - reserved`; checkout validates through M04 and holds a reservation. Catalog stock is never decremented or restored independently (OD-08, approved direction).
+- Search currently uses PostgreSQL-backed catalog filtering; Elasticsearch projection/indexing is not implemented. YAML includes Elasticsearch URI config (likely via shared dependency auto-config) and prior audit found `/actuator/health` 503 DOWN because unused Elasticsearch client (`compatible-with=9`) conflicts with local Elasticsearch 8.17; catalog REST/SQL search still worked.
 
 ---
 
-## 5. Events Produced, Consumed & Cross-Module Integration
+## 4. Security
 
-- **Events Produced:**
-  - `ProductPublished` / `ProductUpdated` / `ProductUnpublished` (`revocart.catalog.product.v1`) -> Search sub-domain (updates ES index), M05, M09, M10.
-- **Events Consumed:**
-  - `QualityCheckPassed` (from M04) -> Marks `quality_gate_satisfied = true` for `REFURBISHED` SKU/product eligibility.
-  - `InventoryReceived` / `StockAvailabilityChanged` (from M04) -> Search sub-domain updates `inStock` boolean/count bucket in Elasticsearch.
-  - `PriceOrPromotionChanged` (from M05) -> Search sub-domain updates derived `displayPrice` / `discountBadge` in Elasticsearch.
+- Public catalog GET matchers permit anonymous access; admin routes require `ROLE_ADMIN` at security matcher and method level (`AdminProductController` `@PreAuthorize("hasRole('ADMIN')")`); internal controller validates `X-Internal-Token` constant-time.
+- No fine-grained permission codes applied to catalog admin endpoints (legacy `CATALOG_WRITE`/`CATALOG_PUBLISH` seeds exist in identity V3 but are not enforced here) — expanded permission-group/cross-service enforcement is `PLANNED` (OD-05).
 
 ---
 
-## 6. Caching, Storage, Search & Failure Recovery
+## 5. Limitations / Open Business Decisions
 
-- **Elasticsearch Zero-Downtime Reindex:** Use index aliases (`revocart_products_v1` pointing to `revocart_products_v1_<timestamp>`). Full reindex reads Catalog DB + M04 availability + M05 prices via controlled batch APIs and swaps the alias atomically.
-- **Redis Caching:** Cache category tree and `PUBLISHED` product detail DTOs with short TTLs (`PROPOSED — REQUIRES APPROVAL`: e.g., 5–15 min) and evict on `ProductUpdated`/`ProductUnpublished`.
-- **Fallback Behavior:** If Elasticsearch is degraded, `/api/v1/search/products` may either return `503` or fall back to degraded PostgreSQL category listing (`OPEN DECISION — NOT SPECIFIED IN ARCHITECTURE`).
+- **OD-08 (direction approved; runtime `NOT VERIFIED`):** M04 is the single stock authority and catalog stock was removed. Store-level availability is exposed by M04 with optional `storeId`; catalog/checkout wiring is source-implemented. Remaining pending details are reservation TTL/payment-failure policy, storefront/serviceability routing, low-stock notification channels and transfer approvals (see architecture `01` §7.1).
+- **OD-11 (`OPEN BUSINESS DECISION`):** dynamic catalog attributes/variants, media library/CMS, recommendation inputs/admin configuration; reviews placement and rules are `PLANNED`. Wishlist (CAT-07) has a minimal buyer-owned contract implemented at source level.
+- **OD-12 (`OPEN BUSINESS DECISION`):** Elasticsearch disposition (currently unused client causes health DOWN per prior audit) vs implementing search index/projection/events; event-driven catalog/stock updates vs synchronous calls.
+- **OD-05 (`OPEN BUSINESS DECISION`):** whether catalog admin endpoints enforce permission codes/groups beyond `ADMIN` role.
+- **OD-13 (`OPEN BUSINESS DECISION`):** malformed query parameters (e.g. `page=abc`) returned 500 instead of 400 in prior audit (not re-verified); API error contract and testing consistency.
+- **Prior audit runtime defect (2026-12-15; `NOT VERIFIED` in this pass):** `/actuator/health` returned 503 DOWN due Elasticsearch health indicator; catalog REST/SQL search still worked. A prior quick-fix proposal to disable ES health indicator is not an implemented source change.
 
 ---
 
-## 7. Test Plan & Open Decisions
+## 6. Continuation Implementation — 2026-12-16 (source only, `NOT VERIFIED`)
 
-### 7.1 Test Plan
-
-- Reject creating/publishing product with `productType = USED` (`400 Bad Request`).
-- Block publishing `REFURBISHED` product when `quality_gate_satisfied == false` (`409` or `422`).
-- Verify `ProductPublished` triggers ES index upsert and appears in `/api/v1/search/products`.
-- Verify duplicate Kafka events (`StockAvailabilityChanged`) remain idempotent.
-
-### 7.2 Open Decisions & Proposed Approvals
-
-| Type | Item | Details |
-|---|---|---|
-| `OPEN DECISION — NOT SPECIFIED IN ARCHITECTURE` | Elasticsearch Adoption Timing | Whether Search uses PostgreSQL full-text in Phase 1 and adopts Elasticsearch in Phase 2, or Elasticsearch from Phase 1. |
-| `OPEN DECISION — NOT SPECIFIED IN ARCHITECTURE` | Refurbished SKU Granularity | Whether `REFURBISHED` catalog items are grouped by model + grade (e.g., Grade A/B) or per unique device unit. |
-| `OPEN DECISION — NOT SPECIFIED IN ARCHITECTURE` | Media Delivery | Public CDN (CloudFront) over S3 for public catalog product images vs. signed URLs. |
-| `PROPOSED — REQUIRES APPROVAL` | Sub-Domain Bundling | Product Catalog (#3) and Search (#17) documented together in M03; Search remains a strictly derived ES consumer. |
+- `V5__catalog_attributes_variants_media_recommendations.sql` adds `product_attributes`, `product_attribute_values`, `product_variants`, `product_media`, `recommendation_rules`, plus `catalog_products.compare_price` and `model`.
+- `CatalogExtService` + `CatalogExtController` add admin attribute definitions and product attributes, variants, product media/primary media, extended PostgreSQL search filters (category, brand, model, product type, price range, discount range, attributes, variant SKU) and sorting, and rule-based homepage/product/cart recommendations with admin rule CRUD/activation.
+- Public APIs: `GET/POST /api/v1/search/products`, `/api/v1/products/{id}/variants|media|attributes`, `/api/v1/recommendations/homepage|products/{id}|cart`.
+- Store availability, delivery and pickup filters remain `NOT IMPLEMENTED`: M03 stores no stock and no approved cross-service search/serviceability contract exists. M04 remains stock authority.
+- Gateway and catalog security matchers updated for recommendation routes and admin attribute/rule routes. Build/migrations/runtime `NOT VERIFIED`.

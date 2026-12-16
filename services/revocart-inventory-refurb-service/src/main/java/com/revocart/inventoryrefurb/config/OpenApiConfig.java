@@ -14,6 +14,6 @@ public class OpenApiConfig {
                 .info(new Info()
                         .title("RevoCart Inventory & Refurbishment Quality Service")
                         .version("v1")
-                        .description("Module 04: Stock, serial/IMEI tracking, reservations, USED intake, refurbishment, grading, and QC approval"));
+                        .description("Module 04: RevoCart-owned inventory, supplier stock receipt, acquired used-device tracking, inspection, refurbishment, quality approval and availability"));
     }
 }

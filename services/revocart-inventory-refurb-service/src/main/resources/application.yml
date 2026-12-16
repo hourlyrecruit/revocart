@@ -27,8 +27,20 @@ spring:
     consumer:
       group-id: ${spring.application.name}
       auto-offset-reset: earliest
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 25MB
 
 revocart:
+  internal:
+    token: ${REVOCART_INTERNAL_TOKEN:revocart-local-internal-token}
+  inventory:
+    # OD-08 leaves the business TTL configurable; this is an operational default, not a final policy.
+    reservation-ttl: ${REVOCART_RESERVATION_TTL:PT15M}
+    reservation-expiry-scan-ms: ${REVOCART_RESERVATION_SCAN_MS:60000}
+  services:
+    catalog-url: ${REVOCART_CATALOG_URL:http://localhost:8083}
   security:
     jwt:
       jwk-set-uri: ${REVOCART_JWT_PUBLIC_KEY_JWK_URI:http://localhost:8081/api/v1/auth/.well-known/jwks.json}
@@ -37,6 +49,7 @@ revocart:
     bucket: ${MINIO_BUCKET:revocart-local-media}
     access-key: ${MINIO_ACCESS_KEY:}
     secret-key: ${MINIO_SECRET_KEY:}
+    local-upload-dir: ${REVOCART_UPLOAD_DIR:./data/uploads/acquisition}
 
 management:
   endpoints:

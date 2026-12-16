@@ -23,7 +23,7 @@ class GatewayRouteConfigurationTest {
     private RouteLocator routeLocator;
 
     @Test
-    void allTenApprovedBusinessServiceRoutesUseDiscoveryUris() {
+    void allNineApprovedBusinessServiceRoutesUseDiscoveryUris() {
         Map<String, String> routeUris = routeLocator.getRoutes()
                 .collectList()
                 .block()
@@ -31,8 +31,9 @@ class GatewayRouteConfigurationTest {
                 .collect(Collectors.toMap(Route::getId, r -> r.getUri().toString(), (a, b) -> a));
 
         assertThat(routeUris)
+                .hasSize(9)
                 .containsEntry("identity-service", "lb://revocart-identity-service")
-                .containsEntry("partner-procurement-service", "lb://revocart-partner-procurement-service")
+                .doesNotContainKey("partner-procurement-service")
                 .containsEntry("catalog-search-service", "lb://revocart-catalog-search-service")
                 .containsEntry("inventory-refurb-service", "lb://revocart-inventory-refurb-service")
                 .containsEntry("pricing-checkout-service", "lb://revocart-pricing-checkout-service")

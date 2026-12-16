@@ -1,189 +1,146 @@
-# Module 08 — Repair, Store & Workforce Operations
+# Module 08 - Operations: Stores, Appointments & Used-Mobile Acquisition
 
-**Document Status:** Planned Specification — Pending Architectural Review & Approval  
-**Target Delivery Phase:** Phase 4 — RevoCart Operations  
-**Reconciled Proposed Service(s):** #12 Repair and Service Management Service + #13 Store and Location Service + #14 Workforce Management Service (`revocart-operations-service` `PROPOSED — REQUIRES APPROVAL`)  
-**Implementation Status:** Planned only — no source code, database, or APIs exist yet.
+**Service:** `services/revocart-operations-service` (`revocart-operations-service`, port `8088`)
+**Database:** `revocart_operations`
+**Status:** `PARTIALLY IMPLEMENTED` — implemented finalized-model source baseline (uncommitted) reconciled against expanded approved operations/acquisition scope. Stores/appointments/acquisition lifecycle/inspection/collection/in-person payment recording/inventory intake exist; **product-photos-only uploads + private S3**, **face-to-face pricing with no online offer**, **immutable completed records**, and **in-app-only notifications vs email/SMS** are conflict/gap areas (`OPEN BUSINESS DECISION`/`PLANNED`).
+**Verification:** static read-only review 2026-12-15; execution/build/tests **`NOT VERIFIED`** in this pass.
 
----
-
-## 1. Module Overview, Dependencies & Exclusions
-
-### 1.1 Purpose & Responsibilities
-
-Module 08 manages RevoCart's physical stores, internal workforce, and customer device repair operations across three strictly bounded sub-domains:
-1. **Repair and Service Management Sub-Domain (#12):** Repair bookings & issue intake, device intake condition, diagnosis & itemized estimate workflow, customer estimate approval/rejection, technician assignment reference, repair job status & work history, parts usage references, quality check verification, and repair closure.
-2. **Store and Location Sub-Domain (#13):** RevoCart store/service-center profiles, physical addresses, coordinates (via Google Maps Platform), contact details, operating hours, supported services, service-area coverage, and store discovery APIs.
-3. **Workforce Management Sub-Domain (#14):** RevoCart internal staff profiles (`TECHNICIAN`, `SUPPORT_AGENT`, `STORE_OPERATOR`, `WAREHOUSE_STAFF`, `QUALITY_STAFF`), departments, active/engagement status, assigned store/service area, supervisor hierarchy, technician skills/certifications, shifts/schedules/availability, work allocation, and workforce operational metrics.
-
-### 1.2 Upstream & Downstream Dependencies
-
-| Direction | Peer Module / External System | Interaction Purpose |
-|---|---|---|
-| **Upstream** | **M01** Identity & Access | `userId` linkage for internal staff identities and `BUYER` repair bookings |
-| **Peer** | **M04** Inventory | Store `locationId` references for inventory locations; optional spare-parts stock reservation |
-| **Peer** | **M07** Payment | Optional online payment collection for approved repair estimates |
-| **Peer** | **M06** Fulfillment | Optional courier pickup/return delivery for mail-in repairs (`OPEN DECISION`) |
-| **Downstream (Async)** | **M09** Support & Notification | Repair booking/estimate/completion alerts; support escalation linkage |
-| **Downstream (Async)** | **M10** Reporting & Analytics | Repair turnaround, technician utilization, and store SLA reporting |
-| **External** | **Google Maps Platform** (`PROPOSED`) & **Amazon S3** | Store geocoding/service-area discovery (Maps) and intake/repair evidence photos (S3) |
-
-### 1.3 Explicit Exclusions (Boundary Rules)
-
-1. **Workforce ≠ Partners or Public Roles:** RevoCart workforce members are internal employees/contractors, **not** `PARTNER` accounts and **not** extra public application roles.
-2. **No Credential Storage:** **M01 Identity** owns passwords, tokens, and authorization enforcement; M08 Workforce owns staff profiles, skills, schedules, and operational assignments.
-3. **No Stock Quantity Ownership:** **M04 Inventory** owns sellable/spare-parts stock by `locationId`; M08 Store owns store master data only.
-4. **No Support Ticket Ownership:** **M09 Customer Support** owns support tickets and escalations, not repair job records.
+**Related:** [Requirements Traceability](../traceability/REQUIREMENTS_TRACEABILITY.md) · [Operations ERD](../architecture/05-service-erds.md#7-m08-operations--revocart_operations) · [Acquisition Sequence](../architecture/06-critical-workflow-sequence-diagrams.md#4-used-mobile-acquisition-submission-inspection-offer-conflict-payment-and-inventory-intake) · [Architecture 03](../architecture/03-data-events-and-distributed-workflows.md)
 
 ---
 
-## 2. Domain Model & State Transitions
+## 1. Responsibilities
 
-### 2.1 Repair Job State Machine (`PROPOSED — REQUIRES APPROVAL`)
-
-```mermaid
-stateDiagram-v2
-    [*] --> BOOKED: Buyer books repair slot/location
-    BOOKED --> INTAKE_RECEIVED: Staff records physical device intake
-    INTAKE_RECEIVED --> DIAGNOSIS_IN_PROGRESS: Technician assigned
-    DIAGNOSIS_IN_PROGRESS --> ESTIMATE_PENDING_APPROVAL: Technician submits estimate
-    ESTIMATE_PENDING_APPROVAL --> IN_REPAIR: Buyer approves estimate
-    ESTIMATE_PENDING_APPROVAL --> RETURN_WITHOUT_REPAIR: Buyer rejects estimate
-    IN_REPAIR --> QUALITY_CHECK_PENDING: Technician completes work
-    QUALITY_CHECK_PENDING --> READY_FOR_DELIVERY: Quality staff verifies repair
-    QUALITY_CHECK_PENDING --> IN_REPAIR: Failed QC (rework)
-    READY_FOR_DELIVERY --> COMPLETED: Payment settled & device handed over
-    RETURN_WITHOUT_REPAIR --> COMPLETED: Device returned to buyer
-    BOOKED --> CANCELLED: Cancelled before intake
-```
+- Own RevoCart stores, store slots, and appointments (home visit or store visit) (`IMPLEMENTED`).
+- Own the **in-app customer used-mobile acquisition workflow**: selling requests, lifecycle/status history, customer communication/messages, protected attachments, inspection records, collection, payment coordination, customer notifications, audit trail, acquisition stats (`IMPLEMENTED` baseline, with documented conflicts below).
+- Orchestrate appointments for selling requests through its own `AppointmentService` (reschedule/status changes update selling request and notify customer) (`IMPLEMENTED`).
+- Call inventory internal API to create physical device intake only when a selling request reaches `COMPLETED`; call payment internal API to record selling payout outcomes; call notification internal API for customer notifications (`IMPLEMENTED` sync REST, no timeouts/retries).
+- No agent portal or agent assignment; all operations are ADMIN-managed (`IMPLEMENTED` model). Repair/workforce functionality is **not implemented** (`PLANNED`; gateway routes `/api/v1/repairs/**`, `/api/v1/admin/workforce/**` are `CONFIGURED ONLY` placeholders; legacy permission seeds exist in identity).
 
 ---
 
-## 3. Database Design & Flyway Plan (`PROPOSED — REQUIRES APPROVAL`)
+## 2. Acquisition Scope: Approved Rules vs Current Implementation
 
-*Sub-domain separation: `repair_*`, `store_*`, and `workforce_*` tables maintain zero cross-sub-domain SQL foreign keys.*
+**Approved expanded scope (non-negotiable business rules):**
 
-### 3.1 ER Diagram
+1. `BUYER` submits selling request with **product photos only** (no supporting documents/invoices/identity documents as buyer uploads) and device details, choosing home visit or store visit.
+2. `ADMIN` reviews/contacts/schedules appointment (home or store visit).
+3. **Mandatory physical inspection** at visit/store.
+4. **Face-to-face pricing** — there must be **no online offer/counter-offer workflow**.
+5. **In-person payment recording** at/after collection.
+6. Completed acquisition records must be **immutable**.
+7. Photos stored in private S3-compatible storage (`PLANNED`).
 
-```mermaid
-erDiagram
-    stores ||--o{ store_operating_hours : "opens"
-    stores ||--o{ store_services : "offers"
+**Current implementation status and conflicts:**
 
-    workforce_staff ||--o{ workforce_skills : "holds"
-    workforce_staff ||--o{ workforce_schedules : "works"
-    workforce_staff ||--o{ workforce_assignments : "assigned"
-
-    repair_jobs ||--o{ repair_estimates : "quotes"
-    repair_jobs ||--o{ repair_work_logs : "logs"
-    repair_jobs ||--o{ repair_parts_used : "consumes"
-
-    stores {
-        uuid id PK
-        varchar store_code UK
-        varchar name
-        numeric latitude
-        numeric longitude
-        varchar service_radius_km
-        boolean active
-    }
-    workforce_staff {
-        uuid id PK
-        uuid user_id UK
-        varchar employee_code UK
-        varchar department
-        varchar job_function
-        uuid primary_store_id
-        uuid supervisor_staff_id
-        varchar employment_status
-    }
-    repair_jobs {
-        uuid id PK
-        varchar repair_number UK
-        uuid buyer_id
-        uuid store_id
-        uuid assigned_technician_staff_id
-        varchar device_brand_model
-        varchar serial_or_imei
-        varchar repair_status
-        boolean quality_verified
-    }
-```
-
-### 3.2 Key Tables
-
-| Sub-Domain | Table | Key Columns & Constraints |
-|---|---|---|
-| **Store** | `stores`, `store_operating_hours`, `store_services`, `store_service_areas` | `id UUID PK`, `store_code UNIQUE`, `name`, `address_json JSONB`, `latitude`, `longitude`, `service_radius_km`, `capabilities` (`REPAIR_DROPOFF`, `WAREHOUSE`, `PICKUP`), `active BOOLEAN`. |
-| **Workforce** | `workforce_staff` | `id UUID PK`, `user_id UUID UNIQUE NOT NULL` (links M01), `employee_code UNIQUE`, `department`, `job_function` (`TECHNICIAN`, `SUPPORT_AGENT`, `STORE_OPERATOR`, `WAREHOUSE_STAFF`, `QUALITY_STAFF`), `primary_store_id UUID`, `supervisor_staff_id UUID NULL`, `employment_status` (`ACTIVE`, `ON_LEAVE`, `OFFBOARDED`) |
-| **Workforce** | `workforce_skills`, `workforce_schedules`, `workforce_assignments` | Technician device/brand certifications, shift slots, active assignment links (`assignment_type`, `target_id`, `status`). |
-| **Repair** | `repair_jobs` | `id UUID PK`, `repair_number UNIQUE`, `buyer_id UUID NOT NULL`, `store_id UUID NOT NULL`, `assigned_technician_staff_id UUID NULL`, `device_category`, `device_brand_model`, `serial_or_imei`, `issue_description`, `intake_condition_s3_keys JSONB`, `repair_status`, `quality_verified BOOLEAN`, `version BIGINT` |
-| **Repair** | `repair_estimates` | `id UUID PK`, `repair_job_id FK`, `estimate_version`, `line_items JSONB`, `total_amount`, `currency`, `customer_decision` (`PENDING`, `APPROVED`, `REJECTED`), `decided_at` |
-| **Repair** | `repair_work_logs`, `repair_parts_used`, `repair_quality_checks` | Diagnostic notes, technician work logs, parts references, quality sign-off (`quality_staff_id`, `passed`, `notes`). |
-| **Infra** | `outbox_events` & `processed_events` | Transactional Outbox and Kafka deduplication. |
-
-### 3.3 Flyway Migration Plan (`PROPOSED — REQUIRES APPROVAL`)
-
-- `V1__init_stores_and_locations.sql`
-- `V2__init_workforce_management.sql`
-- `V3__init_repair_jobs_and_estimates.sql`
-- `V4__init_outbox_and_processed_events.sql`
+- **Online offer conflict (`OPEN BUSINESS DECISION` D-02/OD-01):** current code still implements `POST /api/v1/admin/selling-requests/{id}/offer`, buyer `POST /{id}/offer/accept`, `POST /{id}/offer/decline`, and statuses `OFFER_MADE`/`CUSTOMER_ACCEPTED`/`OFFER_DECLINED`, plus offer columns (`offer_amount`, `offer_notes`, `offer_made_at/by`, `offer_version`, `customer_decision...`) and customer detail `offer`. This conflicts with approved face-to-face pricing/no online offer. Not changed by this documentation pass.
+- **Upload conflict (`OPEN BUSINESS DECISION` D-01/OD-02):** approved scope is **product photos only**; current code accepts attachment type `IMAGE` or `DOCUMENT` (DB check `attachment_type IN ('IMAGE','DOCUMENT')`) and content types `image/jpeg`, `image/png`, `image/webp`, **`application/pdf`**, max 10MB file / 25MB request, stored on local filesystem (`REVOCART_UPLOAD_DIR` default `./data/uploads/acquisition`) with random filename and DB metadata. **Do not treat documents/invoices/identity documents as required buyer uploads.** MinIO/S3 SDK is absent; private S3 is `PLANNED`.
+- **Immutability gap:** DB append-only trigger exists only for identity audit logs; `selling_requests` and its history/messages/attachments/audit tables have no immutability trigger/constraint preventing updates/deletes after `COMPLETED` (`OPEN BUSINESS DECISION` OD-13/OD-01).
+- **Notification delivery gap:** customer notifications use in-app notification records only via internal API; email/SMS/templates/logs/retries/escalation are `PLANNED` (`OPEN BUSINESS DECISION` OD-03/OD-12).
+- **Pricing/payment mechanism:** current payment recording via M07 is direct-recorded (`RC-SPAY-...`, outcomes COMPLETED/FAILED, methods BANK_TRANSFER/UPI/CASH/CHEQUE), not real payout transfer; approved "in-person payment recording" aligns with recording semantics but payout integration/tax/KYC remains `PLANNED` (OD-07).
 
 ---
 
-## 4. REST API Contract & DTOs (`PROPOSED — REQUIRES APPROVAL`)
+## 3. Acquisition State Machine (`AcquisitionStatus`)
 
-### 4.1 Endpoints
+State/transition details, including Mermaid diagram and notes, are maintained in [Architecture 03 §2.1](../architecture/03-data-events-and-distributed-workflows.md#21-acquisition-lifecycle-acquisitionstatus-m08--implemented-baseline-with-conflict).
 
-| Method | Path | Role / Permission | Idempotency | Description |
-|---|---|---|---|---|
-| `GET` | `/api/v1/stores` | Public | No | Discover RevoCart stores by city/coordinates/service type. |
-| `POST` | `/api/v1/admin/stores` | `ADMIN` (`STORE_MANAGE`) | `Idempotency-Key` | Create/update RevoCart store profile & geocode via Google Maps adapter. |
-| `POST` | `/api/v1/admin/workforce/staff` | `ADMIN` (`WORKFORCE_MANAGE`) | `Idempotency-Key` | Create staff profile linked to M01 `userId`, job function, skills, and store. |
-| `PUT` | `/api/v1/admin/workforce/staff/{staffId}/schedule` | `ADMIN` / Supervisor (`WORKFORCE_SCHEDULE`) | No | Update shifts/availability. |
-| `POST` | `/api/v1/repairs` | `BUYER` | `Idempotency-Key` | Book device repair at a store/service slot. |
-| `GET` | `/api/v1/repairs/{repairId}` | `BUYER` (owner) / Assigned Staff | No | View repair status, intake details, and itemized estimate. |
-| `POST` | `/api/v1/internal/repairs/{repairId}/assign-technician` | Supervisor (`REPAIR_ASSIGN`) | No | Assign eligible technician (verifies active status, skill, and shift availability). |
-| `POST` | `/api/v1/internal/repairs/{repairId}/estimates` | Technician (`REPAIR_DIAGNOSE`) | `Idempotency-Key` | Submit diagnosis & cost estimate for buyer approval. |
-| `POST` | `/api/v1/repairs/{repairId}/estimate/decision` | `BUYER` (owner) | `Idempotency-Key` | Approve or reject repair estimate (`APPROVED` / `REJECTED`). |
-| `POST` | `/api/v1/internal/repairs/{repairId}/quality-check` | Quality Staff (`REPAIR_QC`) | No | Verify repair completion before customer handover. |
+Summary of verified behavior:
+
+- Happy/current path: `SUBMITTED -> UNDER_REVIEW -> CONTACT_PENDING/CONTACTED -> VISIT_SCHEDULED -> INSPECTION_IN_PROGRESS -> INSPECTION_COMPLETED -> OFFER_MADE -> CUSTOMER_ACCEPTED -> DEVICE_COLLECTED -> PAYMENT_PENDING -> PAYMENT_COMPLETED -> COMPLETED`.
+- Other states: `REJECTED`, `CUSTOMER_CANCELLED`, `CUSTOMER_UNAVAILABLE`, `VISIT_RESCHEDULED`, `OFFER_DECLINED`, `INSPECTION_FAILED`, `PAYMENT_FAILED` (`PAYMENT_FAILED` can retry to `PAYMENT_PENDING` or become `CUSTOMER_UNAVAILABLE`). Terminal states have no outgoing transitions.
+- Customer cancellation via `POST /api/v1/selling-requests/{id}/cancel` allowed only pre-collection per `AcquisitionStatus.canCustomerCancel` (`SUBMITTED`, `UNDER_REVIEW`, `CONTACT_PENDING`, `CONTACTED`, `VISIT_SCHEDULED`, `INSPECTION_IN_PROGRESS`, `INSPECTION_COMPLETED`, `OFFER_MADE`); admin generic `POST /{id}/status` is restricted to `GENERIC_ADMIN_TARGETS` (`UNDER_REVIEW`, `CONTACT_PENDING`, `CONTACTED`, `CUSTOMER_UNAVAILABLE`, `REJECTED`, `CUSTOMER_CANCELLED`, `INSPECTION_FAILED`, `COMPLETED`) and validates the transition map. `COMPLETED` is reachable via generic endpoint only from `PAYMENT_COMPLETED` and also triggers inventory intake. `VISIT_RESCHEDULED` exists in the status map but has no incoming transition; reschedule endpoints keep `VISIT_SCHEDULED`.
+- `makeOffer` requires `INSPECTION_COMPLETED` (or revises while `OFFER_MADE`); buyer accept/decline requires `OFFER_MADE`.
+- `collect` requires `CUSTOMER_ACCEPTED`; payment initiate requires `DEVICE_COLLECTED` or `PAYMENT_FAILED`; payment record requires `PAYMENT_PENDING`, calls payment internal API, transitions to `PAYMENT_COMPLETED` or `PAYMENT_FAILED`.
+- On `COMPLETED`, `SellingRequestService` calls inventory `POST /internal/v1/inventory/acquired-devices` inside its transaction; if intake fails completion rolls back. Inventory intake is idempotent by `selling_request_id`.
+- Every status transition inserts `selling_request_status_history` (separate customer-visible description/internal note) and relevant `selling_request_audit_logs`; messages have `CUSTOMER`/`INTERNAL` visibility.
 
 ---
 
-## 5. Events Produced, Consumed & Cross-Module Integration
+## 4. Implemented APIs
 
-- **Events Produced:**
-  - `RepairBooked`, `RepairEstimateSubmitted`, `RepairStatusChanged` (`revocart.repair.lifecycle.v1`) -> M09 (Customer SMS/email/web updates), M10.
-  - `TechnicianAssigned` (`revocart.workforce.assignment.v1`) -> Repair sub-domain, M09 (Notify technician/customer).
-  - `StaffOffboarded` (`revocart.workforce.staff.v1` `PROPOSED`) -> M01 (Revoke staff permissions).
-- **Events Consumed:**
-  - `UserAccountStatusChanged` (from M01) -> Blocks work assignment if staff identity is suspended/deactivated.
+### Customer (`ROLE_BUYER`, controller `@PreAuthorize("hasRole('BUYER')")`, own requests only)
+- `GET /api/v1/selling-requests` — list own requests (status/query/pagination)
+- `POST /api/v1/selling-requests` — submit selling request (device details, condition checklist, visit preference/address/contact, preferred date/time; photos uploaded separately via attachments endpoint)
+- `GET /api/v1/selling-requests/{id}` — own detail/timeline/messages/attachments/offer
+- `POST /api/v1/selling-requests/{id}/offer/accept`, `POST /{id}/offer/decline` — current online offer response (**conflict OD-01; planned removal/disable decision**)
+- `POST /api/v1/selling-requests/{id}/cancel` — cancel eligible own pre-collection request
+- `POST /api/v1/selling-requests/{id}/attachments` (multipart, field `file`/`type` as controller expects) — current accepts photo/document metadata; **approved product-photos-only requirement conflict**
+- `GET /api/v1/selling-requests/{id}/attachments/{attachmentId}/download` — authenticated owner download from local storage
+
+Cross-customer access returns not-found; `ADMIN` is blocked on customer controllers by `@PreAuthorize("hasRole('BUYER')")`.
+
+### Admin selling requests (`ROLE_ADMIN`, `/api/v1/admin/selling-requests`)
+- `GET` list/filter; `GET /{id}` detail (full admin detail includes messages/attachments/history/audit/offer)
+- `POST /{id}/status` — generic status transitions (restricted targets)
+- `POST /{id}/notes` — update internal notes/customer visible message
+- `POST /{id}/messages` — add customer-visible or internal message
+- `POST /{id}/schedule` — schedule visit (creates/updates appointment via `AppointmentService`)
+- `POST /{id}/inspection/start`, `POST /{id}/inspection/complete` — inspection lifecycle/result/findings/tests/photos
+- `POST /{id}/offer` — current online offer creation/revision (**conflict OD-01**)
+- `POST /{id}/collect` — record collection receipt/notes
+- `POST /{id}/payment/initiate`, `POST /{id}/payment/record` — recording flow with M07 internal selling payment
+- `POST /{id}/attachments`, `GET /{id}/attachments/{attachmentId}/download` — ADMIN upload/download
+
+### Admin appointments & stores
+- Appointments (`/api/v1/admin/appointments`, `ROLE_ADMIN`): `GET` list/filter, `GET /{id}`, `PATCH /{id}/reschedule`, `PATCH /{id}/status`; orchestrates `SellingRequestService.appointmentRescheduledInternal` / `appointmentStatusInternal`.
+- Stores (`/api/v1/admin/stores`, `ROLE_ADMIN`): `GET`, `GET /{id}`, `POST`, `PUT /{id}`.
+- Public stores (`/api/v1/stores`, anonymous GET): `GET` list (`city` filter), `GET /{id}`, `GET /{id}/slots`.
+
+### Internal (`/internal/v1`, `X-Internal-Token` constant-time)
+- Selling requests: `GET /selling-requests/stats`, `GET /selling-requests/{id}`
+- Appointments/stores: `POST /appointments` (upsert), `GET /appointments/by-request/{sellingRequestId}`, `GET /appointments/stats`, `GET /stores/{id}`, `GET /stores/{id}/slots`
+
+**Gateway placeholders:** `/api/v1/repairs/**`, `/api/v1/admin/workforce/**` routed but no controllers (`CONFIGURED ONLY`; prior audit returned downstream 500).
 
 ---
 
-## 6. Security, External Integrations & Recovery
+## 5. Data Model, Protected Uploads & Integrations
 
-- **Google Maps Adapter:** Behind `StoreGeocodingPort`; bounded timeouts; store coordinates cached in PostgreSQL (`stores.latitude/longitude`) so store discovery does not depend on live Maps API calls per read.
-- **Least-Privilege Staff Access:** Technicians can only submit diagnosis/work logs on `repair_jobs` where `assigned_technician_staff_id == caller.staffId` (or supervisor override permission). Quality sign-off requires `QUALITY_STAFF` permission distinct from the performing technician (`OPEN DECISION` segregation of duties).
-- **Retention:** Repair history retained per approved retention policy (`OPEN DECISION`).
+### Data Model (8 tables across V2–V4)
+- `stores` (3 seeded: Mumbai Andheri `RC-MUM-ANH`, Bengaluru Indiranagar `RC-BLR-IND`, Delhi Connaught Place `RC-DEL-CP`; address/contact/working days/slot config/max bookings/lat-long/active)
+- `appointments` (unique `selling_request_id`, customer id, optional store FK for `STORE_VISIT` check, visit type, scheduled start/end check, status `SCHEDULED/COMPLETED/CANCELLED/MISSED`, address, notes, reschedule count, cancellation reason, created_by, V3 labels `selling_request_reference`/`customer_name`/`customer_phone`, updated_by)
+- `appointment_history` (event, previous/new start/store, reason, actor/role, occurred_at)
+- `selling_requests` (all request/device/visit/contact/offer/inspection/collection/rejection/cancellation fields; check store required for STORE_VISIT)
+- `selling_request_status_history` (from/to status, customer-visible description NOT NULL, internal note, actor id/role)
+- `selling_request_messages` (author id/role, visibility `CUSTOMER`/`INTERNAL`, message)
+- `selling_request_attachments` (uploader id/role, `attachment_type IN ('IMAGE','DOCUMENT')`, original filename, content type, size > 0, unique `storage_key`, created_at)
+- `selling_request_audit_logs` (action, actor id/role, details, created_at)
+- Full columns/relationships: [Operations ERD](../architecture/05-service-erds.md#7-m08-operations--revocart_operations). No `selling_request_status_history` trigger/immutability.
+
+### Protected Uploads (`PARTIALLY IMPLEMENTED` / conflict)
+- Stored under `${REVOCART_UPLOAD_DIR:./data/uploads/acquisition}` with random storage filenames; metadata in `selling_request_attachments`.
+- Auth/ownership enforced on upload/download; multipart config max 10MB file / 25MB request; service enforces 10MB and JPEG/PNG/WebP/PDF content types, attachment type `IMAGE` or `DOCUMENT`.
+- **Approved product-photos-only rule conflict (OD-02):** service accepts `DOCUMENT`/PDF and local storage; private S3 + product-photos-only enforcement is `PLANNED`/`OPEN BUSINESS DECISION`. MinIO properties exist in YAML (`revocart.storage.*`) but no MinIO SDK dependency/use. Content scanning/retention open.
+
+### Integrations
+- Inventory `POST /internal/v1/inventory/acquired-devices` on COMPLETED (sync inside transaction; failure rolls back; idempotent by `sellingRequestId`).
+- Payment `POST /internal/v1/selling-payments` on payment record; `GET /internal/v1/selling-payments` for internal query.
+- Notification `POST /internal/v1/notifications` at submission/status/message/visit/inspection/offer/collection/payment milestones (in-app only).
+- Internal `RestClient` clients use base URLs (`REVOCART_INVENTORY_URL`, `REVOCART_PAYMENT_URL`, `REVOCART_SUPPORT_URL` for notification URL); shared `X-Internal-Token`; no timeouts/retries/circuit breakers.
 
 ---
 
-## 7. Test Plan & Open Decisions
+## 6. Limitations / Open Business Decisions
 
-### 7.1 Test Plan
+- **OD-01 (`OPEN BUSINESS DECISION`):** remove/disable online offer/accept/decline endpoints/statuses/fields and adopt face-to-face pricing, or approve exception; decide handling of existing offer data, status names, generic transition rules and UI/client compatibility.
+- **OD-02 (`OPEN BUSINESS DECISION`):** enforce product-photos-only uploads, decide `DOCUMENT` attachment type/PDF handling, migrate local files to private S3, define encryption/access URLs, malware scanning and retention. Do not present documents/invoices/identity docs as required buyer uploads.
+- **OD-03 / OD-12 (`OPEN BUSINESS DECISION`):** notification delivery channels/templates/logs/retries/escalation; current customer notifications are in-app rows only.
+- **OD-07 (`OPEN BUSINESS DECISION`):** payout timing/eligibility, KYC/tax collection, collection proof requirements, real payout provider/bank/UPI integration vs direct recording; supplier payment reconciliation.
+- **OD-08 (inventory direction approved; booking/serviceability still open):** M04 now owns inventory locations and maps them to M08 store IDs via `warehouses.store_id` (source implemented, runtime `NOT VERIFIED`). M08 remains the store master. Booking/slot race conditions, store serviceability and slot-capacity locking remain open and were not changed.
+- **OD-10 (`OPEN BUSINESS DECISION`):** home-visit address/serviceability rules, appointment cancellation/no-show policies.
+- **OD-13 (`OPEN BUSINESS DECISION`):** immutable completed acquisition records; synchronous completion->inventory call compensation/outbox; internal call resilience; tests/CI (historical 12 tests; fresh execution **`NOT VERIFIED`**); repair/workforce implementation status (`PLANNED`).
+- Prior audit clarification (2026-12-15, historical): selling payouts are direct payment recording (`RC-SPAY-...`), not real bank/UPI transfers; Kafka is configuration-only in this service (business flow uses synchronous internal REST calls without configured timeouts/retries).
 
-- Buyer cannot approve/reject another buyer's repair estimate (`403 Forbidden`).
-- Technician cannot move repair to `IN_REPAIR` while `customer_decision != APPROVED`.
-- Assigning an `OFFBOARDED` or suspended staff member fails validation (`400` / `409`).
-- Store discovery filters accurately by active store capabilities and coordinates.
+---
 
-### 7.2 Open Decisions & Proposed Approvals
+## 7. Continuation Implementation — 2026-12-16 (source only, `NOT VERIFIED`)
 
-| Type | Item | Details |
-|---|---|---|
-| `OPEN DECISION — NOT SPECIFIED IN ARCHITECTURE` | Repair Booking Logistics | Whether repairs support doorstep courier pickup/drop via M06 Fulfillment in addition to walk-in store drop-off. |
-| `OPEN DECISION — NOT SPECIFIED IN ARCHITECTURE` | Diagnostic Fee & Rejection | Whether rejecting an estimate incurs a diagnostic fee before device return. |
-| `OPEN DECISION — NOT SPECIFIED IN ARCHITECTURE` | Repair Warranty & Retention | Post-repair warranty coverage duration and repair history retention period. |
-| `OPEN DECISION — NOT SPECIFIED IN ARCHITECTURE` | Segregation of Duties | Whether the technician performing a repair may sign off QC or a separate `QUALITY_STAFF` member is mandatory. |
-| `PROPOSED — REQUIRES APPROVAL` | Sub-Domain Bundling | Repair (#12), Store (#13), and Workforce (#14) bundled in M08 with isolated sub-domain tables. |
+- **Supplier procurement (`IMPLEMENTED` source):** M08 `V5__procurement_content_shipping_checklists.sql` adds suppliers, purchase orders/items, receipts/items, supplier payments. `SupplierProcurementService` + `SupplierProcurementController` provide supplier CRUD/status/history, PO lifecycle, partial receipts with idempotency and M04 supplier-stock integration, payments/reconciliation, reports, and internal procurement stats. Suppliers remain business records, not users.
+- **Media library/homepage (`IMPLEMENTED` source):** `MediaContentService` + `MediaContentController` provide image media upload/metadata/category/visibility, controlled private content access, reference-protected deletion, banners, campaigns, repeated homepage sections/items, display ordering, scheduling and activation logic, and public homepage/banner/campaign endpoints. Files continue to use the existing local upload storage directory; MinIO/S3 SDK migration remains open.
+- **Courier management (`IMPLEMENTED` source except live polling):** `CourierService` + `CourierController` provide provider configuration/activation, env-referenced credentials, region cost/ETA rules, preferred/rule/admin-override selection, manual and token-verified webhook tracking history. Live automatic provider polling remains blocked on provider API contract and credentials.
+- **Inspection checklists (`IMPLEMENTED` source):** `InspectionChecklistService` + `InspectionChecklistController` provide category checklists, dynamic questions/response types, versioning, activation, inspection recording with preserved checklist version, and PASSED/FAILED/NEEDS_FURTHER_REVIEW outcomes.
+- **Photo-only uploads (`IMPLEMENTED` source):** `AcquisitionUploadService` accepts only JPEG/PNG/WebP images; `SellingRequestService.uploadAttachment` accepts only `IMAGE` and rejects documents/PDFs. Private content remains access-controlled via `MediaContentService`/attachment ownership checks.
+- **Acquisition workflow:** automatic inventory intake on `COMPLETED` was removed. Intake is now explicit and idempotent at `POST /api/v1/admin/selling-requests/{id}/inventory-intake`. Append-only corrections use `POST/GET /api/v1/admin/selling-requests/{id}/corrections`. PDF/XLSX reports use `GET /api/v1/admin/selling-requests/reports/acquisition?format=pdf|xlsx`. Existing online offer/accept flow still exists beside face-to-face price discussion; confirmation remains open.
+- **Gateway/config:** operations security permits public homepage/media GETs and shipping webhook token checks; gateway routes added for all new M08 paths.
+- Build/tests/migrations/runtime: `NOT VERIFIED`.

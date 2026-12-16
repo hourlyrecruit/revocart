@@ -7,6 +7,5 @@ package com.revocart.payment.security;
  */
 public enum PublicRole {
     ADMIN,
-    BUYER,
-    PARTNER
+    BUYER
 }

@@ -61,9 +61,35 @@ public class StaffOffboardedConsumer {
     )
     @Transactional
     public void onStaffEvent(String rawMessage) {
-        EventEnvelope envelope = objectMapper.readValue(rawMessage, EventEnvelope.class);
-        if (envelope.eventId() == null || !"StaffOffboarded".equals(envelope.eventType())) {
-            return;
+        EventEnvelope envelope;
+        try {
+            envelope = objectMapper.readValue(rawMessage, EventEnvelope.class);
+        } catch (tools.jackson.core.JacksonException exception) {
+            log.warn("Consumer received invalid JSON: {}", exception.getMessage());
+            throw exception;
+        }
+
+        if (envelope == null || envelope.eventId() == null) {
+            log.warn("Consumer received an event without eventId");
+            throw new IllegalArgumentException("Event envelope is missing eventId");
+        }
+        if (!"StaffOffboarded".equals(envelope.eventType())) {
+            log.warn("Consumer received unsupported eventType={}", envelope.eventType());
+            throw new IllegalArgumentException("Unsupported event type: " + envelope.eventType());
+        }
+
+        Object rawUserId = envelope.payload() == null ? null : envelope.payload().get("userId");
+        if (rawUserId == null) {
+            log.warn("Consumer received StaffOffboarded event without userId eventId={}", envelope.eventId());
+            throw new IllegalArgumentException("StaffOffboarded event is missing required payload field userId");
+        }
+        UUID userId;
+        try {
+            userId = UUID.fromString(String.valueOf(rawUserId).trim());
+        } catch (IllegalArgumentException exception) {
+            log.warn("Consumer received StaffOffboarded event with malformed userId={} eventId={}",
+                    rawUserId, envelope.eventId());
+            throw new IllegalArgumentException("StaffOffboarded event has malformed userId: " + rawUserId, exception);
         }
 
         ProcessedEvent.ProcessedEventId processedId = new ProcessedEvent.ProcessedEventId(envelope.eventId(), CONSUMER_GROUP);
@@ -72,10 +98,7 @@ public class StaffOffboardedConsumer {
             return;
         }
 
-        Object rawUserId = envelope.payload() != null ? envelope.payload().get("userId") : null;
-        if (rawUserId != null) {
-            UUID userId = UUID.fromString(rawUserId.toString());
-            userAccountRepository.findById(userId).ifPresent(user -> {
+        userAccountRepository.findById(userId).ifPresent(user -> {
                 userPermissionRepository.deleteByUserId(userId);
                 user.setAccountStatus(AccountStatus.DEACTIVATED);
                 user.setTokenVersion(user.getTokenVersion() + 1);
@@ -100,7 +123,6 @@ public class StaffOffboardedConsumer {
                         )
                 );
             });
-        }
 
         ProcessedEvent processed = new ProcessedEvent();
         processed.setEventId(envelope.eventId());
