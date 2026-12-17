@@ -19,9 +19,9 @@ target/
 Thumbs.db
 
 # Environment & Secrets
-.env
+#.env
 .env.local
-.local-keys/
+#.local-keys/
 *.pem
 *.key
 *.p12
