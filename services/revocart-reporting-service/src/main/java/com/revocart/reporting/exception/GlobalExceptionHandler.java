@@ -30,14 +30,6 @@ public class GlobalExceptionHandler {
                 "Request validation failed.", request, fieldErrors);
     }
 
-    @ExceptionHandler(org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class)
-    public ResponseEntity<ErrorResponse> handleTypeMismatch(
-            org.springframework.web.method.annotation.MethodArgumentTypeMismatchException ex,
-            HttpServletRequest request) {
-        return buildResponse(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED",
-                "Invalid value for parameter '" + ex.getName() + "'.", request, List.of());
-    }
-
     @ExceptionHandler(AccessDeniedException.class)
     public ResponseEntity<ErrorResponse> handleAccessDenied(AccessDeniedException ex,
                                                             HttpServletRequest request) {
@@ -45,28 +37,6 @@ public class GlobalExceptionHandler {
                 "Access denied.", request, List.of());
     }
 
-    @ExceptionHandler(ApiException.class)
-    public ResponseEntity<ErrorResponse> handleApiException(ApiException ex,
-                                                            HttpServletRequest request) {
-        return buildResponse(ex.getStatus(), ex.getCode(), ex.getMessage(), request, List.of());
-    }
-
-    @ExceptionHandler(org.springframework.web.server.ResponseStatusException.class)
-    public ResponseEntity<ErrorResponse> handleResponseStatus(org.springframework.web.server.ResponseStatusException ex,
-                                                               HttpServletRequest request) {
-        HttpStatus status = HttpStatus.resolve(ex.getStatusCode().value());
-        if (status == null) {
-            status = HttpStatus.INTERNAL_SERVER_ERROR;
-        }
-        return buildResponse(status, "REQUEST_REJECTED",
-                ex.getReason() != null ? ex.getReason() : status.getReasonPhrase(), request, List.of());
-    }
-
-    @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class)
-    public ResponseEntity<ErrorResponse> handleUploadSize(HttpServletRequest request) {
-        return buildResponse(HttpStatus.PAYLOAD_TOO_LARGE, "FILE_TOO_LARGE",
-                "Uploaded file exceeds the allowed size.", request, List.of());
-    }
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponse> handleUnexpected(Exception ex,
                                                           HttpServletRequest request) {

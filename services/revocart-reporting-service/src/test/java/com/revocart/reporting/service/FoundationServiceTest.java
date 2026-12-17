@@ -13,6 +13,6 @@ class FoundationServiceTest {
     @Test
     void approvedPublicRolesMatchSpecification() {
         assertThat(PublicRole.values())
-                .containsExactlyInAnyOrder(PublicRole.ADMIN, PublicRole.BUYER);
+                .containsExactlyInAnyOrder(PublicRole.ADMIN, PublicRole.BUYER, PublicRole.PARTNER);
     }
 }

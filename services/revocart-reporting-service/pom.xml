@@ -13,14 +13,9 @@
 
     <artifactId>revocart-reporting-service</artifactId>
     <name>RevoCart Reporting &amp; Analytics Service</name>
-    <description>Module 10: admin reporting and analytics aggregated from owning-service internal statistics endpoints</description>
+    <description>Module 10: CQRS event-driven read models, operational/financial KPIs, and scheduled S3 report exports</description>
 
     <dependencies>
-        <dependency>
-            <groupId>com.revocart</groupId>
-            <artifactId>revocart-common</artifactId>
-            <version>${project.version}</version>
-        </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-webmvc</artifactId>

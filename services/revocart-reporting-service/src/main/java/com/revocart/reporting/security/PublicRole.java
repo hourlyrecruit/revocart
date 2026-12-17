@@ -7,5 +7,6 @@ package com.revocart.reporting.security;
  */
 public enum PublicRole {
     ADMIN,
-    BUYER
+    BUYER,
+    PARTNER
 }
