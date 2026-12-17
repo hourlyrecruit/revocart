@@ -3,12 +3,13 @@ package com.revocart.identity.event.consumer;
 import com.revocart.identity.entity.AccountStatus;
 import com.revocart.identity.entity.IdentityAuditLog;
 import com.revocart.identity.entity.ProcessedEvent;
-import com.revocart.identity.event.EventEnvelope;
+import com.revocart.common.event.EventEnvelope;
 import com.revocart.identity.event.producer.OutboxService;
 import com.revocart.identity.repository.IdentityAuditLogRepository;
 import com.revocart.identity.repository.ProcessedEventRepository;
 import com.revocart.identity.repository.RefreshSessionRepository;
 import com.revocart.identity.repository.UserAccountRepository;
+import com.revocart.identity.security.TokenRevocationService;
 import com.revocart.identity.repository.UserPermissionRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -37,6 +38,7 @@ public class StaffOffboardedConsumer {
     private final RefreshSessionRepository refreshSessionRepository;
     private final IdentityAuditLogRepository auditLogRepository;
     private final OutboxService outboxService;
+    private final TokenRevocationService tokenRevocationService;
 
     public StaffOffboardedConsumer(ObjectMapper objectMapper,
                                    ProcessedEventRepository processedEventRepository,
@@ -44,7 +46,8 @@ public class StaffOffboardedConsumer {
                                    UserPermissionRepository userPermissionRepository,
                                    RefreshSessionRepository refreshSessionRepository,
                                    IdentityAuditLogRepository auditLogRepository,
-                                   OutboxService outboxService) {
+                                   OutboxService outboxService,
+                                   TokenRevocationService tokenRevocationService) {
         this.objectMapper = objectMapper;
         this.processedEventRepository = processedEventRepository;
         this.userAccountRepository = userAccountRepository;
@@ -52,6 +55,7 @@ public class StaffOffboardedConsumer {
         this.refreshSessionRepository = refreshSessionRepository;
         this.auditLogRepository = auditLogRepository;
         this.outboxService = outboxService;
+        this.tokenRevocationService = tokenRevocationService;
     }
 
     @KafkaListener(
@@ -104,6 +108,9 @@ public class StaffOffboardedConsumer {
                 user.setTokenVersion(user.getTokenVersion() + 1);
                 userAccountRepository.save(user);
                 refreshSessionRepository.revokeAllForUser(userId, Instant.now());
+                if (tokenRevocationService != null) {
+                    tokenRevocationService.publishTokenVersion(userId, user.getTokenVersion());
+                }
 
                 IdentityAuditLog audit = new IdentityAuditLog();
                 audit.setTargetUserId(userId);

@@ -16,15 +16,15 @@ import com.revocart.supportnotification.service.NotificationService;
 import com.revocart.supportnotification.client.OrderInternalClient;
 import com.revocart.supportnotification.client.PaymentInternalClient;
 import com.revocart.supportnotification.exception.ApiException;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.Query;
+import jakarta.persistence.Tuple;
 import org.springframework.http.HttpStatus;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.sql.ResultSet;
-import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -46,14 +46,14 @@ public class ReturnsRepository {
     private static final Set<String> INSPECTION_OUTCOMES = Set.of("PASSED", "FAILED", "NEEDS_FURTHER_REVIEW");
     private static final Set<String> TERMINAL = Set.of("REJECTED", "CANCELLED", "COMPLETED", "REFUNDED");
 
-    private final JdbcTemplate jdbc;
+    private final EntityManager em;
     private final OrderInternalClient orderClient;
     private final PaymentInternalClient paymentClient;
     private final NotificationService notificationService;
 
-    public ReturnsRepository(JdbcTemplate jdbc, OrderInternalClient orderClient,
+    public ReturnsRepository(EntityManager em, OrderInternalClient orderClient,
                           PaymentInternalClient paymentClient, NotificationService notificationService) {
-        this.jdbc = jdbc;
+        this.em = em;
         this.orderClient = orderClient;
         this.paymentClient = paymentClient;
         this.notificationService = notificationService;
@@ -63,53 +63,57 @@ public class ReturnsRepository {
     public ReturnPolicyResponse createPolicy(UUID actorId, ReturnPolicyRequest request) {
         validatePolicy(request);
         UUID categoryId = request.categoryId();
-        Integer current = jdbc.queryForObject(
-                "SELECT COALESCE(MAX(version), 0) FROM return_policies WHERE category_id = ?",
-                Integer.class, categoryId);
+        Integer current = singleInt("SELECT COALESCE(MAX(version), 0) FROM return_policies WHERE category_id = ?",
+                categoryId);
         int version = (current == null ? 0 : current) + 1;
         UUID id = UUID.randomUUID();
         LocalDate effectiveFrom = parseDate(request.effectiveFrom());
         LocalDate effectiveTo = parseDate(request.effectiveTo());
-        jdbc.update("""
+        em.createNativeQuery("""
                 INSERT INTO return_policies (id, category_id, version, effective_from, effective_to,
                     return_window_days, full_refund_allowed, partial_refund_allowed, restocking_fee_percent,
                     policy_text, active, created_by, created_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, TRUE, ?, NOW())
-                """, id, categoryId, version, effectiveFrom, effectiveTo, request.returnWindowDays(),
-                request.fullRefundAllowed() == null || request.fullRefundAllowed(),
-                request.partialRefundAllowed() == null || request.partialRefundAllowed(),
-                request.restockingFeePercent() == null ? BigDecimal.ZERO : request.restockingFeePercent(),
-                request.policyText().trim(), actorId);
+                """)
+                .setParameter(1, id).setParameter(2, categoryId).setParameter(3, version)
+                .setParameter(4, effectiveFrom).setParameter(5, effectiveTo)
+                .setParameter(6, request.returnWindowDays())
+                .setParameter(7, request.fullRefundAllowed() == null || request.fullRefundAllowed())
+                .setParameter(8, request.partialRefundAllowed() == null || request.partialRefundAllowed())
+                .setParameter(9, request.restockingFeePercent() == null ? BigDecimal.ZERO : request.restockingFeePercent())
+                .setParameter(10, request.policyText().trim()).setParameter(11, actorId).executeUpdate();
         return getPolicy(id);
     }
 
     @Transactional
     public ReturnPolicyResponse setPolicyActive(UUID actorId, UUID policyId, boolean active) {
         getPolicy(policyId);
-        jdbc.update("UPDATE return_policies SET active = ? WHERE id = ?", active, policyId);
+        em.createNativeQuery("UPDATE return_policies SET active = ? WHERE id = ?")
+                .setParameter(1, active).setParameter(2, policyId).executeUpdate();
         return getPolicy(policyId);
     }
 
     @Transactional(readOnly = true)
     public List<ReturnPolicyResponse> listPolicies(UUID categoryId) {
+        List<Tuple> rows;
         if (categoryId != null) {
-            return jdbc.query("""
-                    SELECT * FROM return_policies WHERE category_id = ? ORDER BY version DESC
-                    """, (rs, n) -> mapPolicy(rs), categoryId);
+            rows = queryTuples("SELECT * FROM return_policies WHERE category_id = ? ORDER BY version DESC", categoryId);
+        } else {
+            rows = queryTuples("SELECT * FROM return_policies ORDER BY category_id, version DESC");
         }
-        return jdbc.query("SELECT * FROM return_policies ORDER BY category_id, version DESC",
-                (rs, n) -> mapPolicy(rs));
+        List<ReturnPolicyResponse> result = new ArrayList<>();
+        for (Tuple t : rows) result.add(mapPolicy(t));
+        return result;
     }
 
     @Transactional(readOnly = true)
     public ReturnPolicyResponse getPolicy(UUID id) {
-        List<ReturnPolicyResponse> rows = jdbc.query("SELECT * FROM return_policies WHERE id = ?",
-                (rs, n) -> mapPolicy(rs), id);
+        List<Tuple> rows = queryTuples("SELECT * FROM return_policies WHERE id = ?", id);
         if (rows.isEmpty()) {
             throw new ApiException(HttpStatus.NOT_FOUND, "RETURN_POLICY_NOT_FOUND",
                     "Return policy was not found.");
         }
-        return rows.get(0);
+        return mapPolicy(rows.get(0));
     }
 
     @Transactional(readOnly = true)
@@ -182,11 +186,11 @@ public class ReturnsRepository {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_RETURN_QUANTITY",
                         "Return quantity exceeds ordered quantity.");
             }
-            Integer alreadyReturned = jdbc.queryForObject("""
+            Integer alreadyReturned = singleInt("""
                     SELECT COALESCE(SUM(ri.quantity), 0) FROM return_items ri
                     JOIN returns r ON r.id = ri.return_id
                     WHERE r.order_id = ? AND ri.order_item_id = ? AND r.status NOT IN ('REJECTED', 'CANCELLED')
-                    """, Integer.class, request.orderId(), requested.orderItemId());
+                    """, request.orderId(), requested.orderItemId());
             if (alreadyReturned != null && alreadyReturned + requested.quantity() > orderedQty) {
                 throw new ApiException(HttpStatus.CONFLICT, "RETURN_QUANTITY_EXCEEDED",
                         "Return quantity exceeds the remaining returnable quantity.");
@@ -221,21 +225,28 @@ public class ReturnsRepository {
                     parseUuid(orderItem.get("productId")), requested.categoryId(), requested.quantity(),
                     orderedQty, lineTotal, policy.id(), policy.version(), refundAmount));
         }
-        jdbc.update("""
+        em.createNativeQuery("""
                 INSERT INTO returns (id, return_reference, order_id, order_number, user_id, status, return_method,
                     pickup_address, reason, policy_id, policy_version, created_at, updated_at)
                 VALUES (?, ?, ?, ?, ?, 'REQUESTED', ?, ?, ?, ?, ?, NOW(), NOW())
-                """, returnId, returnReference, request.orderId(), String.valueOf(order.get("orderNumber")),
-                userId, method, blankToNull(request.pickupAddress()), request.reason().trim(),
-                headerPolicy.id(), headerPolicy.version());
+                """)
+                .setParameter(1, returnId).setParameter(2, returnReference).setParameter(3, request.orderId())
+                .setParameter(4, String.valueOf(order.get("orderNumber"))).setParameter(5, userId)
+                .setParameter(6, method).setParameter(7, blankToNull(request.pickupAddress()))
+                .setParameter(8, request.reason().trim()).setParameter(9, headerPolicy.id())
+                .setParameter(10, headerPolicy.version()).executeUpdate();
         for (ReturnItemPlan plan : plans) {
-            jdbc.update("""
+            em.createNativeQuery("""
                     INSERT INTO return_items (id, return_id, order_item_id, product_id, category_id, quantity,
                         order_quantity, line_total, policy_id, policy_version, refund_amount)
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """, plan.id(), returnId, plan.orderItemId(), plan.productId(), plan.categoryId(),
-                    plan.quantity(), plan.orderQuantity(), plan.lineTotal(), plan.policyId(), plan.policyVersion(),
-                    plan.refundAmount());
+                    """)
+                    .setParameter(1, plan.id()).setParameter(2, returnId).setParameter(3, plan.orderItemId())
+                    .setParameter(4, plan.productId()).setParameter(5, plan.categoryId())
+                    .setParameter(6, plan.quantity()).setParameter(7, plan.orderQuantity())
+                    .setParameter(8, plan.lineTotal()).setParameter(9, plan.policyId())
+                    .setParameter(10, plan.policyVersion()).setParameter(11, plan.refundAmount())
+                    .executeUpdate();
         }
         notificationService.notifyBuyer(userId, "RETURNS", "RETURN_REQUESTED", "Return request received",
                 "Your return request " + returnReference + " was received and is awaiting inspection.",
@@ -247,11 +258,12 @@ public class ReturnsRepository {
     public Map<String, Object> listOwn(UUID userId, int page, int size) {
         int safeSize = Math.max(1, Math.min(size, 100));
         int safePage = Math.max(0, page);
-        Long total = jdbc.queryForObject("SELECT COUNT(*) FROM returns WHERE user_id = ?", Long.class, userId);
+        Long total = singleLong("SELECT COUNT(*) FROM returns WHERE user_id = ?", userId);
         long totalElements = total == null ? 0 : total;
-        List<ReturnSummary> content = jdbc.query("""
-                SELECT * FROM returns WHERE user_id = ? ORDER BY created_at DESC LIMIT ? OFFSET ?
-                """, (rs, n) -> mapSummary(rs), userId, safeSize, safePage * safeSize);
+        List<Tuple> rows = queryTuples("SELECT * FROM returns WHERE user_id = ? ORDER BY created_at DESC LIMIT ? OFFSET ?",
+                userId, safeSize, safePage * safeSize);
+        List<ReturnSummary> content = new ArrayList<>();
+        for (Tuple t : rows) content.add(mapSummary(t));
         return page(content, safePage, safeSize, totalElements);
     }
 
@@ -269,14 +281,16 @@ public class ReturnsRepository {
             where.append(" AND order_id = ?");
             params.add(orderId);
         }
-        Long total = jdbc.queryForObject("SELECT COUNT(*) FROM returns" + where, Long.class, params.toArray());
+        Long total = singleLong("SELECT COUNT(*) FROM returns" + where, params.toArray());
         long totalElements = total == null ? 0 : total;
         List<Object> pageParams = new ArrayList<>(params);
         pageParams.add(safeSize);
         pageParams.add(safePage * safeSize);
-        List<ReturnSummary> content = jdbc.query(
+        List<Tuple> rows = queryTuples(
                 "SELECT * FROM returns" + where + " ORDER BY created_at DESC LIMIT ? OFFSET ?",
-                (rs, n) -> mapSummary(rs), pageParams.toArray());
+                pageParams.toArray());
+        List<ReturnSummary> content = new ArrayList<>();
+        for (Tuple t : rows) content.add(mapSummary(t));
         return page(content, safePage, safeSize, totalElements);
     }
 
@@ -297,7 +311,8 @@ public class ReturnsRepository {
             throw new ApiException(HttpStatus.CONFLICT, "RETURN_NOT_CANCELLABLE",
                     "Return cannot be cancelled in status " + current.status() + ".");
         }
-        jdbc.update("UPDATE returns SET status = 'CANCELLED', updated_at = NOW() WHERE id = ?", returnId);
+        em.createNativeQuery("UPDATE returns SET status = 'CANCELLED', updated_at = NOW() WHERE id = ?")
+                .setParameter(1, returnId).executeUpdate();
         return getReturn(returnId, userId);
     }
 
@@ -313,11 +328,12 @@ public class ReturnsRepository {
         }
         LocalDate pickupDate = request.pickupScheduledAt().toInstant()
                 .atZone(java.time.ZoneOffset.UTC).toLocalDate();
-        jdbc.update("""
+        em.createNativeQuery("""
                 UPDATE returns SET status = 'PICKUP_SCHEDULED', pickup_scheduled_at = ?, pickup_address = COALESCE(?, pickup_address),
                     updated_at = NOW() WHERE id = ?
-                """, Timestamp.from(request.pickupScheduledAt().toInstant()), blankToNull(request.pickupAddress()),
-                returnId);
+                """)
+                .setParameter(1, Timestamp.from(request.pickupScheduledAt().toInstant()))
+                .setParameter(2, blankToNull(request.pickupAddress())).setParameter(3, returnId).executeUpdate();
         notificationService.notifyBuyer(current.userId(), "RETURNS", "RETURN_PICKUP_SCHEDULED",
                 "Return pickup scheduled", "Pickup for return " + current.returnReference() + " is scheduled on "
                         + pickupDate + ".", "RETURN", returnId, false, null, null, "return-pickup:" + returnId + ":" + pickupDate);
@@ -331,7 +347,8 @@ public class ReturnsRepository {
             throw new ApiException(HttpStatus.CONFLICT, "INVALID_RETURN_TRANSITION",
                     "Return cannot be marked received in status " + current.status() + ".");
         }
-        jdbc.update("UPDATE returns SET status = 'INSPECTION_PENDING', updated_at = NOW() WHERE id = ?", returnId);
+        em.createNativeQuery("UPDATE returns SET status = 'INSPECTION_PENDING', updated_at = NOW() WHERE id = ?")
+                .setParameter(1, returnId).executeUpdate();
         return getReturn(returnId, null);
     }
 
@@ -349,19 +366,24 @@ public class ReturnsRepository {
                     "Outcome must be PASSED, FAILED or NEEDS_FURTHER_REVIEW.");
         }
         UUID inspectionId = UUID.randomUUID();
-        jdbc.update("""
+        em.createNativeQuery("""
                 INSERT INTO return_inspections (id, return_id, inspector_id, outcome, notes, inspected_at)
                 VALUES (?, ?, ?, ?, ?, NOW())
-                """, inspectionId, returnId, actorId, outcome, blankToNull(request.notes()));
-        jdbc.update("""
+                """)
+                .setParameter(1, inspectionId).setParameter(2, returnId).setParameter(3, actorId)
+                .setParameter(4, outcome).setParameter(5, blankToNull(request.notes())).executeUpdate();
+        em.createNativeQuery("""
                 UPDATE return_items SET inspection_result = ?, inspection_note = ? WHERE return_id = ?
-                """, outcome, blankToNull(request.notes()), returnId);
+                """)
+                .setParameter(1, outcome).setParameter(2, blankToNull(request.notes()))
+                .setParameter(3, returnId).executeUpdate();
         String newStatus = switch (outcome) {
             case "PASSED" -> "INSPECTION_PASSED";
             case "FAILED" -> "INSPECTION_FAILED";
             default -> "NEEDS_FURTHER_REVIEW";
         };
-        jdbc.update("UPDATE returns SET status = ?, updated_at = NOW() WHERE id = ?", newStatus, returnId);
+        em.createNativeQuery("UPDATE returns SET status = ?, updated_at = NOW() WHERE id = ?")
+                .setParameter(1, newStatus).setParameter(2, returnId).executeUpdate();
         notificationService.notifyBuyer(current.userId(), "RETURNS", "RETURN_INSPECTED",
                 "Return inspection completed", "Inspection result for return " + current.returnReference()
                         + ": " + outcome + ".", "RETURN", returnId, false, null, null,
@@ -387,18 +409,20 @@ public class ReturnsRepository {
                 throw new ApiException(HttpStatus.CONFLICT, "INSPECTION_REQUIRED",
                         "Return can be approved only after a PASSED physical inspection.");
             }
-            BigDecimal refundAmount = jdbc.queryForObject(
-                    "SELECT COALESCE(SUM(refund_amount), 0) FROM return_items WHERE return_id = ?",
-                    BigDecimal.class, returnId);
+            BigDecimal refundAmount = singleBigDecimal("SELECT COALESCE(SUM(refund_amount), 0) FROM return_items WHERE return_id = ?",
+                    returnId);
             if (refundAmount == null) {
                 refundAmount = BigDecimal.ZERO;
             }
-            jdbc.update("""
+            em.createNativeQuery("""
                     INSERT INTO return_refunds (id, return_id, amount, status, requested_at)
                     VALUES (?, ?, ?, 'PENDING', NOW())
                     ON CONFLICT (return_id) DO UPDATE SET amount = EXCLUDED.amount
-                    """, UUID.randomUUID(), returnId, refundAmount.setScale(2, RoundingMode.HALF_UP));
-            jdbc.update("UPDATE returns SET status = 'APPROVED', updated_at = NOW() WHERE id = ?", returnId);
+                    """)
+                    .setParameter(1, UUID.randomUUID()).setParameter(2, returnId)
+                    .setParameter(3, refundAmount.setScale(2, RoundingMode.HALF_UP)).executeUpdate();
+            em.createNativeQuery("UPDATE returns SET status = 'APPROVED', updated_at = NOW() WHERE id = ?")
+                    .setParameter(1, returnId).executeUpdate();
             notificationService.notifyBuyer(current.userId(), "RETURNS", "RETURN_APPROVED",
                     "Return approved", "Your return " + current.returnReference() + " was approved. Refund amount: "
                             + refundAmount + ".", "RETURN", returnId, false, null, null, "return-approved:" + returnId);
@@ -407,7 +431,8 @@ public class ReturnsRepository {
                 throw new ApiException(HttpStatus.CONFLICT, "REFUND_ALREADY_COMPLETED",
                         "Return cannot be rejected after refund completion.");
             }
-            jdbc.update("UPDATE returns SET status = 'REJECTED', updated_at = NOW() WHERE id = ?", returnId);
+            em.createNativeQuery("UPDATE returns SET status = 'REJECTED', updated_at = NOW() WHERE id = ?")
+                    .setParameter(1, returnId).executeUpdate();
             notificationService.notifyBuyer(current.userId(), "RETURNS", "RETURN_REJECTED",
                     "Return rejected", "Your return " + current.returnReference() + " was rejected after inspection.",
                     "RETURN", returnId, false, null, null, "return-rejected:" + returnId);
@@ -421,20 +446,33 @@ public class ReturnsRepository {
             throw new ApiException(HttpStatus.CONFLICT, "REFUND_NOT_READY",
                     "Return must be approved before refund processing.");
         }
-        List<Map<String, Object>> refundRows = jdbc.queryForList(
-                "SELECT * FROM return_refunds WHERE return_id = ?", returnId);
-        if (refundRows.isEmpty()) {
+        List<Tuple> refundRows = queryTuples("SELECT * FROM return_refunds WHERE return_id = ?", returnId);
+        List<Map<String, Object>> refundMaps = new ArrayList<>();
+        for (Tuple t : refundRows) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("id", t.get("id", UUID.class));
+            row.put("paymentId", t.get("payment_id", UUID.class));
+            row.put("refundId", t.get("refund_id", UUID.class));
+            row.put("refundReference", t.get("refund_reference", String.class));
+            row.put("amount", t.get("amount", BigDecimal.class));
+            row.put("status", t.get("status", String.class));
+            row.put("failureReason", t.get("failure_reason", String.class));
+            row.put("requestedAt", toInstant(t.get("requested_at")));
+            row.put("completedAt", toInstant(t.get("completed_at")));
+            refundMaps.add(row);
+        }
+        if (refundMaps.isEmpty()) {
             throw new ApiException(HttpStatus.CONFLICT, "REFUND_NOT_FOUND",
                     "No refund record exists for this return.");
         }
-        Map<String, Object> refundRow = refundRows.get(0);
+        Map<String, Object> refundRow = refundMaps.get(0);
         String existingStatus = String.valueOf(refundRow.get("status"));
         if ("COMPLETED".equals(existingStatus)) {
             return current;
         }
         BigDecimal amount = decimalValue(refundRow.get("amount"));
         try {
-            Map<String, Object> response = paymentClient.createRefund(parseUuid(refundRow.get("payment_id")),
+            Map<String, Object> response = paymentClient.createRefund(parseUuid(refundRow.get("paymentId")),
                     current.orderId(), amount, "Return " + current.returnReference(),
                     "return:" + returnId, actorId);
             UUID paymentId = parseUuid(response.get("paymentId"));
@@ -444,14 +482,19 @@ public class ReturnsRepository {
             String status = response.get("status") == null ? "PROCESSING"
                     : String.valueOf(response.get("status")).toUpperCase(Locale.ROOT);
             String completed = "COMPLETED".equals(status) ? "COMPLETED" : "PROCESSING";
-            jdbc.update("""
+            em.createNativeQuery("""
                     UPDATE return_refunds SET payment_id = ?, refund_id = ?, refund_reference = ?, status = ?,
                         completed_at = CASE WHEN ? = 'COMPLETED' THEN NOW() ELSE completed_at END
                     WHERE return_id = ?
-                    """, paymentId, refundId, refundReference, completed, completed, returnId);
-            jdbc.update("""
+                    """)
+                    .setParameter(1, paymentId).setParameter(2, refundId).setParameter(3, refundReference)
+                    .setParameter(4, completed).setParameter(5, completed).setParameter(6, returnId)
+                    .executeUpdate();
+            em.createNativeQuery("""
                     UPDATE returns SET status = ?, updated_at = NOW() WHERE id = ?
-                    """, "COMPLETED".equals(completed) ? "COMPLETED" : "REFUND_PROCESSING", returnId);
+                    """)
+                    .setParameter(1, "COMPLETED".equals(completed) ? "COMPLETED" : "REFUND_PROCESSING")
+                    .setParameter(2, returnId).executeUpdate();
             if ("COMPLETED".equals(completed)) {
                 notificationService.notifyBuyer(current.userId(), "RETURNS", "RETURN_REFUNDED",
                         "Return refund completed", "Refund of " + amount + " for return "
@@ -459,56 +502,65 @@ public class ReturnsRepository {
                         null, null, "return-refunded:" + returnId);
             }
         } catch (RuntimeException ex) {
-            jdbc.update("""
+            em.createNativeQuery("""
                     UPDATE return_refunds SET status = 'FAILED', failure_reason = ?
                     WHERE return_id = ?
-                    """, "Payment refund request failed.", returnId);
-            jdbc.update("UPDATE returns SET updated_at = NOW() WHERE id = ?", returnId);
+                    """)
+                    .setParameter(1, "Payment refund request failed.").setParameter(2, returnId)
+                    .executeUpdate();
+            em.createNativeQuery("UPDATE returns SET updated_at = NOW() WHERE id = ?")
+                    .setParameter(1, returnId).executeUpdate();
             throw ex;
         }
         return getReturn(returnId, null);
     }
 
     private ReturnDetail getReturn(UUID returnId, UUID ownerFilter) {
-        List<ReturnDetail> rows = jdbc.query("SELECT * FROM returns WHERE id = ?",
-                (rs, n) -> mapDetail(rs), returnId);
+        List<Tuple> rows = queryTuples("SELECT * FROM returns WHERE id = ?", returnId);
         if (rows.isEmpty()) {
             throw new ApiException(HttpStatus.NOT_FOUND, "RETURN_NOT_FOUND", "Return was not found.");
         }
-        ReturnDetail detail = rows.get(0);
+        Tuple t = rows.get(0);
+        ReturnDetail detail = mapDetail(t);
         if (ownerFilter != null && !detail.userId().equals(ownerFilter)) {
             throw new ApiException(HttpStatus.NOT_FOUND, "RETURN_NOT_FOUND", "Return was not found.");
         }
-        List<ReturnItemResponse> items = jdbc.query("""
-                SELECT * FROM return_items WHERE return_id = ? ORDER BY id
-                """, (rs, n) -> new ReturnItemResponse(
-                rs.getObject("id", UUID.class), rs.getObject("order_item_id", UUID.class),
-                rs.getObject("product_id", UUID.class), rs.getObject("category_id", UUID.class),
-                rs.getInt("quantity"), rs.getInt("order_quantity"), rs.getBigDecimal("line_total"),
-                rs.getObject("policy_id", UUID.class), rs.getInt("policy_version"),
-                rs.getString("inspection_result"), rs.getString("inspection_note"),
-                rs.getBigDecimal("refund_amount")), returnId);
-        List<InspectionResponse> inspections = jdbc.query("""
-                SELECT * FROM return_inspections WHERE return_id = ? ORDER BY inspected_at DESC
-                """, (rs, n) -> new InspectionResponse(
-                rs.getObject("id", UUID.class), rs.getObject("inspector_id", UUID.class),
-                rs.getString("outcome"), rs.getString("notes"),
-                toInstant(rs.getTimestamp("inspected_at"))), returnId);
-        List<Map<String, Object>> refunds = jdbc.query("""
-                SELECT * FROM return_refunds WHERE return_id = ?
-                """, (rs, n) -> {
+        List<Tuple> itemRows = queryTuples("SELECT * FROM return_items WHERE return_id = ? ORDER BY id", returnId);
+        List<ReturnItemResponse> items = new ArrayList<>();
+        for (Tuple ir : itemRows) {
+            items.add(new ReturnItemResponse(
+                    ir.get("id", UUID.class), ir.get("order_item_id", UUID.class),
+                    ir.get("product_id", UUID.class), ir.get("category_id", UUID.class),
+                    ((Number) ir.get("quantity")).intValue(), ((Number) ir.get("order_quantity")).intValue(),
+                    ir.get("line_total", BigDecimal.class), ir.get("policy_id", UUID.class),
+                    ((Number) ir.get("policy_version")).intValue(),
+                    ir.get("inspection_result", String.class), ir.get("inspection_note", String.class),
+                    ir.get("refund_amount", BigDecimal.class)));
+        }
+        List<Tuple> inspRows = queryTuples("SELECT * FROM return_inspections WHERE return_id = ? ORDER BY inspected_at DESC",
+                returnId);
+        List<InspectionResponse> inspections = new ArrayList<>();
+        for (Tuple ir : inspRows) {
+            inspections.add(new InspectionResponse(
+                    ir.get("id", UUID.class), ir.get("inspector_id", UUID.class),
+                    ir.get("outcome", String.class), ir.get("notes", String.class),
+                    toInstant(ir.get("inspected_at"))));
+        }
+        List<Tuple> refundRows = queryTuples("SELECT * FROM return_refunds WHERE return_id = ?", returnId);
+        List<Map<String, Object>> refunds = new ArrayList<>();
+        for (Tuple ir : refundRows) {
             Map<String, Object> row = new LinkedHashMap<>();
-            row.put("id", rs.getObject("id", UUID.class));
-            row.put("paymentId", rs.getObject("payment_id", UUID.class));
-            row.put("refundId", rs.getObject("refund_id", UUID.class));
-            row.put("refundReference", rs.getString("refund_reference"));
-            row.put("amount", rs.getBigDecimal("amount"));
-            row.put("status", rs.getString("status"));
-            row.put("failureReason", rs.getString("failure_reason"));
-            row.put("requestedAt", toInstant(rs.getTimestamp("requested_at")));
-            row.put("completedAt", toInstant(rs.getTimestamp("completed_at")));
-            return row;
-        }, returnId);
+            row.put("id", ir.get("id", UUID.class));
+            row.put("paymentId", ir.get("payment_id", UUID.class));
+            row.put("refundId", ir.get("refund_id", UUID.class));
+            row.put("refundReference", ir.get("refund_reference", String.class));
+            row.put("amount", ir.get("amount", BigDecimal.class));
+            row.put("status", ir.get("status", String.class));
+            row.put("failureReason", ir.get("failure_reason", String.class));
+            row.put("requestedAt", toInstant(ir.get("requested_at")));
+            row.put("completedAt", toInstant(ir.get("completed_at")));
+            refunds.add(row);
+        }
         return new ReturnDetail(detail.id(), detail.returnReference(), detail.orderId(), detail.orderNumber(),
                 detail.userId(), detail.status(), detail.returnMethod(), detail.pickupAddress(),
                 detail.pickupScheduledAt(), detail.reason(), detail.policyId(), detail.policyVersion(),
@@ -517,27 +569,33 @@ public class ReturnsRepository {
     }
 
     private PolicyRow findPolicy(UUID categoryId, LocalDate date) {
-        List<PolicyRow> rows = jdbc.query("""
+        List<Tuple> rows = queryTuples("""
                 SELECT * FROM return_policies
                 WHERE category_id = ? AND active = TRUE AND effective_from <= ?
                   AND (effective_to IS NULL OR effective_to >= ?)
                 ORDER BY effective_from DESC, version DESC LIMIT 1
-                """, (rs, n) -> mapPolicyRow(rs), categoryId, date, date);
-        return rows.isEmpty() ? null : rows.get(0);
+                """, categoryId, date, date);
+        if (rows.isEmpty()) return null;
+        return mapPolicyRow(rows.get(0));
     }
 
-    private PolicyRow mapPolicyRow(ResultSet rs) throws SQLException {
-        return new PolicyRow(rs.getObject("id", UUID.class), rs.getObject("category_id", UUID.class),
-                rs.getInt("version"), rs.getObject("effective_from", LocalDate.class),
-                rs.getObject("effective_to", LocalDate.class), rs.getInt("return_window_days"),
-                rs.getBoolean("full_refund_allowed"), rs.getBoolean("partial_refund_allowed"),
-                rs.getBigDecimal("restocking_fee_percent"), rs.getString("policy_text"),
-                rs.getBoolean("active"), rs.getObject("created_by", UUID.class),
-                toInstant(rs.getTimestamp("created_at")));
+    private PolicyRow mapPolicyRow(Tuple t) {
+        Object ef = t.get("effective_from");
+        Object et = t.get("effective_to");
+        LocalDate effFrom = ef instanceof LocalDate ld ? ld : ef instanceof java.sql.Date sd ? sd.toLocalDate() : null;
+        LocalDate effTo = et instanceof LocalDate ld ? ld : et instanceof java.sql.Date sd ? sd.toLocalDate() : null;
+        return new PolicyRow(t.get("id", UUID.class), t.get("category_id", UUID.class),
+                ((Number) t.get("version")).intValue(), effFrom, effTo,
+                ((Number) t.get("return_window_days")).intValue(),
+                Boolean.TRUE.equals(t.get("full_refund_allowed")),
+                Boolean.TRUE.equals(t.get("partial_refund_allowed")),
+                t.get("restocking_fee_percent", BigDecimal.class),
+                t.get("policy_text", String.class), Boolean.TRUE.equals(t.get("active")),
+                t.get("created_by", UUID.class), toInstant(t.get("created_at")));
     }
 
-    private ReturnPolicyResponse mapPolicy(ResultSet rs) throws SQLException {
-        return toPolicyResponse(mapPolicyRow(rs));
+    private ReturnPolicyResponse mapPolicy(Tuple t) {
+        return toPolicyResponse(mapPolicyRow(t));
     }
 
     private ReturnPolicyResponse toPolicyResponse(PolicyRow row) {
@@ -546,22 +604,24 @@ public class ReturnsRepository {
                 row.restockingFeePercent(), row.policyText(), row.active(), row.createdBy(), row.createdAt());
     }
 
-    private ReturnSummary mapSummary(ResultSet rs) throws SQLException {
-        return new ReturnSummary(rs.getObject("id", UUID.class), rs.getString("return_reference"),
-                rs.getObject("order_id", UUID.class), rs.getString("order_number"),
-                rs.getObject("user_id", UUID.class), rs.getString("status"), rs.getString("return_method"),
-                rs.getString("reason"), toInstant(rs.getTimestamp("created_at")),
-                toInstant(rs.getTimestamp("updated_at")));
+    private ReturnSummary mapSummary(Tuple t) {
+        return new ReturnSummary(t.get("id", UUID.class), t.get("return_reference", String.class),
+                t.get("order_id", UUID.class), t.get("order_number", String.class),
+                t.get("user_id", UUID.class), t.get("status", String.class),
+                t.get("return_method", String.class), t.get("reason", String.class),
+                toInstant(t.get("created_at")), toInstant(t.get("updated_at")));
     }
 
-    private ReturnDetail mapDetail(ResultSet rs) throws SQLException {
-        return new ReturnDetail(rs.getObject("id", UUID.class), rs.getString("return_reference"),
-                rs.getObject("order_id", UUID.class), rs.getString("order_number"),
-                rs.getObject("user_id", UUID.class), rs.getString("status"), rs.getString("return_method"),
-                rs.getString("pickup_address"), toInstant(rs.getTimestamp("pickup_scheduled_at")),
-                rs.getString("reason"), rs.getObject("policy_id", UUID.class), rs.getObject("policy_version", Integer.class),
-                toInstant(rs.getTimestamp("created_at")), toInstant(rs.getTimestamp("updated_at")),
-                List.of(), List.of(), null);
+    private ReturnDetail mapDetail(Tuple t) {
+        Object pv = t.get("policy_version");
+        Integer policyVersion = pv == null ? null : ((Number) pv).intValue();
+        return new ReturnDetail(t.get("id", UUID.class), t.get("return_reference", String.class),
+                t.get("order_id", UUID.class), t.get("order_number", String.class),
+                t.get("user_id", UUID.class), t.get("status", String.class),
+                t.get("return_method", String.class), t.get("pickup_address", String.class),
+                toInstant(t.get("pickup_scheduled_at")), t.get("reason", String.class),
+                t.get("policy_id", UUID.class), policyVersion, toInstant(t.get("created_at")),
+                toInstant(t.get("updated_at")), List.of(), List.of(), null);
     }
 
     private Map<String, Object> page(Object content, int page, int size, long total) {
@@ -669,6 +729,36 @@ public class ReturnsRepository {
                 return null;
             }
         }
+    }
+
+    private int singleInt(String sql, Object... params) {
+        Query q = em.createNativeQuery(sql);
+        for (int i = 0; i < params.length; i++) q.setParameter(i + 1, params[i]);
+        Object c = q.getSingleResult();
+        return c == null ? 0 : ((Number) c).intValue();
+    }
+
+    private long singleLong(String sql, Object... params) {
+        Query q = em.createNativeQuery(sql);
+        for (int i = 0; i < params.length; i++) q.setParameter(i + 1, params[i]);
+        Object c = q.getSingleResult();
+        return c == null ? 0L : ((Number) c).longValue();
+    }
+
+    private BigDecimal singleBigDecimal(String sql, Object... params) {
+        Query q = em.createNativeQuery(sql);
+        for (int i = 0; i < params.length; i++) q.setParameter(i + 1, params[i]);
+        Object c = q.getSingleResult();
+        if (c == null) return BigDecimal.ZERO;
+        if (c instanceof BigDecimal bd) return bd;
+        return new BigDecimal(String.valueOf(c));
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<Tuple> queryTuples(String sql, Object... params) {
+        Query q = em.createNativeQuery(sql, Tuple.class);
+        for (int i = 0; i < params.length; i++) q.setParameter(i + 1, params[i]);
+        return q.getResultList();
     }
 
     private record PolicyRow(UUID id, UUID categoryId, int version, LocalDate effectiveFrom, LocalDate effectiveTo,

@@ -10,6 +10,7 @@ import com.revocart.identity.entity.IdentityAuditLog;
 import com.revocart.identity.entity.Permission;
 import com.revocart.identity.entity.Role;
 import com.revocart.identity.entity.UserAccount;
+import com.revocart.identity.security.TokenRevocationService;
 import com.revocart.identity.entity.UserPermission;
 import com.revocart.identity.entity.UserRole;
 import com.revocart.identity.event.producer.OutboxService;
@@ -56,6 +57,7 @@ public class AdminIdentityServiceImpl implements AdminIdentityService {
     private final IdentityMapper identityMapper;
     private final AdminLockoutGuard adminLockoutGuard;
     private final IdentityAuditRecorder identityAuditRecorder;
+    private final TokenRevocationService tokenRevocationService;
 
     public AdminIdentityServiceImpl(UserAccountRepository userAccountRepository,
                                     RoleRepository roleRepository,
@@ -68,7 +70,8 @@ public class AdminIdentityServiceImpl implements AdminIdentityService {
                                     PasswordEncoder passwordEncoder,
                                     IdentityMapper identityMapper,
                                     AdminLockoutGuard adminLockoutGuard,
-                                    IdentityAuditRecorder identityAuditRecorder) {
+                                    IdentityAuditRecorder identityAuditRecorder,
+                                    TokenRevocationService tokenRevocationService) {
         this.userAccountRepository = userAccountRepository;
         this.roleRepository = roleRepository;
         this.userRoleRepository = userRoleRepository;
@@ -81,6 +84,7 @@ public class AdminIdentityServiceImpl implements AdminIdentityService {
         this.identityMapper = identityMapper;
         this.adminLockoutGuard = adminLockoutGuard;
         this.identityAuditRecorder = identityAuditRecorder;
+        this.tokenRevocationService = tokenRevocationService;
     }
 
     @Override
@@ -164,6 +168,9 @@ public class AdminIdentityServiceImpl implements AdminIdentityService {
         user.setTokenVersion(user.getTokenVersion() + 1);
         userAccountRepository.save(user);
         refreshSessionRepository.revokeAllForUser(targetUserId, Instant.now());
+        if (tokenRevocationService != null) {
+            tokenRevocationService.publishTokenVersion(targetUserId, user.getTokenVersion());
+        }
 
         recordAudit(adminId, targetUserId, "USER_PERMISSIONS_UPDATED",
                 Map.of("tokenVersion", user.getTokenVersion()));
@@ -211,6 +218,9 @@ public class AdminIdentityServiceImpl implements AdminIdentityService {
         if (removesAdministratorAccess) {
             user.setTokenVersion(user.getTokenVersion() + 1);
             refreshSessionRepository.revokeAllForUser(targetUserId, Instant.now());
+            if (tokenRevocationService != null) {
+                tokenRevocationService.publishTokenVersion(targetUserId, user.getTokenVersion());
+            }
         }
         userAccountRepository.saveAndFlush(user);
 

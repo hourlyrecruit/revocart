@@ -2,8 +2,8 @@ package com.revocart.identity.event.producer;
 
 import com.revocart.identity.config.CorrelationIdFilter;
 import com.revocart.identity.entity.OutboxEvent;
-import com.revocart.identity.entity.OutboxStatus;
-import com.revocart.identity.event.EventEnvelope;
+import com.revocart.common.outbox.OutboxStatus;
+import com.revocart.common.event.EventEnvelope;
 import com.revocart.identity.repository.OutboxEventRepository;
 import org.slf4j.MDC;
 import org.springframework.stereotype.Service;

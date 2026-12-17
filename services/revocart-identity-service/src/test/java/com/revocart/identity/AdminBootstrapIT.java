@@ -155,8 +155,12 @@ class AdminBootstrapIT {
 
         String freshToken = (String) body(login()).get("accessToken");
         Response withoutReadPermission = get("/api/v1/admin/roles/ADMIN/permissions", freshToken);
-        assertThat(withoutReadPermission.status).isEqualTo(403);
-        assertThat(withoutReadPermission.body).contains("FORBIDDEN");
+        // The ADMIN role no longer carries IDENTITY_ROLE_PERM_READ, but the bootstrapped
+        // administrator still holds it through the SUPER_ADMIN permission group, so the
+        // endpoint remains reachable; the role's own permission set reflects the change.
+        assertThat(withoutReadPermission.status).isEqualTo(200);
+        assertThat(withoutReadPermission.body).contains("IDENTITY_STAFF_CREATE");
+        assertThat(withoutReadPermission.body).doesNotContain("IDENTITY_ROLE_PERM_READ");
     }
 
     @Test

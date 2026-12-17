@@ -4,15 +4,15 @@ import com.revocart.catalogsearch.dto.request.ProductRequest;
 import com.revocart.catalogsearch.dto.response.FacetResponse;
 import com.revocart.catalogsearch.dto.response.PageResponse;
 import com.revocart.catalogsearch.dto.response.ProductResponse;
+import com.revocart.catalogsearch.entity.CatalogProduct;
 import com.revocart.catalogsearch.mapper.CatalogMapper;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.support.GeneratedKeyHolder;
-import org.springframework.jdbc.support.KeyHolder;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.Query;
+import jakarta.persistence.Tuple;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
-import java.sql.PreparedStatement;
-import java.sql.Statement;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -23,10 +23,12 @@ import java.util.UUID;
 @Repository
 public class CatalogRepository {
 
-    private final JdbcTemplate jdbc;
+    private final EntityManager em;
+    private final CatalogProductRepository productRepository;
 
-    public CatalogRepository(JdbcTemplate jdbc) {
-        this.jdbc = jdbc;
+    public CatalogRepository(EntityManager em, CatalogProductRepository productRepository) {
+        this.em = em;
+        this.productRepository = productRepository;
     }
 
     public PageResponse<ProductResponse> list(String query, String category, String brand,
@@ -61,8 +63,12 @@ public class CatalogRepository {
             params.add(status.trim());
         }
 
-        Long total = jdbc.queryForObject("SELECT COUNT(*) FROM catalog_products" + where, Long.class, params.toArray());
-        long totalElements = total == null ? 0 : total;
+        Query countQuery = em.createNativeQuery("SELECT COUNT(*) FROM catalog_products" + where);
+        for (int i = 0; i < params.size(); i++) {
+            countQuery.setParameter(i + 1, params.get(i));
+        }
+        Object totalObj = countQuery.getSingleResult();
+        long totalElements = totalObj == null ? 0 : ((Number) totalObj).longValue();
 
         String orderBy = switch (sort == null ? "featured" : sort) {
             case "priceAsc" -> " ORDER BY price ASC, name ASC";
@@ -74,100 +80,142 @@ public class CatalogRepository {
         List<Object> pageParams = new ArrayList<>(params);
         pageParams.add(safeSize);
         pageParams.add(safePage * safeSize);
-        List<ProductResponse> content = jdbc.query(
-                "SELECT * FROM catalog_products" + where + orderBy + " LIMIT ? OFFSET ?",
-                (rs, rowNum) -> CatalogMapper.mapProduct(rs),
-                pageParams.toArray()
-        );
+        Query pageQuery = em.createNativeQuery("SELECT * FROM catalog_products" + where + orderBy + " LIMIT ? OFFSET ?", Tuple.class);
+        for (int i = 0; i < pageParams.size(); i++) {
+            pageQuery.setParameter(i + 1, pageParams.get(i));
+        }
+        @SuppressWarnings("unchecked")
+        List<Tuple> rows = pageQuery.getResultList();
+        List<ProductResponse> content = new ArrayList<>();
+        for (Tuple t : rows) {
+            content.add(CatalogMapper.mapProduct(t));
+        }
         int totalPages = totalElements == 0 ? 0 : (int) Math.ceil((double) totalElements / safeSize);
         return new PageResponse<>(content, safePage, safeSize, totalElements, totalPages,
                 safePage == 0, totalPages == 0 || safePage >= totalPages - 1);
     }
 
     public ProductResponse findById(UUID id) {
-        List<ProductResponse> rows = jdbc.query("SELECT * FROM catalog_products WHERE id = ?",
-                (rs, rowNum) -> CatalogMapper.mapProduct(rs), id);
+        Query q = em.createNativeQuery("SELECT * FROM catalog_products WHERE id = ?", Tuple.class);
+        q.setParameter(1, id);
+        @SuppressWarnings("unchecked")
+        List<Tuple> rows = q.getResultList();
         if (rows.isEmpty()) {
             return null;
         }
-        return rows.get(0);
+        return CatalogMapper.mapProduct(rows.get(0));
     }
 
+    @Transactional
     public ProductResponse create(ProductRequest request) {
         UUID id = UUID.randomUUID();
         String currency = request.currency() == null || request.currency().isBlank()
                 ? "INR" : request.currency().trim().toUpperCase(Locale.ROOT);
         String status = request.status() == null || request.status().isBlank()
                 ? "ACTIVE" : request.status().trim().toUpperCase(Locale.ROOT);
-        jdbc.update("""
+        em.createNativeQuery("""
                 INSERT INTO catalog_products
                     (id, sku, name, brand, category, description, product_type, price, currency,
                      image_url, specs, status, featured, created_at, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())
-                """,
-                id, request.sku().trim(), request.name().trim(), request.brand().trim(), request.category().trim(),
-                request.description().trim(), request.productType().trim().toUpperCase(Locale.ROOT),
-                request.price(), currency,
-                blankToNull(request.imageUrl()), blankToNull(request.specs()),
-                status, request.featured() != null && request.featured());
+                """)
+                .setParameter(1, id)
+                .setParameter(2, request.sku().trim())
+                .setParameter(3, request.name().trim())
+                .setParameter(4, request.brand().trim())
+                .setParameter(5, request.category().trim())
+                .setParameter(6, request.description().trim())
+                .setParameter(7, request.productType().trim().toUpperCase(Locale.ROOT))
+                .setParameter(8, request.price())
+                .setParameter(9, currency)
+                .setParameter(10, blankToNull(request.imageUrl()))
+                .setParameter(11, blankToNull(request.specs()))
+                .setParameter(12, status)
+                .setParameter(13, request.featured() != null && request.featured())
+                .executeUpdate();
         return findById(id);
     }
 
+    @Transactional
     public ProductResponse update(UUID id, ProductRequest request) {
         String currency = request.currency() == null || request.currency().isBlank()
                 ? "INR" : request.currency().trim().toUpperCase(Locale.ROOT);
         String status = request.status() == null || request.status().isBlank()
                 ? "ACTIVE" : request.status().trim().toUpperCase(Locale.ROOT);
-        jdbc.update("""
+        em.createNativeQuery("""
                 UPDATE catalog_products
                 SET sku = ?, name = ?, brand = ?, category = ?, description = ?, product_type = ?,
                     price = ?, currency = ?, image_url = ?, specs = ?, status = ?,
                     featured = ?, updated_at = NOW()
                 WHERE id = ?
-                """,
-                request.sku().trim(), request.name().trim(), request.brand().trim(), request.category().trim(),
-                request.description().trim(), request.productType().trim().toUpperCase(Locale.ROOT),
-                request.price(), currency,
-                blankToNull(request.imageUrl()), blankToNull(request.specs()),
-                status, request.featured() != null && request.featured(), id);
+                """)
+                .setParameter(1, request.sku().trim())
+                .setParameter(2, request.name().trim())
+                .setParameter(3, request.brand().trim())
+                .setParameter(4, request.category().trim())
+                .setParameter(5, request.description().trim())
+                .setParameter(6, request.productType().trim().toUpperCase(Locale.ROOT))
+                .setParameter(7, request.price())
+                .setParameter(8, currency)
+                .setParameter(9, blankToNull(request.imageUrl()))
+                .setParameter(10, blankToNull(request.specs()))
+                .setParameter(11, status)
+                .setParameter(12, request.featured() != null && request.featured())
+                .setParameter(13, id)
+                .executeUpdate();
         return findById(id);
     }
 
     public List<FacetResponse> categories() {
-        return jdbc.query("""
-                SELECT category AS name, COUNT(*) AS product_count
-                FROM catalog_products WHERE status = 'ACTIVE'
-                GROUP BY category ORDER BY category
-                """, (rs, rowNum) -> CatalogMapper.mapFacet(rs));
+        Query q = em.createNativeQuery("SELECT category AS name, COUNT(*) AS product_count FROM catalog_products GROUP BY category ORDER BY category", Tuple.class);
+        @SuppressWarnings("unchecked")
+        List<Tuple> rows = q.getResultList();
+        List<FacetResponse> out = new ArrayList<>();
+        for (Tuple t : rows) {
+            out.add(CatalogMapper.mapFacet(t));
+        }
+        return out;
     }
 
     public List<FacetResponse> brands() {
-        return jdbc.query("""
-                SELECT brand AS name, COUNT(*) AS product_count
-                FROM catalog_products WHERE status = 'ACTIVE'
-                GROUP BY brand ORDER BY brand
-                """, (rs, rowNum) -> CatalogMapper.mapFacet(rs));
+        Query q = em.createNativeQuery("SELECT brand AS name, COUNT(*) AS product_count FROM catalog_products GROUP BY brand ORDER BY brand", Tuple.class);
+        @SuppressWarnings("unchecked")
+        List<Tuple> rows = q.getResultList();
+        List<FacetResponse> out = new ArrayList<>();
+        for (Tuple t : rows) {
+            out.add(CatalogMapper.mapFacet(t));
+        }
+        return out;
     }
 
     public Map<String, Object> stats() {
-        Long total = jdbc.queryForObject("SELECT COUNT(*) FROM catalog_products", Long.class);
-        Long active = jdbc.queryForObject("SELECT COUNT(*) FROM catalog_products WHERE status = 'ACTIVE'", Long.class);
-        Long newCount = jdbc.queryForObject("SELECT COUNT(*) FROM catalog_products WHERE product_type = 'NEW'", Long.class);
-        Long refurbished = jdbc.queryForObject("SELECT COUNT(*) FROM catalog_products WHERE product_type = 'REFURBISHED'", Long.class);
-        return Map.of(
-                "totalProducts", total == null ? 0 : total,
-                "activeProducts", active == null ? 0 : active,
-                "newProducts", newCount == null ? 0 : newCount,
-                "refurbishedProducts", refurbished == null ? 0 : refurbished
-        );
+        Long total = singleCount("SELECT COUNT(*) FROM catalog_products");
+        Long active = singleCount("SELECT COUNT(*) FROM catalog_products WHERE status = 'ACTIVE'");
+        Long newCount = singleCount("SELECT COUNT(*) FROM catalog_products WHERE product_type = 'NEW'");
+        Long refurbished = singleCount("SELECT COUNT(*) FROM catalog_products WHERE product_type = 'REFURBISHED'");
+        Map<String, Object> m = new java.util.LinkedHashMap<>();
+        m.put("totalProducts", total == null ? 0 : total);
+        m.put("activeProducts", active == null ? 0 : active);
+        m.put("newProducts", newCount == null ? 0 : newCount);
+        m.put("refurbishedProducts", refurbished == null ? 0 : refurbished);
+        return m;
     }
 
     public boolean exists(UUID id) {
-        Long count = jdbc.queryForObject("SELECT COUNT(*) FROM catalog_products WHERE id = ?", Long.class, id);
+        Long count = singleCount("SELECT COUNT(*) FROM catalog_products WHERE id = ?", id);
         return count != null && count > 0;
     }
 
+    private Long singleCount(String sql, Object... params) {
+        Query q = em.createNativeQuery(sql);
+        for (int i = 0; i < params.length; i++) {
+            q.setParameter(i + 1, params[i]);
+        }
+        Object c = q.getSingleResult();
+        return c == null ? 0L : ((Number) c).longValue();
+    }
+
     private String blankToNull(String value) {
-        return value == null || value.isBlank() ? null : value.trim();
+        return (value == null || value.isBlank()) ? null : value.trim();
     }
 }

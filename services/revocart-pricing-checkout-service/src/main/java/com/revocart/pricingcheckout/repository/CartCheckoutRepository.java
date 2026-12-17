@@ -11,9 +11,11 @@ import com.revocart.pricingcheckout.dto.response.CheckoutPreviewResponse;
 import com.revocart.pricingcheckout.exception.ApiException;
 import com.revocart.pricingcheckout.mapper.CartMapper;
 import com.revocart.pricingcheckout.service.PricingService;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.Query;
+import jakarta.persistence.Tuple;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
@@ -25,6 +27,7 @@ import java.security.MessageDigest;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HexFormat;
@@ -37,7 +40,7 @@ import java.util.UUID;
 @Repository
 public class CartCheckoutRepository {
 
-    private final JdbcTemplate jdbc;
+    private final EntityManager em;
     private final CatalogInternalClient catalogClient;
     private final InventoryInternalClient inventoryClient;
     private final OrderInternalClient orderClient;
@@ -45,14 +48,14 @@ public class CartCheckoutRepository {
     private final ObjectMapper objectMapper;
     private final BigDecimal fallbackShippingFee;
 
-    public CartCheckoutRepository(JdbcTemplate jdbc,
+    public CartCheckoutRepository(EntityManager em,
                                  CatalogInternalClient catalogClient,
                                  InventoryInternalClient inventoryClient,
                                  OrderInternalClient orderClient,
                                  PricingService pricingService,
                                  ObjectMapper objectMapper,
                                  @Value("${revocart.pricing.shipping-fee:0}") BigDecimal shippingFee) {
-        this.jdbc = jdbc;
+        this.em = em;
         this.catalogClient = catalogClient;
         this.inventoryClient = inventoryClient;
         this.orderClient = orderClient;
@@ -80,11 +83,15 @@ public class CartCheckoutRepository {
         int stock = availableUnits(productId);
         UUID cartId = ensureCart(customerId);
 
-        List<Map<String, Object>> existing = jdbc.queryForList(
+        List<Tuple> existingTuples = queryTuples(
                 "SELECT id, quantity FROM cart_items WHERE cart_id = ? AND product_id = ?", cartId, productId);
         int targetQuantity = quantity;
-        if (!existing.isEmpty()) {
-            targetQuantity += toInt(existing.get(0).get("quantity"));
+        UUID existingItemId = null;
+        Integer existingQty = null;
+        if (!existingTuples.isEmpty()) {
+            existingItemId = existingTuples.get(0).get("id", UUID.class);
+            existingQty = ((Number) existingTuples.get(0).get("quantity")).intValue();
+            targetQuantity += existingQty;
         }
         if (targetQuantity > stock) {
             throw new ApiException(HttpStatus.CONFLICT, "INSUFFICIENT_STOCK",
@@ -95,25 +102,41 @@ public class CartCheckoutRepository {
         String currency = product.get("currency") == null ? "INR" : String.valueOf(product.get("currency"));
         UUID categoryId = parseUuid(product.get("categoryId"));
         String hsnSac = product.get("hsnSac") == null ? null : String.valueOf(product.get("hsnSac"));
-        if (existing.isEmpty()) {
-            jdbc.update("""
+        if (existingItemId == null) {
+            em.createNativeQuery("""
                     INSERT INTO cart_items
                         (id, cart_id, product_id, category_id, hsn_sac, sku, name, brand, image_url, product_type,
                          unit_price, currency, quantity, created_at, updated_at)
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())
-                    """,
-                    UUID.randomUUID(), cartId, productId, categoryId, hsnSac,
-                    String.valueOf(product.get("sku")), String.valueOf(product.get("name")),
-                    String.valueOf(product.get("brand")), product.get("imageUrl"),
-                    String.valueOf(product.get("productType")), price, currency, targetQuantity);
+                    """)
+                    .setParameter(1, UUID.randomUUID())
+                    .setParameter(2, cartId)
+                    .setParameter(3, productId)
+                    .setParameter(4, categoryId)
+                    .setParameter(5, hsnSac)
+                    .setParameter(6, String.valueOf(product.get("sku")))
+                    .setParameter(7, String.valueOf(product.get("name")))
+                    .setParameter(8, String.valueOf(product.get("brand")))
+                    .setParameter(9, product.get("imageUrl"))
+                    .setParameter(10, String.valueOf(product.get("productType")))
+                    .setParameter(11, price)
+                    .setParameter(12, currency)
+                    .setParameter(13, targetQuantity)
+                    .executeUpdate();
         } else {
-            UUID itemId = (UUID) existing.get(0).get("id");
-            jdbc.update("""
+            em.createNativeQuery("""
                     UPDATE cart_items
                     SET quantity = ?, unit_price = ?, currency = ?, category_id = COALESCE(?, category_id),
                         updated_at = NOW()
                     WHERE id = ? AND cart_id = ?
-                    """, targetQuantity, price, currency, categoryId, itemId, cartId);
+                    """)
+                    .setParameter(1, targetQuantity)
+                    .setParameter(2, price)
+                    .setParameter(3, currency)
+                    .setParameter(4, categoryId)
+                    .setParameter(5, existingItemId)
+                    .setParameter(6, cartId)
+                    .executeUpdate();
         }
         touchCart(cartId);
         return buildCart(cartId);
@@ -125,12 +148,12 @@ public class CartCheckoutRepository {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_QUANTITY", "Quantity must be between 1 and 20.");
         }
         UUID cartId = ensureCart(customerId);
-        List<Map<String, Object>> rows = jdbc.queryForList(
+        List<Tuple> rows = queryTuples(
                 "SELECT product_id FROM cart_items WHERE id = ? AND cart_id = ?", itemId, cartId);
         if (rows.isEmpty()) {
             throw new ApiException(HttpStatus.NOT_FOUND, "CART_ITEM_NOT_FOUND", "Cart item was not found.");
         }
-        UUID productId = (UUID) rows.get(0).get("product_id");
+        UUID productId = rows.get(0).get("product_id", UUID.class);
         Map<String, Object> product = catalogClient.getProduct(productId);
         if (!"ACTIVE".equalsIgnoreCase(String.valueOf(product.get("status")))) {
             throw new ApiException(HttpStatus.CONFLICT, "PRODUCT_UNAVAILABLE", "Product is not available for purchase.");
@@ -140,10 +163,15 @@ public class CartCheckoutRepository {
             throw new ApiException(HttpStatus.CONFLICT, "INSUFFICIENT_STOCK",
                     "Only " + stock + " unit(s) are available in stock.");
         }
-        jdbc.update("""
+        em.createNativeQuery("""
                 UPDATE cart_items SET quantity = ?, unit_price = ?, updated_at = NOW()
                 WHERE id = ? AND cart_id = ?
-                """, quantity, toDecimal(product.get("price")), itemId, cartId);
+                """)
+                .setParameter(1, quantity)
+                .setParameter(2, toDecimal(product.get("price")))
+                .setParameter(3, itemId)
+                .setParameter(4, cartId)
+                .executeUpdate();
         touchCart(cartId);
         return buildCart(cartId);
     }
@@ -151,7 +179,8 @@ public class CartCheckoutRepository {
     @Transactional
     public CartResponse removeItem(UUID customerId, UUID itemId) {
         UUID cartId = ensureCart(customerId);
-        int deleted = jdbc.update("DELETE FROM cart_items WHERE id = ? AND cart_id = ?", itemId, cartId);
+        int deleted = em.createNativeQuery("DELETE FROM cart_items WHERE id = ? AND cart_id = ?")
+                .setParameter(1, itemId).setParameter(2, cartId).executeUpdate();
         if (deleted == 0) {
             throw new ApiException(HttpStatus.NOT_FOUND, "CART_ITEM_NOT_FOUND", "Cart item was not found.");
         }
@@ -162,7 +191,7 @@ public class CartCheckoutRepository {
     @Transactional
     public CartResponse clearCart(UUID customerId) {
         UUID cartId = ensureCart(customerId);
-        jdbc.update("DELETE FROM cart_items WHERE cart_id = ?", cartId);
+        em.createNativeQuery("DELETE FROM cart_items WHERE cart_id = ?").setParameter(1, cartId).executeUpdate();
         touchCart(cartId);
         return buildCart(cartId);
     }
@@ -197,15 +226,13 @@ public class CartCheckoutRepository {
     }
 
     public Map<String, Object> placeOrder(UUID customerId, CheckoutRequest request, String idempotencyKey) {
-        // idempotency handling (preserved)
         String key = normalizeIdempotencyKey(idempotencyKey);
         UUID idempotencyRowId = null;
         if (key != null) {
-            List<Map<String, Object>> existing = jdbc.queryForList(
-                    "SELECT id, status, order_id, response_payload FROM checkout_idempotency WHERE idempotency_key = ?",
-                    key);
-            if (!existing.isEmpty()) {
-                Map<String, Object> row = existing.get(0);
+            List<Tuple> existingTuples = queryTuples(
+                    "SELECT id, status, order_id, response_payload FROM checkout_idempotency WHERE idempotency_key = ?", key);
+            if (!existingTuples.isEmpty()) {
+                Tuple row = existingTuples.get(0);
                 String status = String.valueOf(row.get("status"));
                 if ("COMPLETED".equals(status)) {
                     String payload = (String) row.get("response_payload");
@@ -228,11 +255,16 @@ public class CartCheckoutRepository {
             }
             idempotencyRowId = UUID.randomUUID();
             String requestHash = requestHash(request);
-            jdbc.update("""
+            em.createNativeQuery("""
                     INSERT INTO checkout_idempotency (id, idempotency_key, customer_id, request_hash, status, created_at, updated_at)
                     VALUES (?, ?, ?, ?, 'IN_PROGRESS', NOW(), NOW())
                     ON CONFLICT (idempotency_key) DO NOTHING
-                    """, idempotencyRowId, key, customerId, requestHash);
+                    """)
+                    .setParameter(1, idempotencyRowId)
+                    .setParameter(2, key)
+                    .setParameter(3, customerId)
+                    .setParameter(4, requestHash)
+                    .executeUpdate();
         }
 
         UUID cartId = findCartId(customerId);
@@ -250,10 +282,9 @@ public class CartCheckoutRepository {
             BigDecimal lineTotal = unitPrice.multiply(BigDecimal.valueOf(item.quantity()))
                     .setScale(2, RoundingMode.HALF_UP);
             UUID categoryId = null;
-            List<UUID> cats = jdbc.query("SELECT category_id FROM cart_items WHERE id = ?",
-                    (rs, n) -> rs.getObject("category_id", UUID.class), item.id());
-            if (!cats.isEmpty()) {
-                categoryId = cats.get(0);
+            List<Tuple> catTuples = queryTuples("SELECT category_id FROM cart_items WHERE id = ?", item.id());
+            if (!catTuples.isEmpty()) {
+                categoryId = catTuples.get(0).get("category_id", UUID.class);
             }
             orderLines.add(new OrderLine(item.productId(), categoryId, item.sku(), item.name(), item.imageUrl(),
                     item.productType(), unitPrice, item.quantity(), lineTotal));
@@ -261,7 +292,6 @@ public class CartCheckoutRepository {
         CheckoutRequest finalRequest = request;
         if ("PICKUP".equals(request.fulfillmentMode()) && request.shippingAddress() == null) {
         }
-        // normalize mode handled in CheckoutRequest compact constructor; ensure mode
         String mode = request.fulfillmentMode() == null || request.fulfillmentMode().isBlank()
                 ? "DELIVERY" : request.fulfillmentMode().trim().toUpperCase(Locale.ROOT);
 
@@ -371,29 +401,32 @@ public class CartCheckoutRepository {
         }
         UUID orderId = parseUuid(order.get("id"));
         pricingService.confirmCoupon(reservationReference, orderId);
-        jdbc.update("DELETE FROM cart_items WHERE cart_id = ?", cartId);
+        em.createNativeQuery("DELETE FROM cart_items WHERE cart_id = ?").setParameter(1, cartId).executeUpdate();
         touchCart(cartId);
         if (idempotencyRowId != null) {
-            jdbc.update("""
+            em.createNativeQuery("""
                     UPDATE checkout_idempotency SET status = 'COMPLETED', order_id = ?, response_payload = ?,
                         updated_at = NOW() WHERE id = ?
-                    """, orderId, objectMapper.writeValueAsString(order), idempotencyRowId);
+                    """)
+                    .setParameter(1, orderId)
+                    .setParameter(2, objectMapper.writeValueAsString(order))
+                    .setParameter(3, idempotencyRowId)
+                    .executeUpdate();
         }
         return order;
     }
 
     private void markIdempotencyFailed(UUID id) {
         if (id != null) {
-            jdbc.update("UPDATE checkout_idempotency SET status = 'FAILED', updated_at = NOW() WHERE id = ?", id);
+            em.createNativeQuery("UPDATE checkout_idempotency SET status = 'FAILED', updated_at = NOW() WHERE id = ?")
+                    .setParameter(1, id).executeUpdate();
         }
     }
 
     private List<PricingService.LineInput> lineInputs(List<CartItemResponse> items) {
         return items.stream().map(item -> {
-            List<UUID> categories = jdbc.query(
-                    "SELECT category_id FROM cart_items WHERE id = ?",
-                    (rs, n) -> rs.getObject("category_id", UUID.class), item.id());
-            UUID categoryId = categories.isEmpty() ? null : categories.get(0);
+            List<Tuple> catTuples = queryTuples("SELECT category_id FROM cart_items WHERE id = ?", item.id());
+            UUID categoryId = catTuples.isEmpty() ? null : catTuples.get(0).get("category_id", UUID.class);
             return new PricingService.LineInput(item.productId(), categoryId, item.sku(), item.name(),
                     item.imageUrl(), item.productType(), item.unitPrice(), item.quantity());
         }).toList();
@@ -407,9 +440,12 @@ public class CartCheckoutRepository {
                 .setScale(2, RoundingMode.HALF_UP);
         int itemCount = items.stream().mapToInt(CartItemResponse::quantity).sum();
         String currency = items.isEmpty() ? "INR" : items.get(0).currency();
-        Timestamp updated = jdbc.queryForObject("SELECT updated_at FROM carts WHERE id = ?", Timestamp.class, cartId);
-        return new CartResponse(cartId, items, itemCount, subtotal, currency,
-                updated == null ? null : updated.toInstant());
+        List<Tuple> updatedTuples = queryTuples("SELECT updated_at FROM carts WHERE id = ?", cartId);
+        Instant updated = null;
+        if (!updatedTuples.isEmpty()) {
+            updated = toInstant(updatedTuples.get(0).get("updated_at"));
+        }
+        return new CartResponse(cartId, items, itemCount, subtotal, currency, updated);
     }
 
     private CartResponse emptyCart() {
@@ -417,10 +453,15 @@ public class CartCheckoutRepository {
     }
 
     private List<CartItemResponse> loadItems(UUID cartId) {
-        return jdbc.query("""
+        List<Tuple> rows = queryTuples("""
                 SELECT id, product_id, sku, name, brand, image_url, product_type, unit_price, currency, quantity
                 FROM cart_items WHERE cart_id = ? ORDER BY created_at ASC
-                """, (rs, rowNum) -> CartMapper.mapCartItem(rs), cartId);
+                """, cartId);
+        List<CartItemResponse> out = new ArrayList<>();
+        for (Tuple t : rows) {
+            out.add(CartMapper.mapCartItem(t));
+        }
+        return out;
     }
 
     private UUID ensureCart(UUID customerId) {
@@ -429,31 +470,26 @@ public class CartCheckoutRepository {
             return existing;
         }
         UUID id = UUID.randomUUID();
-        jdbc.update("INSERT INTO carts (id, customer_id, created_at, updated_at) VALUES (?, ?, NOW(), NOW()) " +
-                "ON CONFLICT (customer_id) DO NOTHING", id, customerId);
+        em.createNativeQuery("INSERT INTO carts (id, customer_id, created_at, updated_at) VALUES (?, ?, NOW(), NOW()) " +
+                "ON CONFLICT (customer_id) DO NOTHING")
+                .setParameter(1, id).setParameter(2, customerId).executeUpdate();
         UUID resolved = findCartId(customerId);
         return resolved != null ? resolved : id;
     }
 
     private UUID findCartId(UUID customerId) {
-        List<UUID> ids = jdbc.query("SELECT id FROM carts WHERE customer_id = ?",
-                (rs, rowNum) -> rs.getObject("id", UUID.class), customerId);
-        return ids.isEmpty() ? null : ids.get(0);
+        List<Tuple> ids = queryTuples("SELECT id FROM carts WHERE customer_id = ?", customerId);
+        if (ids.isEmpty()) return null;
+        return ids.get(0).get("id", UUID.class);
     }
 
     private void touchCart(UUID cartId) {
-        jdbc.update("UPDATE carts SET updated_at = NOW() WHERE id = ?", cartId);
+        em.createNativeQuery("UPDATE carts SET updated_at = NOW() WHERE id = ?").setParameter(1, cartId).executeUpdate();
     }
 
     private int availableUnits(UUID productId) {
         Map<String, Object> availability = inventoryClient.availability(productId);
         return toInt(availability.get("availableUnits"));
-    }
-
-    private Map<String, Object> parseMap(String json) {
-        @SuppressWarnings("unchecked")
-        Map<String, Object> map = objectMapper.readValue(json, Map.class);
-        return map;
     }
 
     private String requestHash(CheckoutRequest request) {
@@ -520,6 +556,23 @@ public class CartCheckoutRepository {
             return bd;
         }
         return new BigDecimal(String.valueOf(value)).setScale(2, RoundingMode.HALF_UP);
+    }
+
+    private Instant toInstant(Object value) {
+        if (value == null) return null;
+        if (value instanceof Instant i) return i;
+        if (value instanceof Timestamp ts) return ts.toInstant();
+        if (value instanceof OffsetDateTime odt) return odt.toInstant();
+        return null;
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<Tuple> queryTuples(String sql, Object... params) {
+        Query q = em.createNativeQuery(sql, Tuple.class);
+        for (int i = 0; i < params.length; i++) {
+            q.setParameter(i + 1, params[i]);
+        }
+        return q.getResultList();
     }
 
     private record OrderLine(UUID productId, UUID categoryId, String sku, String name, String imageUrl,

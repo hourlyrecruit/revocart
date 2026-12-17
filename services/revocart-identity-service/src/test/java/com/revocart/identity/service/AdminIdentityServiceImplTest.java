@@ -94,7 +94,8 @@ class AdminIdentityServiceImplTest {
                 passwordEncoder,
                 identityMapper,
                 adminLockoutGuard,
-                identityAuditRecorder
+                identityAuditRecorder,
+                null
         );
 
         when(adminLockoutGuard.activeAdministratorCanManagePermissions()).thenReturn(true);

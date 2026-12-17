@@ -24,5 +24,5 @@ public interface AuthService {
 
     AuthTokenResponse refresh(RefreshTokenRequest request);
 
-    void logout(UUID userId, LogoutRequest request);
+    void logout(UUID userId, String accessTokenJti, java.time.Instant accessTokenExpiresAt, LogoutRequest request);
 }

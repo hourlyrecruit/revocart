@@ -32,7 +32,7 @@ RevoCart is a single retailer that owns its inventory, not a multi-vendor market
   - Approved expanded scope defines **Super Admin as an `ADMIN` privilege flag**, not a separate role. Current code does not implement a Super Admin flag (`PLANNED`; `OPEN BUSINESS DECISION` on semantics).
 - **Buying (baseline):** `BUYER` browses catalog → cart → checkout → order → payment → fulfillment. Current purchase payments are simulated; approved expanded scope requires Razorpay online payments (`SELECTED`; integration `PLANNED`) and COD (`PLANNED`).
 - **Customer used-mobile acquisition (approved expanded scope):** `BUYER` submits a selling request with **product photos only** and device details (home visit or store visit) → `ADMIN` reviews/contacts/schedules appointment → **mandatory physical inspection** → **face-to-face pricing** → **in-person payment recording** → collection → `COMPLETED` → device intake into inventory. Completed acquisition records must be immutable. There must be **no online offer/counter-offer workflow**.
-  - **Current implementation conflict (`OPEN BUSINESS DECISION`):** code still implements online offer/accept/decline endpoints and statuses (`OFFER_MADE`, `CUSTOMER_ACCEPTED`, `OFFER_DECLINED`), and accepts `IMAGE`/`DOCUMENT` attachment types with image/PDF content types. These are documented conflicts; no source behavior was changed by this documentation pass.
+  - **Status (2026-12-16):** online offer/accept/decline endpoints and statuses have been removed; acquisition pricing is face-to-face only. Acquisition uploads now accept product photos only (JPEG/PNG/WebP); `DOCUMENT`/PDF uploads are rejected. Remaining conflicts: local filesystem storage (private S3 staged), completed-record immutability, and synchronous intake transaction risk.
 - **External supplier purchasing is offline:** `External Supplier → RevoCart Team → Physical Product Receipt → Admin Inventory Entry → Quality Approval → Product Availability`. Suppliers are external business entities and never register or authenticate. Supplier master data, purchase orders, supplier payments, and reconciliation are not implemented (`PLANNED`).
 - **Inventory gating (baseline):** serialized devices are tracked by IMEI/serial in inventory and only become sellable (`AVAILABLE`) after inspection, required quality checks, required refurbishment, catalog linking, and admin approval. Non-serialized products use M04 quantity stock (`on_hand`/`reserved`) instead. `USED` is an intake condition only; customer-facing product types are `NEW` and `REFURBISHED`.
 
@@ -190,7 +190,7 @@ docker compose -f docker/docker-compose.yml down
   - `PARTIALLY IMPLEMENTED`: password policy is BCrypt with length `8–128` only; granular permission checks are enforced only on identity admin endpoints, are not cached in Redis, and other services check role only; permanent audit logs exist only for `identity_audit_logs` at database level.
   - `PLANNED`: MFA/TOTP, failed-login lockout (rate limiting is not account lockout), password complexity/breach policy, Super Admin privilege flag, permission groups with Redis caching, unified/cross-service audit guarantees.
   - `OPEN BUSINESS DECISION`: semantics of Super Admin privilege, permission groups/enforcement/cache, MFA scope, password/lockout policy.
-- **Acquisition uploads (approved scope: product photos only):** current implementation validates `IMAGE`/`DOCUMENT` attachment types and JPEG/PNG/WebP/PDF content types, stores files on local filesystem (`REVOCART_UPLOAD_DIR`, default `./data/uploads/acquisition`) with authenticated download checks. MinIO SDK is not in POMs; S3/private-bucket storage is `PLANNED`. Allowing non-photo uploads/PDF content conflicts with the approved "product photos only" scope and is recorded as an `OPEN BUSINESS DECISION`; no behavior was changed by this documentation pass.
+- **Acquisition uploads (approved scope: product photos only):** implementation validates `IMAGE` attachment type and JPEG/PNG/WebP content types, stores files on local filesystem (`REVOCART_UPLOAD_DIR`, default `./data/uploads/acquisition`) with authenticated download checks. `DOCUMENT`/PDF uploads are rejected. MinIO SDK is not in POMs; S3/private-bucket storage is `PLANNED` (OD-02).
 
 ---
 
@@ -215,9 +215,9 @@ docker compose -f docker/docker-compose.yml down
 
 See `docs/traceability/REQUIREMENTS_TRACEABILITY.md` and Section 7 of `docs/architecture/01-architecture-overview-and-service-reconciliation.md` for the complete register. Key items, including conflicts recorded as `OPEN BUSINESS DECISION` (documented only; no source changes):
 
-- Online offer/customer accept-decline workflow in current code conflicts with approved face-to-face pricing and no-online-offer rule (`OPEN BUSINESS DECISION`).
-- Buyer notification inbox/read-unread endpoints exist in current code although approved exclusions say no buyer notification inbox/read-unread (`OPEN BUSINESS DECISION`).
-- Acquisition uploads allow `DOCUMENT`/PDF and use local filesystem instead of product-photos-only private S3 (`OPEN BUSINESS DECISION` / `PLANNED`).
+- Online offer/customer accept-decline workflow has been removed; acquisition pricing is face-to-face only (OD-01 IMPLEMENTED at source).
+- Buyer notification inbox/read-unread endpoints have been removed; email/SMS delivery remains `PLANNED` (OD-03).
+- Acquisition uploads now accept product photos only (JPEG/PNG/WebP); local filesystem storage remains in place pending private S3 decision (OD-02).
 - Purchase payments are simulated (`SIM-...`) and selling payouts are direct admin-recorded; Razorpay/webhooks/refunds/reconciliation and COD are not implemented (`SELECTED`/`PLANNED`).
 - Buyer notification inbox aside, email/SMS delivery, templates, delivery logs, retries, and escalation are not implemented (`PLANNED`).
 - Many expanded commerce/inventory/acquisition/security/observability requirements are partial or planned — see traceability matrix.

@@ -1,6 +1,6 @@
 package com.revocart.identity.event.consumer;
 
-import com.revocart.identity.event.EventEnvelope;
+import com.revocart.common.event.EventEnvelope;
 import com.revocart.identity.repository.RefreshSessionRepository;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;

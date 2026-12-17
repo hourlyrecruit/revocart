@@ -24,6 +24,9 @@ public interface UserAccountRepository extends JpaRepository<UserAccount, UUID> 
             + "WHERE u.id IN (SELECT ur.userId FROM UserRole ur WHERE ur.roleId = :roleId)")
     int incrementTokenVersionForRole(@Param("roleId") UUID roleId);
 
+    @Query("SELECT u.id FROM UserAccount u WHERE u.id IN (SELECT ur.userId FROM UserRole ur WHERE ur.roleId = :roleId)")
+    java.util.List<UUID> findUserIdsByRoleId(@Param("roleId") UUID roleId);
+
     @Query(value = "SELECT pg_advisory_xact_lock(:lockKey)", nativeQuery = true)
     Object acquireBootstrapLock(@Param("lockKey") long lockKey);
 }

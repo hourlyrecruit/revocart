@@ -3,8 +3,7 @@ package com.revocart.catalogsearch.mapper;
 import com.revocart.catalogsearch.dto.response.FacetResponse;
 import com.revocart.catalogsearch.dto.response.ProductResponse;
 
-import java.sql.ResultSet;
-import java.sql.SQLException;
+import jakarta.persistence.Tuple;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.UUID;
@@ -14,29 +13,35 @@ public final class CatalogMapper {
     private CatalogMapper() {
     }
 
-    public static ProductResponse mapProduct(ResultSet rs) throws SQLException {
-        Timestamp created = rs.getTimestamp("created_at");
-        Timestamp updated = rs.getTimestamp("updated_at");
+    public static ProductResponse mapProduct(Tuple t) {
+        Object createdObj = t.get("created_at");
+        Object updatedObj = t.get("updated_at");
+        Instant created = createdObj instanceof Timestamp ts ? ts.toInstant()
+                : (createdObj instanceof java.time.OffsetDateTime odt ? odt.toInstant()
+                : (createdObj instanceof Instant i ? i : null));
+        Instant updated = updatedObj instanceof Timestamp ts ? ts.toInstant()
+                : (updatedObj instanceof java.time.OffsetDateTime odt ? odt.toInstant()
+                : (updatedObj instanceof Instant i ? i : null));
         return new ProductResponse(
-                rs.getObject("id", UUID.class),
-                rs.getString("sku"),
-                rs.getString("name"),
-                rs.getString("brand"),
-                rs.getString("category"),
-                rs.getString("description"),
-                rs.getString("product_type"),
-                rs.getBigDecimal("price"),
-                rs.getString("currency"),
-                rs.getString("image_url"),
-                rs.getString("specs"),
-                rs.getString("status"),
-                rs.getBoolean("featured"),
-                created == null ? null : created.toInstant(),
-                updated == null ? null : updated.toInstant()
+                t.get("id", UUID.class),
+                t.get("sku", String.class),
+                t.get("name", String.class),
+                t.get("brand", String.class),
+                t.get("category", String.class),
+                t.get("description", String.class),
+                t.get("product_type", String.class),
+                t.get("price", java.math.BigDecimal.class),
+                t.get("currency", String.class),
+                t.get("image_url", String.class),
+                t.get("specs", String.class),
+                t.get("status", String.class),
+                Boolean.TRUE.equals(t.get("featured", Boolean.class)),
+                created,
+                updated
         );
     }
 
-    public static FacetResponse mapFacet(ResultSet rs) throws SQLException {
-        return new FacetResponse(rs.getString("name"), rs.getLong("product_count"));
+    public static FacetResponse mapFacet(Tuple t) {
+        return new FacetResponse(t.get("name", String.class), ((Number) t.get("product_count")).longValue());
     }
 }

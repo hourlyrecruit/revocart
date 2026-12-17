@@ -8,8 +8,8 @@ import com.revocart.supportnotification.dto.response.PageResponse;
 import com.revocart.supportnotification.service.NotificationDeliveryService;
 
 import com.revocart.supportnotification.exception.ApiException;
+import jakarta.persistence.EntityManager;
 import org.springframework.http.HttpStatus;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -31,12 +31,15 @@ public class NotificationRepository {
 
     private static final Set<String> CHANNELS = Set.of("EMAIL", "SMS", "IN_APP");
 
-    private final JdbcTemplate jdbc;
+    private final EntityManager em;
     private final NotificationDeliveryService deliveryService;
+    private final NotificationDeliveryJpaRepository deliveryRepository;
 
-    public NotificationRepository(JdbcTemplate jdbc, NotificationDeliveryService deliveryService) {
-        this.jdbc = jdbc;
+    public NotificationRepository(EntityManager em, NotificationDeliveryService deliveryService,
+                                  NotificationDeliveryJpaRepository deliveryRepository) {
+        this.em = em;
         this.deliveryService = deliveryService;
+        this.deliveryRepository = deliveryRepository;
     }
 
     @Transactional
@@ -59,10 +62,12 @@ public class NotificationRepository {
             variables.put("relatedEntityId", request.relatedEntityId().toString());
         }
         UUID batchId = UUID.randomUUID();
+        boolean critical = Boolean.TRUE.equals(request.critical());
         deliveryService.dispatch(new DispatchRequest(
-                category, request.type().trim(), false, request.userId(), null, "BUYER",
+                category, request.type().trim(), critical, request.userId(), null, "BUYER",
                 category + "_" + batchId, request.title().trim(), request.message().trim(),
-                variables, request.relatedEntityType(), request.relatedEntityId(), null, null));
+                variables, request.relatedEntityType(), request.relatedEntityId(),
+                request.recipientEmail(), request.recipientMobile()));
         return new NotificationResponse(batchId, request.userId(), request.type().trim(),
                 request.title().trim(), request.message().trim(), request.relatedEntityType(),
                 request.relatedEntityId(), true, Instant.now());
@@ -105,18 +110,15 @@ public class NotificationRepository {
 
     @Transactional(readOnly = true)
     public Map<String, Object> stats() {
-        Long total = jdbc.queryForObject("SELECT COUNT(*) FROM notification_deliveries", Long.class);
-        Long sent = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM notification_deliveries WHERE status = 'SENT'", Long.class);
-        Long failed = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM notification_deliveries WHERE status = 'FAILED'", Long.class);
-        Long escalated = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM notification_deliveries WHERE status = 'ESCALATED'", Long.class);
+        long total = deliveryRepository.count();
+        long sent = deliveryRepository.countByStatus("SENT");
+        long failed = deliveryRepository.countByStatus("FAILED");
+        long escalated = deliveryRepository.countByStatus("ESCALATED");
         Map<String, Object> result = new LinkedHashMap<>();
-        result.put("totalDeliveries", total == null ? 0 : total);
-        result.put("sentDeliveries", sent == null ? 0 : sent);
-        result.put("failedDeliveries", failed == null ? 0 : failed);
-        result.put("escalatedDeliveries", escalated == null ? 0 : escalated);
+        result.put("totalDeliveries", total);
+        result.put("sentDeliveries", sent);
+        result.put("failedDeliveries", failed);
+        result.put("escalatedDeliveries", escalated);
         return result;
     }
 
@@ -138,4 +140,5 @@ public class NotificationRepository {
                 dedupeKey == null ? category + "_" + batchId : dedupeKey,
                 title, message, vars, relatedEntityType, relatedEntityId, recipientEmail, recipientMobile));
     }
+
 }

@@ -1,13 +1,9 @@
-package com.revocart.identity.event;
+package com.revocart.common.event;
 
 import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
 
-/**
- * Standard RevoCart Kafka event envelope (Section 7.3).
- * Payloads must contain only entity identifiers and minimal safe business facts (never PII/secrets).
- */
 public record EventEnvelope(
         UUID eventId,
         String eventType,

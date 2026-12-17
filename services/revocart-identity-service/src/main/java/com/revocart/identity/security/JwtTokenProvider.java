@@ -14,6 +14,7 @@ import com.revocart.identity.config.IdentityProperties;
 import com.revocart.identity.entity.UserAccount;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 
 import java.security.KeyFactory;
@@ -41,9 +42,11 @@ public class JwtTokenProvider {
 
     private final IdentityProperties properties;
     private final RSAKey rsaKey;
+    private final Environment environment;
 
-    public JwtTokenProvider(IdentityProperties properties) {
+    public JwtTokenProvider(IdentityProperties properties, Environment environment) {
         this.properties = properties;
+        this.environment = environment;
         this.rsaKey = initializeRsaKey(properties.getJwt());
     }
 
@@ -97,9 +100,27 @@ public class JwtTokenProvider {
     }
 
     private RSAKey initializeRsaKey(IdentityProperties.Jwt jwtConfig) {
+        boolean hasKeys = jwtConfig.getPrivateKeyPem() != null && !jwtConfig.getPrivateKeyPem().isBlank()
+                && jwtConfig.getPublicKeyPem() != null && !jwtConfig.getPublicKeyPem().isBlank();
+        if (!hasKeys) {
+            boolean productionProfile = false;
+            for (String profile : environment.getActiveProfiles()) {
+                if ("prod".equalsIgnoreCase(profile) || "production".equalsIgnoreCase(profile)
+                        || "staging".equalsIgnoreCase(profile)) {
+                    productionProfile = true;
+                    break;
+                }
+            }
+            boolean requireConfigured = jwtConfig.isRequireConfiguredKeys() || productionProfile;
+            if (requireConfigured) {
+                throw new IllegalStateException(
+                        "JWT key pair is required when revocart.identity.jwt.require-configured-keys=true "
+                                + "or a production/staging profile is active. "
+                                + "Set revocart.identity.jwt.private-key-pem/public-key-pem.");
+            }
+        }
         try {
-            if (jwtConfig.getPrivateKeyPem() != null && !jwtConfig.getPrivateKeyPem().isBlank()
-                    && jwtConfig.getPublicKeyPem() != null && !jwtConfig.getPublicKeyPem().isBlank()) {
+            if (hasKeys) {
                 RSAPublicKey publicKey = parsePublicKey(jwtConfig.getPublicKeyPem());
                 RSAPrivateKey privateKey = parsePrivateKey(jwtConfig.getPrivateKeyPem());
                 return new RSAKey.Builder(publicKey)

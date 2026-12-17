@@ -12,12 +12,14 @@ import com.revocart.supportnotification.dto.response.TemplateResponse;
 
 import com.revocart.supportnotification.config.NotificationProperties;
 import com.revocart.supportnotification.exception.ApiException;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.Query;
+import jakarta.persistence.Tuple;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,8 +28,6 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 
 import java.math.BigDecimal;
-import java.sql.ResultSet;
-import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -51,12 +51,12 @@ public class NotificationDeliveryRepository {
     private static final Set<String> CHANNELS = Set.of("EMAIL", "SMS", "IN_APP");
     private static final Set<String> DELIVERY_STATUSES = Set.of("PENDING", "RETRY_SCHEDULED", "SENT", "FAILED", "ESCALATED");
 
-    private final JdbcTemplate jdbc;
+    private final EntityManager em;
     private final NotificationProperties properties;
     private final RestClient gatewayClient;
 
-    public NotificationDeliveryRepository(JdbcTemplate jdbc, NotificationProperties properties) {
-        this.jdbc = jdbc;
+    public NotificationDeliveryRepository(EntityManager em, NotificationProperties properties) {
+        this.em = em;
         this.properties = properties;
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(properties.getConnectTimeoutMs());
@@ -75,12 +75,15 @@ public class NotificationDeliveryRepository {
         String dedupeKey = request.dedupeKey() == null || request.dedupeKey().isBlank()
                 ? null : request.dedupeKey().trim();
         if (dedupeKey != null) {
-            List<UUID> existingIds = jdbc.query(
+            List<Tuple> existingRows = queryTuples(
                     "SELECT id FROM notification_deliveries WHERE dedupe_key LIKE ? ORDER BY created_at ASC",
-                    (rs, n) -> rs.getObject("id", UUID.class),
                     dedupeKey + ":%");
+            List<UUID> existingIds = new ArrayList<>();
+            for (Tuple t : existingRows) existingIds.add(t.get("id", UUID.class));
             if (!existingIds.isEmpty()) {
-                return existingIds.stream().map(this::getById).toList();
+                List<DeliveryResponse> result = new ArrayList<>();
+                for (UUID eid : existingIds) result.add(getById(eid));
+                return result;
             }
         }
         Map<String, Object> vars = new LinkedHashMap<>();
@@ -110,15 +113,20 @@ public class NotificationDeliveryRepository {
             UUID id = UUID.randomUUID();
             int maxRetries = Math.max(0, properties.getMaxRetries());
             long interval = Math.max(0, properties.getRetryIntervalSeconds());
-            jdbc.update("""
+            em.createNativeQuery("""
                     INSERT INTO notification_deliveries (id, delivery_reference, template_key, event_category,
                         notification_type, critical, user_id, recipient_address, channel, subject, body, status,
                         attempt_count, max_retries, retry_interval_seconds, dedupe_key, related_entity_type,
                         related_entity_id, created_at, updated_at)
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', 0, ?, ?, ?, ?, ?, NOW(), NOW())
-                    """, id, reference("RC-NTF"), templateKey, category, request.notificationType(), request.critical(),
-                    request.userId(), recipient, channel, subject, body, maxRetries, interval, deliveryDedupe,
-                    request.relatedEntityType(), request.relatedEntityId());
+                    """)
+                    .setParameter(1, id).setParameter(2, reference("RC-NTF")).setParameter(3, templateKey)
+                    .setParameter(4, category).setParameter(5, request.notificationType()).setParameter(6, request.critical())
+                    .setParameter(7, request.userId()).setParameter(8, recipient).setParameter(9, channel)
+                    .setParameter(10, subject).setParameter(11, body).setParameter(12, maxRetries)
+                    .setParameter(13, interval).setParameter(14, deliveryDedupe)
+                    .setParameter(15, request.relatedEntityType()).setParameter(16, request.relatedEntityId())
+                    .executeUpdate();
             result.add(attempt(id));
         }
         return result;
@@ -128,11 +136,15 @@ public class NotificationDeliveryRepository {
                                          String relatedEntityType, UUID relatedEntityId, String dedupeKey) {
         String category = eventCategory == null ? "ADMIN_OPERATIONAL"
                 : eventCategory.trim().toUpperCase(Locale.ROOT);
-        List<AdminRecipient> recipients = jdbc.query("""
+        List<Tuple> rows = queryTuples("""
                 SELECT admin_id, email, mobile FROM notification_admin_recipients
                 WHERE event_category = ? AND active = TRUE
-                """, (rs, n) -> new AdminRecipient(rs.getObject("admin_id", UUID.class),
-                rs.getString("email"), rs.getString("mobile")), category);
+                """, category);
+        List<AdminRecipient> recipients = new ArrayList<>();
+        for (Tuple t : rows) {
+            recipients.add(new AdminRecipient(t.get("admin_id", UUID.class), t.get("email", String.class),
+                    t.get("mobile", String.class)));
+        }
         for (AdminRecipient recipient : recipients) {
             Map<String, Object> vars = new LinkedHashMap<>();
             vars.put("title", title);
@@ -159,12 +171,14 @@ public class NotificationDeliveryRepository {
 
     @Scheduled(fixedDelayString = "${revocart.notifications.retry-scan-ms:60000}")
     public void retryDueDeliveries() {
-        List<UUID> due = jdbc.query("""
+        List<Tuple> rows = queryTuples("""
                 SELECT id FROM notification_deliveries
                 WHERE status IN ('PENDING', 'RETRY_SCHEDULED')
                   AND (next_retry_at IS NULL OR next_retry_at <= NOW())
                 ORDER BY created_at ASC LIMIT 50
-                """, (rs, n) -> rs.getObject("id", UUID.class));
+                """);
+        List<UUID> due = new ArrayList<>();
+        for (Tuple t : rows) due.add(t.get("id", UUID.class));
         for (UUID id : due) {
             try {
                 attempt(id);
@@ -182,60 +196,75 @@ public class NotificationDeliveryRepository {
         String failure = send(row);
         int attempts = row.attemptCount() + 1;
         if (failure == null) {
-            jdbc.update("""
+            em.createNativeQuery("""
                     UPDATE notification_deliveries
                     SET status = 'SENT', attempt_count = ?, last_failure_reason = NULL, next_retry_at = NULL,
                         sent_at = COALESCE(sent_at, NOW()), updated_at = NOW()
                     WHERE id = ?
-                    """, attempts, id);
+                    """)
+                    .setParameter(1, attempts).setParameter(2, id).executeUpdate();
         } else if (attempts >= row.maxRetries()) {
-            jdbc.update("""
+            em.createNativeQuery("""
                     UPDATE notification_deliveries
                     SET status = 'ESCALATED', attempt_count = ?, last_failure_reason = ?, next_retry_at = NULL,
                         escalation_level = escalation_level + 1, escalated_at = COALESCE(escalated_at, NOW()),
                         updated_at = NOW()
                     WHERE id = ?
-                    """, attempts, truncate(failure, 1000), id);
+                    """)
+                    .setParameter(1, attempts).setParameter(2, truncate(failure, 1000))
+                    .setParameter(3, id).executeUpdate();
             escalate(row, failure);
         } else {
             long delay = row.retryIntervalSeconds();
             if (delay > 0 && properties.getBackoffMultiplier() > 1) {
                 delay = Math.round(delay * Math.pow(properties.getBackoffMultiplier(), Math.max(0, attempts - 1)));
             }
-            jdbc.update("""
+            em.createNativeQuery("""
                     UPDATE notification_deliveries
                     SET status = 'RETRY_SCHEDULED', attempt_count = ?, last_failure_reason = ?,
                         next_retry_at = NOW() + (? * INTERVAL '1 second'), updated_at = NOW()
                     WHERE id = ?
-                    """, attempts, truncate(failure, 1000), delay, id);
+                    """)
+                    .setParameter(1, attempts).setParameter(2, truncate(failure, 1000))
+                    .setParameter(3, delay).setParameter(4, id).executeUpdate();
         }
         return toResponse(loadRow(id));
     }
 
     private void escalate(DeliveryRow row, String failure) {
-        List<AdminRecipient> recipients = jdbc.query("""
+        List<Tuple> rows = queryTuples("""
                 SELECT admin_id, email, mobile FROM notification_admin_recipients
                 WHERE event_category = ? AND active = TRUE
-                """, (rs, n) -> new AdminRecipient(rs.getObject("admin_id", UUID.class),
-                rs.getString("email"), rs.getString("mobile")), row.eventCategory());
+                """, row.eventCategory());
+        List<AdminRecipient> recipients = new ArrayList<>();
+        for (Tuple t : rows) {
+            recipients.add(new AdminRecipient(t.get("admin_id", UUID.class), t.get("email", String.class),
+                    t.get("mobile", String.class)));
+        }
         for (AdminRecipient recipient : recipients) {
             if (recipient.email() == null && recipient.mobile() == null) {
                 continue;
             }
-            jdbc.update("""
+            em.createNativeQuery("""
                     INSERT INTO notification_deliveries (id, delivery_reference, event_category, notification_type,
                         critical, user_id, recipient_address, channel, subject, body, status, attempt_count,
                         max_retries, retry_interval_seconds, escalation_level, dedupe_key, related_entity_type,
                         related_entity_id, created_at, updated_at, sent_at)
                     VALUES (?, ?, 'NOTIFICATION_ESCALATION', 'ESCALATION', TRUE, ?, ?, ?, ?, ?, 'PENDING', 0,
                             ?, ?, 1, ?, 'NOTIFICATION_DELIVERY', ?, NOW(), NOW(), NULL)
-                    """, UUID.randomUUID(), reference("RC-ESC"), recipient.adminId(),
-                    recipient.email() != null ? recipient.email() : recipient.mobile(),
-                    recipient.email() != null ? "EMAIL" : "SMS",
-                    "Notification delivery escalation", "Delivery " + row.deliveryReference()
-                            + " was escalated after retry exhaustion. Reason: " + failure,
-                    properties.getMaxRetries(), properties.getRetryIntervalSeconds(),
-                    "ESCALATION:" + row.id() + ":" + recipient.adminId(), row.id());
+                    """)
+                    .setParameter(1, UUID.randomUUID()).setParameter(2, reference("RC-ESC"))
+                    .setParameter(3, recipient.adminId())
+                    .setParameter(4, recipient.email() != null ? recipient.email() : recipient.mobile())
+                    .setParameter(5, recipient.email() != null ? "EMAIL" : "SMS")
+                    .setParameter(6, "Notification delivery escalation")
+                    .setParameter(7, "Delivery " + row.deliveryReference()
+                            + " was escalated after retry exhaustion. Reason: " + failure)
+                    .setParameter(8, properties.getMaxRetries())
+                    .setParameter(9, properties.getRetryIntervalSeconds())
+                    .setParameter(10, "ESCALATION:" + row.id() + ":" + recipient.adminId())
+                    .setParameter(11, row.id())
+                    .executeUpdate();
         }
     }
 
@@ -294,12 +323,17 @@ public class NotificationDeliveryRepository {
         if (request.critical()) {
             return true;
         }
-        List<Boolean> prefs = jdbc.query("""
+        List<Tuple> rows = queryTuples("""
                 SELECT enabled FROM notification_preferences
                 WHERE principal_id = ? AND principal_type = ? AND event_category = ? AND channel = ?
-                """, (rs, n) -> rs.getBoolean("enabled"),
-                request.userId(), request.principalType() == null ? "BUYER" : request.principalType(),
+                """, request.userId(),
+                request.principalType() == null ? "BUYER" : request.principalType(),
                 category, channel);
+        List<Boolean> prefs = new ArrayList<>();
+        for (Tuple t : rows) {
+            Object v = t.get("enabled");
+            prefs.add(v instanceof Boolean b ? b : Boolean.parseBoolean(String.valueOf(v)));
+        }
         return prefs.isEmpty() || prefs.get(0);
     }
 
@@ -346,16 +380,17 @@ public class NotificationDeliveryRepository {
     }
 
     private TemplateRow findTemplate(String category, String channel) {
-        List<TemplateRow> rows = jdbc.query("""
+        List<Tuple> rows = queryTuples("""
                 SELECT template_key, subject_template, body_template FROM notification_templates
                 WHERE active = TRUE AND channel = ?
                   AND (UPPER(event_category) = ? OR UPPER(template_key) = ?)
                 ORDER BY CASE WHEN UPPER(event_category) = ? THEN 0 ELSE 1 END, updated_at DESC
                 LIMIT 1
-                """, (rs, n) -> new TemplateRow(rs.getString("template_key"),
-                rs.getString("subject_template"), rs.getString("body_template")),
-                channel, category, category + "_" + channel, category);
-        return rows.isEmpty() ? null : rows.get(0);
+                """, channel, category, category + "_" + channel, category);
+        if (rows.isEmpty()) return null;
+        Tuple t = rows.get(0);
+        return new TemplateRow(t.get("template_key", String.class), t.get("subject_template", String.class),
+                t.get("body_template", String.class));
     }
 
     @Transactional
@@ -363,21 +398,22 @@ public class NotificationDeliveryRepository {
         validateTemplate(request);
         String channel = request.channel().trim().toUpperCase(Locale.ROOT);
         String key = request.templateKey().trim();
-        Long exists = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM notification_templates WHERE template_key = ? AND channel = ?",
-                Long.class, key, channel);
+        Long exists = singleLong("SELECT COUNT(*) FROM notification_templates WHERE template_key = ? AND channel = ?",
+                key, channel);
         if (exists != null && exists > 0) {
             throw new ApiException(HttpStatus.CONFLICT, "TEMPLATE_EXISTS",
                     "A template with this key and channel already exists.");
         }
         UUID id = UUID.randomUUID();
-        jdbc.update("""
+        em.createNativeQuery("""
                 INSERT INTO notification_templates (id, template_key, name, channel, event_category,
                     subject_template, body_template, critical, active, current_version, created_at, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, TRUE, 1, NOW(), NOW())
-                """, id, key, request.name().trim(), channel, request.eventCategory().trim().toUpperCase(Locale.ROOT),
-                blankToNull(request.subjectTemplate()), request.bodyTemplate().trim(),
-                request.critical() != null && request.critical());
+                """)
+                .setParameter(1, id).setParameter(2, key).setParameter(3, request.name().trim())
+                .setParameter(4, channel).setParameter(5, request.eventCategory().trim().toUpperCase(Locale.ROOT))
+                .setParameter(6, blankToNull(request.subjectTemplate())).setParameter(7, request.bodyTemplate().trim())
+                .setParameter(8, request.critical() != null && request.critical()).executeUpdate();
         insertTemplateVersion(id, 1, request, actorId, "Initial version.");
         templateAudit(id, "CREATED", 1, actorId, "Template created.");
         return getTemplate(id);
@@ -388,15 +424,19 @@ public class NotificationDeliveryRepository {
         validateTemplate(request);
         TemplateResponse current = getTemplate(templateId);
         int nextVersion = current.currentVersion() + 1;
-        jdbc.update("""
+        em.createNativeQuery("""
                 UPDATE notification_templates
                 SET name = ?, event_category = ?, subject_template = ?, body_template = ?, critical = ?,
                     active = ?, current_version = ?, updated_at = NOW()
                 WHERE id = ?
-                """, request.name().trim(), request.eventCategory().trim().toUpperCase(Locale.ROOT),
-                blankToNull(request.subjectTemplate()), request.bodyTemplate().trim(),
-                request.critical() != null && request.critical(),
-                request.active() == null || request.active(), nextVersion, templateId);
+                """)
+                .setParameter(1, request.name().trim())
+                .setParameter(2, request.eventCategory().trim().toUpperCase(Locale.ROOT))
+                .setParameter(3, blankToNull(request.subjectTemplate()))
+                .setParameter(4, request.bodyTemplate().trim())
+                .setParameter(5, request.critical() != null && request.critical())
+                .setParameter(6, request.active() == null || request.active())
+                .setParameter(7, nextVersion).setParameter(8, templateId).executeUpdate();
         insertTemplateVersion(templateId, nextVersion, request, actorId, request.changeNote());
         templateAudit(templateId, "VERSION_CREATED", nextVersion, actorId,
                 request.changeNote() == null ? "Template updated." : request.changeNote());
@@ -406,8 +446,8 @@ public class NotificationDeliveryRepository {
     @Transactional
     public TemplateResponse setTemplateActive(UUID actorId, UUID templateId, boolean active, String note) {
         getTemplate(templateId);
-        jdbc.update("UPDATE notification_templates SET active = ?, updated_at = NOW() WHERE id = ?",
-                active, templateId);
+        em.createNativeQuery("UPDATE notification_templates SET active = ?, updated_at = NOW() WHERE id = ?")
+                .setParameter(1, active).setParameter(2, templateId).executeUpdate();
         templateAudit(templateId, active ? "ACTIVATED" : "DEACTIVATED", null, actorId,
                 note == null ? "Template activation changed." : note);
         return getTemplate(templateId);
@@ -415,53 +455,60 @@ public class NotificationDeliveryRepository {
 
     @Transactional(readOnly = true)
     public List<TemplateResponse> listTemplates() {
-        return jdbc.query("SELECT * FROM notification_templates ORDER BY template_key, channel",
-                (rs, n) -> mapTemplate(rs));
+        List<Tuple> rows = queryTuples("SELECT * FROM notification_templates ORDER BY template_key, channel");
+        List<TemplateResponse> result = new ArrayList<>();
+        for (Tuple t : rows) result.add(mapTemplate(t));
+        return result;
     }
 
     @Transactional(readOnly = true)
     public TemplateResponse getTemplate(UUID id) {
-        List<TemplateResponse> rows = jdbc.query("SELECT * FROM notification_templates WHERE id = ?",
-                (rs, n) -> mapTemplate(rs), id);
+        List<Tuple> rows = queryTuples("SELECT * FROM notification_templates WHERE id = ?", id);
         if (rows.isEmpty()) {
             throw new ApiException(HttpStatus.NOT_FOUND, "TEMPLATE_NOT_FOUND", "Notification template was not found.");
         }
-        return rows.get(0);
+        return mapTemplate(rows.get(0));
     }
 
     @Transactional(readOnly = true)
     public List<Map<String, Object>> listTemplateVersions(UUID templateId) {
         getTemplate(templateId);
-        return jdbc.query("""
+        List<Tuple> rows = queryTuples("""
                 SELECT version, subject_template, body_template, change_note, created_by, created_at
                 FROM notification_template_versions WHERE template_id = ? ORDER BY version DESC
-                """, (rs, n) -> {
+                """, templateId);
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (Tuple t : rows) {
             Map<String, Object> row = new LinkedHashMap<>();
-            row.put("version", rs.getInt("version"));
-            row.put("subjectTemplate", rs.getString("subject_template"));
-            row.put("bodyTemplate", rs.getString("body_template"));
-            row.put("changeNote", rs.getString("change_note"));
-            row.put("createdBy", rs.getObject("created_by", UUID.class));
-            row.put("createdAt", toInstant(rs.getTimestamp("created_at")));
-            return row;
-        }, templateId);
+            row.put("version", ((Number) t.get("version")).intValue());
+            row.put("subjectTemplate", t.get("subject_template", String.class));
+            row.put("bodyTemplate", t.get("body_template", String.class));
+            row.put("changeNote", t.get("change_note", String.class));
+            row.put("createdBy", t.get("created_by", UUID.class));
+            row.put("createdAt", toInstant(t.get("created_at")));
+            result.add(row);
+        }
+        return result;
     }
 
     @Transactional(readOnly = true)
     public List<Map<String, Object>> listTemplateAudit(UUID templateId) {
         getTemplate(templateId);
-        return jdbc.query("""
+        List<Tuple> rows = queryTuples("""
                 SELECT action, version, actor_id, details, created_at FROM notification_template_audit
                 WHERE template_id = ? ORDER BY created_at DESC
-                """, (rs, n) -> {
+                """, templateId);
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (Tuple t : rows) {
             Map<String, Object> row = new LinkedHashMap<>();
-            row.put("action", rs.getString("action"));
-            row.put("version", rs.getObject("version"));
-            row.put("actorId", rs.getObject("actor_id", UUID.class));
-            row.put("details", rs.getString("details"));
-            row.put("createdAt", toInstant(rs.getTimestamp("created_at")));
-            return row;
-        }, templateId);
+            row.put("action", t.get("action", String.class));
+            row.put("version", t.get("version"));
+            row.put("actorId", t.get("actor_id", UUID.class));
+            row.put("details", t.get("details", String.class));
+            row.put("createdAt", toInstant(t.get("created_at")));
+            result.add(row);
+        }
+        return result;
     }
 
     @Transactional
@@ -477,26 +524,34 @@ public class NotificationDeliveryRepository {
         }
         String category = request.eventCategory().trim().toUpperCase(Locale.ROOT);
         UUID id = UUID.randomUUID();
-        jdbc.update("""
+        em.createNativeQuery("""
                 INSERT INTO notification_preferences (id, principal_id, principal_type, event_category, channel,
                                                       enabled, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, NOW())
                 ON CONFLICT (principal_id, principal_type, event_category, channel)
                 DO UPDATE SET enabled = EXCLUDED.enabled, updated_at = NOW()
-                """, id, principalId, principalType, category, channel, request.enabled());
-        List<PreferenceResponse> rows = jdbc.query("""
+                """)
+                .setParameter(1, id).setParameter(2, principalId).setParameter(3, principalType)
+                .setParameter(4, category).setParameter(5, channel).setParameter(6, request.enabled())
+                .executeUpdate();
+        List<Tuple> rows = queryTuples("""
                 SELECT * FROM notification_preferences
                 WHERE principal_id = ? AND principal_type = ? AND event_category = ? AND channel = ?
-                """, (rs, n) -> mapPreference(rs), principalId, principalType, category, channel);
-        return rows.get(0);
+                """, principalId, principalType, category, channel);
+        List<PreferenceResponse> parsed = new ArrayList<>();
+        for (Tuple t : rows) parsed.add(mapPreference(t));
+        return parsed.get(0);
     }
 
     @Transactional(readOnly = true)
     public List<PreferenceResponse> listPreferences(UUID principalId, String principalType) {
-        return jdbc.query("""
+        List<Tuple> rows = queryTuples("""
                 SELECT * FROM notification_preferences WHERE principal_id = ? AND principal_type = ?
                 ORDER BY event_category, channel
-                """, (rs, n) -> mapPreference(rs), principalId, principalType);
+                """, principalId, principalType);
+        List<PreferenceResponse> result = new ArrayList<>();
+        for (Tuple t : rows) result.add(mapPreference(t));
+        return result;
     }
 
     @Transactional
@@ -507,25 +562,32 @@ public class NotificationDeliveryRepository {
                     "Event category and at least one recipient address are required.");
         }
         UUID id = UUID.randomUUID();
-        jdbc.update("""
+        em.createNativeQuery("""
                 INSERT INTO notification_admin_recipients (id, admin_id, event_category, email, mobile, active, created_at)
                 VALUES (?, ?, ?, ?, ?, TRUE, NOW())
                 ON CONFLICT (admin_id, event_category)
                 DO UPDATE SET email = EXCLUDED.email, mobile = EXCLUDED.mobile, active = TRUE
-                """, id, adminId, request.eventCategory().trim().toUpperCase(Locale.ROOT),
-                blankToNull(request.email()), blankToNull(request.mobile()));
-        List<AdminRecipientResponse> rows = jdbc.query("""
+                """)
+                .setParameter(1, id).setParameter(2, adminId)
+                .setParameter(3, request.eventCategory().trim().toUpperCase(Locale.ROOT))
+                .setParameter(4, blankToNull(request.email())).setParameter(5, blankToNull(request.mobile()))
+                .executeUpdate();
+        List<Tuple> rows = queryTuples("""
                 SELECT * FROM notification_admin_recipients WHERE admin_id = ? AND event_category = ?
-                """, (rs, n) -> mapAdminRecipientRow(rs), adminId,
-                request.eventCategory().trim().toUpperCase(Locale.ROOT));
-        return rows.get(0);
+                """, adminId, request.eventCategory().trim().toUpperCase(Locale.ROOT));
+        List<AdminRecipientResponse> parsed = new ArrayList<>();
+        for (Tuple t : rows) parsed.add(mapAdminRecipientRow(t));
+        return parsed.get(0);
     }
 
     @Transactional(readOnly = true)
     public List<AdminRecipientResponse> listAdminRecipients(UUID adminId) {
-        return jdbc.query("""
+        List<Tuple> rows = queryTuples("""
                 SELECT * FROM notification_admin_recipients WHERE admin_id = ? ORDER BY event_category
-                """, (rs, n) -> mapAdminRecipientRow(rs), adminId);
+                """, adminId);
+        List<AdminRecipientResponse> result = new ArrayList<>();
+        for (Tuple t : rows) result.add(mapAdminRecipientRow(t));
+        return result;
     }
 
     @Transactional(readOnly = true)
@@ -555,15 +617,16 @@ public class NotificationDeliveryRepository {
             where.append(" AND user_id = ?");
             params.add(userId);
         }
-        Long total = jdbc.queryForObject("SELECT COUNT(*) FROM notification_deliveries" + where,
-                Long.class, params.toArray());
+        Long total = singleLong("SELECT COUNT(*) FROM notification_deliveries" + where, params.toArray());
         long totalElements = total == null ? 0 : total;
         List<Object> pageParams = new ArrayList<>(params);
         pageParams.add(safeSize);
         pageParams.add(safePage * safeSize);
-        List<DeliveryResponse> content = jdbc.query(
+        List<Tuple> rows = queryTuples(
                 "SELECT * FROM notification_deliveries" + where + " ORDER BY created_at DESC LIMIT ? OFFSET ?",
-                (rs, n) -> mapDelivery(rs), pageParams.toArray());
+                pageParams.toArray());
+        List<DeliveryResponse> content = new ArrayList<>();
+        for (Tuple t : rows) content.add(mapDelivery(t));
         int totalPages = totalElements == 0 ? 0 : (int) Math.ceil((double) totalElements / safeSize);
         return new PageResponse<>(content, safePage, safeSize, totalElements, totalPages,
                 safePage == 0, totalPages == 0 || safePage >= totalPages - 1);
@@ -575,23 +638,27 @@ public class NotificationDeliveryRepository {
     }
 
     private void insertTemplateVersion(UUID templateId, int version, TemplateRequest request, UUID actorId, String note) {
-        jdbc.update("""
+        em.createNativeQuery("""
                 INSERT INTO notification_template_versions (id, template_id, version, subject_template,
                     body_template, change_note, created_by, created_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, NOW())
-                """, UUID.randomUUID(), templateId, version, blankToNull(request.subjectTemplate()),
-                request.bodyTemplate().trim(), note, actorId);
+                """)
+                .setParameter(1, UUID.randomUUID()).setParameter(2, templateId).setParameter(3, version)
+                .setParameter(4, blankToNull(request.subjectTemplate()))
+                .setParameter(5, request.bodyTemplate().trim()).setParameter(6, note)
+                .setParameter(7, actorId).executeUpdate();
     }
 
     private void templateAudit(UUID templateId, String action, Integer version, UUID actorId, String details) {
-        jdbc.update("""
+        em.createNativeQuery("""
                 INSERT INTO notification_template_audit (id, template_id, action, version, actor_id, details, created_at)
                 VALUES (?, ?, ?, ?, ?, ?, NOW())
-                """, UUID.randomUUID(), templateId, action, version, actorId, details);
+                """)
+                .setParameter(1, UUID.randomUUID()).setParameter(2, templateId).setParameter(3, action)
+                .setParameter(4, version).setParameter(5, actorId).setParameter(6, details).executeUpdate();
     }
 
     private void auditDelivery(UUID deliveryId, String action, UUID actorId, String details) {
-        // Delivery log rows are permanent and read-only to admins; operational audit is captured in application logs.
         log.info("Notification delivery {} {} by actor {}: {}", deliveryId, action, actorId, details);
     }
 
@@ -607,36 +674,41 @@ public class NotificationDeliveryRepository {
     }
 
     private DeliveryRow loadRow(UUID id) {
-        List<DeliveryRow> rows = jdbc.query("SELECT * FROM notification_deliveries WHERE id = ?",
-                (rs, n) -> mapRow(rs), id);
+        List<Tuple> rows = queryTuples("SELECT * FROM notification_deliveries WHERE id = ?", id);
         if (rows.isEmpty()) {
             throw new ApiException(HttpStatus.NOT_FOUND, "DELIVERY_NOT_FOUND", "Notification delivery was not found.");
         }
-        return rows.get(0);
+        return mapRow(rows.get(0));
     }
 
     private DeliveryResponse getById(UUID id) {
         return toResponse(loadRow(id));
     }
 
-    private DeliveryRow mapRow(ResultSet rs) throws SQLException {
+    private DeliveryRow mapRow(Tuple t) {
         return new DeliveryRow(
-                rs.getObject("id", UUID.class), rs.getString("delivery_reference"),
-                rs.getString("template_key"), rs.getString("event_category"),
-                rs.getString("notification_type"), rs.getBoolean("critical"),
-                rs.getObject("user_id", UUID.class), rs.getString("recipient_address"),
-                rs.getString("channel"), rs.getString("subject"), rs.getString("body"),
-                rs.getString("status"), rs.getInt("attempt_count"), rs.getInt("max_retries"),
-                rs.getInt("retry_interval_seconds"), toInstant(rs.getTimestamp("next_retry_at")),
-                rs.getString("last_failure_reason"), rs.getInt("escalation_level"),
-                toInstant(rs.getTimestamp("escalated_at")), rs.getString("dedupe_key"),
-                rs.getString("related_entity_type"), rs.getObject("related_entity_id", UUID.class),
-                toInstant(rs.getTimestamp("created_at")), toInstant(rs.getTimestamp("updated_at")),
-                toInstant(rs.getTimestamp("sent_at")));
+                t.get("id", UUID.class), t.get("delivery_reference", String.class),
+                t.get("template_key", String.class), t.get("event_category", String.class),
+                t.get("notification_type", String.class),
+                Boolean.TRUE.equals(t.get("critical")),
+                t.get("user_id", UUID.class), t.get("recipient_address", String.class),
+                t.get("channel", String.class), t.get("subject", String.class),
+                t.get("body", String.class), t.get("status", String.class),
+                ((Number) t.get("attempt_count")).intValue(),
+                ((Number) t.get("max_retries")).intValue(),
+                ((Number) t.get("retry_interval_seconds")).intValue(),
+                toInstant(t.get("next_retry_at")),
+                t.get("last_failure_reason", String.class),
+                ((Number) t.get("escalation_level")).intValue(),
+                toInstant(t.get("escalated_at")),
+                t.get("dedupe_key", String.class), t.get("related_entity_type", String.class),
+                t.get("related_entity_id", UUID.class),
+                toInstant(t.get("created_at")), toInstant(t.get("updated_at")),
+                toInstant(t.get("sent_at")));
     }
 
-    private DeliveryResponse mapDelivery(ResultSet rs) throws SQLException {
-        return toResponse(mapRow(rs));
+    private DeliveryResponse mapDelivery(Tuple t) {
+        return toResponse(mapRow(t));
     }
 
     private DeliveryResponse toResponse(DeliveryRow row) {
@@ -648,28 +720,35 @@ public class NotificationDeliveryRepository {
                 row.createdAt(), row.updatedAt(), row.sentAt());
     }
 
-    private TemplateResponse mapTemplate(ResultSet rs) throws SQLException {
-        return new TemplateResponse(rs.getObject("id", UUID.class), rs.getString("template_key"),
-                rs.getString("name"), rs.getString("channel"), rs.getString("event_category"),
-                rs.getString("subject_template"), rs.getString("body_template"), rs.getBoolean("critical"),
-                rs.getBoolean("active"), rs.getInt("current_version"),
-                toInstant(rs.getTimestamp("created_at")), toInstant(rs.getTimestamp("updated_at")));
+    private TemplateResponse mapTemplate(Tuple t) {
+        return new TemplateResponse(t.get("id", UUID.class), t.get("template_key", String.class),
+                t.get("name", String.class), t.get("channel", String.class),
+                t.get("event_category", String.class), t.get("subject_template", String.class),
+                t.get("body_template", String.class),
+                Boolean.TRUE.equals(t.get("critical")), Boolean.TRUE.equals(t.get("active")),
+                ((Number) t.get("current_version")).intValue(),
+                toInstant(t.get("created_at")), toInstant(t.get("updated_at")));
     }
 
-    private PreferenceResponse mapPreference(ResultSet rs) throws SQLException {
-        return new PreferenceResponse(rs.getObject("id", UUID.class), rs.getObject("principal_id", UUID.class),
-                rs.getString("principal_type"), rs.getString("event_category"), rs.getString("channel"),
-                rs.getBoolean("enabled"), toInstant(rs.getTimestamp("updated_at")));
+    private PreferenceResponse mapPreference(Tuple t) {
+        return new PreferenceResponse(t.get("id", UUID.class), t.get("principal_id", UUID.class),
+                t.get("principal_type", String.class), t.get("event_category", String.class),
+                t.get("channel", String.class), Boolean.TRUE.equals(t.get("enabled")),
+                toInstant(t.get("updated_at")));
     }
 
-    private AdminRecipientResponse mapAdminRecipientRow(ResultSet rs) throws SQLException {
-        return new AdminRecipientResponse(rs.getObject("id", UUID.class), rs.getObject("admin_id", UUID.class),
-                rs.getString("event_category"), rs.getString("email"), rs.getString("mobile"),
-                rs.getBoolean("active"));
+    private AdminRecipientResponse mapAdminRecipientRow(Tuple t) {
+        return new AdminRecipientResponse(t.get("id", UUID.class), t.get("admin_id", UUID.class),
+                t.get("event_category", String.class), t.get("email", String.class),
+                t.get("mobile", String.class), Boolean.TRUE.equals(t.get("active")));
     }
 
-    private Instant toInstant(Timestamp timestamp) {
-        return timestamp == null ? null : timestamp.toInstant();
+    private Instant toInstant(Object value) {
+        if (value == null) return null;
+        if (value instanceof Instant i) return i;
+        if (value instanceof Timestamp ts) return ts.toInstant();
+        if (value instanceof java.time.OffsetDateTime odt) return odt.toInstant();
+        return null;
     }
 
     private String reference(String prefix) {
@@ -690,6 +769,20 @@ public class NotificationDeliveryRepository {
 
     private boolean isBlank(String value) {
         return value == null || value.isBlank();
+    }
+
+    private long singleLong(String sql, Object... params) {
+        Query q = em.createNativeQuery(sql);
+        for (int i = 0; i < params.length; i++) q.setParameter(i + 1, params[i]);
+        Object c = q.getSingleResult();
+        return c == null ? 0L : ((Number) c).longValue();
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<Tuple> queryTuples(String sql, Object... params) {
+        Query q = em.createNativeQuery(sql, Tuple.class);
+        for (int i = 0; i < params.length; i++) q.setParameter(i + 1, params[i]);
+        return q.getResultList();
     }
 
     private record TemplateRow(String templateKey, String subjectTemplate, String bodyTemplate) {

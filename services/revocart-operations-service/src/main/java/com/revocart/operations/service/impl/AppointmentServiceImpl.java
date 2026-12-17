@@ -1,38 +1,17 @@
 package com.revocart.operations.service.impl;
 
-import com.revocart.operations.service.StoreService;
 import com.revocart.operations.dto.request.RescheduleRequest;
 import com.revocart.operations.dto.request.UpdateStatusRequest;
 import com.revocart.operations.dto.request.UpsertAppointmentRequest;
 import com.revocart.operations.dto.response.AppointmentResponse;
 import com.revocart.operations.dto.response.AppointmentSummary;
-import com.revocart.operations.dto.response.HistoryResponse;
 import com.revocart.operations.dto.response.PageResponse;
-import com.revocart.operations.dto.response.StoreResponse;
-import com.revocart.operations.exception.ApiException;
-import org.springframework.http.HttpStatus;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-import java.sql.ResultSet;
-import java.sql.SQLException;
-import java.sql.Timestamp;
-import java.time.DayOfWeek;
-import java.time.Instant;
 import java.time.LocalDate;
-import java.time.LocalTime;
-import java.time.ZoneId;
-import java.time.ZonedDateTime;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
-
 import com.revocart.operations.repository.AppointmentRepository;
 import com.revocart.operations.service.AppointmentService;
-import org.springframework.stereotype.Service;
 
 @Service
 public class AppointmentServiceImpl implements AppointmentService {

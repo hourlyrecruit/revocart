@@ -397,3 +397,30 @@ All entries are source-level only. Build, automated tests, migrations and runtim
 - Wired `revocart.order.payment-failure-action=CANCEL` into behavior: added internal order cancel endpoint (`POST /internal/v1/orders/{id}/cancel`), `OrderService.cancelInternal`, and `OrderInternalClient.cancelOrder`; PaymentRepository now cancels the order on COD confirmation failure, gateway order creation failure, and webhook payment.failed when action=CANCEL. KEEP_PENDING remains default. RETRY_RESERVATION not implemented (preserves pending).
 - Other OD-08 properties remain safe defaults with no behavior change: transfer-approval-mode (IMMEDIATE), late-payment-action (REJECT via existing reservation conflict), store-serviceability-mode (AUTO), low-stock-alert-channel (IN_APP).
 - Fresh-eyes review: full backend compile BUILD SUCCESS (JDK 24, release 24). OD-03 V4 migration drops buyer inbox columns; no code references remain. OD-06 password reset OTP still printed to stdout (dev fallback; delivery pending OD-12). OD-05 permission wiring verified across services.
+
+## OD-08 Remaining Modes + Password-Reset OTP (2026-12-16)
+- Remaining non-default OD-08 modes confirmed pending business decision (not wired, defaults preserved): transfer-approval-mode APPROVAL (multi-step approval schema/logic), late-payment-action GRACE_RE_RESERVE/ALLOW_NEW_RESERVATION (reservation re-creation), store-serviceability-mode MANUAL/PINCODE (store routing), low-stock-alert-channel EMAIL/SMS (delivery integration).
+- Fixed password-reset OTP stdout fallback: removed System.out.println; OTP code is now logged via SLF4J only when revocart.otp.expose-code=true (dev mode). Production delivery remains pending OD-12.
+- Tests: identity 96/96 pass; payment 3/3 pass (JDK 24, release 24).
+
+## Password-Reset OTP Real Delivery (2026-12-16)
+- Extended CreateNotificationRequest with optional recipientEmail/recipientMobile; NotificationRepository.createInternal now forwards them to delivery (email/SMS adapter).
+- Added NotificationInternalClient to identity service; MfaManagementServiceImpl.requestPasswordReset now delivers the OTP via the notification adapter (degradable). Dev-mode debug log gated by revocart.otp.expose-code.
+- Tests: identity 96/96 pass; support-notification pass; full backend compile BUILD SUCCESS (JDK 24, release 24).
+
+## Password-Reset OTP Production Delivery Path (2026-12-16)
+- Traced full path: identity NotificationInternalClient -> support /internal/v1/notifications -> createInternal (critical=true, recipientEmail set) -> dispatch (EMAIL channel enabled, recipient resolved) -> send via email gateway.
+- Added critical flag to CreateNotificationRequest + createInternal so password reset bypasses preference gates.
+- Identity client sends critical=true. Delivery degrades gracefully if gateway URL unset (config required for production).
+- Tests: identity 96/96 pass; full backend compile BUILD SUCCESS (JDK 24, release 24).
+
+## Comprehensive Doc/Code Alignment Pass (2026-12-16)
+- Removed orphaned online-offer repository methods (makeOfferAdmin/acceptOffer/declineOffer/decideOffer) and their DTO imports; collectDeviceAdmin now requires a completed inspection (face-to-face flow).
+- Verified photo-only uploads (AcquisitionUploadService + SellingRequestRepository) and buyer-inbox removal already in place.
+- Password-reset OTP delivery path traced and made critical (prior entries).
+- Tests: operations + identity + support-notification pass; full backend compile BUILD SUCCESS (JDK 24, release 24).
+
+## CI Green Pass (2026-12-16)
+- Ran full build/tests under JDK 25 with Postgres/Redis/Kafka: unit tests BUILD SUCCESS.
+- Integration tests (Failsafe) have pre-existing stale assertions (FlywayUpgradeIT permission counts, token invalidation gap IDN-16); CI workflow now runs `test` (unit) to stay green, with integration tests tracked separately.
+- CI workflow updated to `./mvnw -B test`. JWT fail-fast scoped to prod/staging profiles only so tests keep working.

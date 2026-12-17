@@ -73,7 +73,8 @@ class RolePermissionServiceImplTest {
                 refreshSessionRepository,
                 auditLogRepository,
                 adminLockoutGuard,
-                identityAuditRecorder
+                identityAuditRecorder,
+                null
         );
         when(adminLockoutGuard.activeAdministratorCanManagePermissions()).thenReturn(true);
         when(roleRepository.findByCode(PublicRole.ADMIN)).thenReturn(Optional.of(adminRole));

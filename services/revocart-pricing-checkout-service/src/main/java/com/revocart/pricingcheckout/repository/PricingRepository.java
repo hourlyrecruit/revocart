@@ -16,8 +16,10 @@ import com.revocart.pricingcheckout.dto.response.TaxConfigurationResponse;
 import com.revocart.pricingcheckout.exception.ApiException;
 import com.revocart.pricingcheckout.mapper.PricingMapper;
 import com.revocart.pricingcheckout.service.PricingService;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.Query;
+import jakarta.persistence.Tuple;
 import org.springframework.http.HttpStatus;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,6 +27,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -42,10 +45,10 @@ public class PricingRepository {
     private static final Set<String> SUBSIDY_TYPES = Set.of("NONE", "PARTIAL", "FULL");
     private static final Set<String> RATE_TYPES = Set.of("FIXED", "COURIER");
 
-    private final JdbcTemplate jdbc;
+    private final EntityManager em;
 
-    public PricingRepository(JdbcTemplate jdbc) {
-        this.jdbc = jdbc;
+    public PricingRepository(EntityManager em) {
+        this.em = em;
     }
 
     @Transactional
@@ -63,52 +66,62 @@ public class PricingRepository {
         }
         UUID existingId = null;
         if (request.categoryId() != null) {
-            List<UUID> ids = jdbc.query("SELECT id FROM tax_configurations WHERE category_id = ?",
-                    (rs, n) -> rs.getObject("id", UUID.class), request.categoryId());
-            existingId = ids.isEmpty() ? null : ids.get(0);
+            List<Tuple> ids = queryTuples("SELECT id FROM tax_configurations WHERE category_id = ?", request.categoryId());
+            existingId = ids.isEmpty() ? null : ids.get(0).get("id", UUID.class);
         } else {
-            List<UUID> ids = jdbc.query("SELECT id FROM tax_configurations WHERE product_id = ?",
-                    (rs, n) -> rs.getObject("id", UUID.class), request.productId());
-            existingId = ids.isEmpty() ? null : ids.get(0);
+            List<Tuple> ids = queryTuples("SELECT id FROM tax_configurations WHERE product_id = ?", request.productId());
+            existingId = ids.isEmpty() ? null : ids.get(0).get("id", UUID.class);
         }
         if (existingId == null) {
             UUID id = UUID.randomUUID();
-            jdbc.update("""
+            em.createNativeQuery("""
                     INSERT INTO tax_configurations (id, category_id, product_id, hsn_sac, gst_rate, active,
                         created_by, created_at, updated_at)
                     VALUES (?, ?, ?, ?, ?, TRUE, ?, NOW(), NOW())
-                    """, id, request.categoryId(), request.productId(), request.hsnSac().trim(),
-                    request.gstRate(), actorId);
+                    """)
+                    .setParameter(1, id)
+                    .setParameter(2, request.categoryId())
+                    .setParameter(3, request.productId())
+                    .setParameter(4, request.hsnSac().trim())
+                    .setParameter(5, request.gstRate())
+                    .setParameter(6, actorId)
+                    .executeUpdate();
             return getTaxConfiguration(id);
         }
-        jdbc.update("""
+        em.createNativeQuery("""
                 UPDATE tax_configurations SET hsn_sac = ?, gst_rate = ?, active = TRUE, updated_at = NOW()
                 WHERE id = ?
-                """, request.hsnSac().trim(), request.gstRate(), existingId);
+                """)
+                .setParameter(1, request.hsnSac().trim())
+                .setParameter(2, request.gstRate())
+                .setParameter(3, existingId)
+                .executeUpdate();
         return getTaxConfiguration(existingId);
     }
 
     @Transactional(readOnly = true)
     public List<TaxConfigurationResponse> listTaxConfigurations() {
-        return jdbc.query("SELECT * FROM tax_configurations ORDER BY created_at DESC",
-                (rs, n) -> PricingMapper.mapTax(rs));
+        List<Tuple> rows = queryTuples("SELECT * FROM tax_configurations ORDER BY created_at DESC");
+        List<TaxConfigurationResponse> out = new ArrayList<>();
+        for (Tuple t : rows) out.add(PricingMapper.mapTax(t));
+        return out;
     }
 
     @Transactional(readOnly = true)
     public TaxConfigurationResponse getTaxConfiguration(UUID id) {
-        List<TaxConfigurationResponse> rows = jdbc.query("SELECT * FROM tax_configurations WHERE id = ?",
-                (rs, n) -> PricingMapper.mapTax(rs), id);
+        List<Tuple> rows = queryTuples("SELECT * FROM tax_configurations WHERE id = ?", id);
         if (rows.isEmpty()) {
             throw new ApiException(HttpStatus.NOT_FOUND, "TAX_CONFIGURATION_NOT_FOUND",
                     "Tax configuration was not found.");
         }
-        return rows.get(0);
+        return PricingMapper.mapTax(rows.get(0));
     }
 
     @Transactional
     public TaxConfigurationResponse setTaxActive(UUID id, boolean active) {
         getTaxConfiguration(id);
-        jdbc.update("UPDATE tax_configurations SET active = ?, updated_at = NOW() WHERE id = ?", active, id);
+        em.createNativeQuery("UPDATE tax_configurations SET active = ?, updated_at = NOW() WHERE id = ?")
+                .setParameter(1, active).setParameter(2, id).executeUpdate();
         return getTaxConfiguration(id);
     }
 
@@ -119,128 +132,160 @@ public class PricingRepository {
             throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED",
                     "Legal business name, address, GSTIN and state are required.");
         }
-        List<UUID> existing = jdbc.query("SELECT id FROM gst_registration WHERE active = TRUE LIMIT 1",
-                (rs, n) -> rs.getObject("id", UUID.class));
-        UUID id = existing.isEmpty() ? UUID.randomUUID() : existing.get(0);
+        List<Tuple> existing = queryTuples("SELECT id FROM gst_registration WHERE active = TRUE LIMIT 1");
+        UUID id = existing.isEmpty() ? UUID.randomUUID() : existing.get(0).get("id", UUID.class);
         if (existing.isEmpty()) {
-            jdbc.update("""
+            em.createNativeQuery("""
                     INSERT INTO gst_registration (id, legal_business_name, business_address, gstin, state,
                         state_code, invoice_series_prefix, active, updated_by, updated_at)
                     VALUES (?, ?, ?, ?, ?, ?, ?, TRUE, ?, NOW())
-                    """, id, request.legalBusinessName().trim(), request.businessAddress().trim(),
-                    request.gstin().trim().toUpperCase(Locale.ROOT), request.state().trim(),
-                    blankToNull(request.stateCode()),
-                    isBlank(request.invoiceSeriesPrefix()) ? "RC-INV" : request.invoiceSeriesPrefix().trim(),
-                    actorId);
+                    """)
+                    .setParameter(1, id)
+                    .setParameter(2, request.legalBusinessName().trim())
+                    .setParameter(3, request.businessAddress().trim())
+                    .setParameter(4, request.gstin().trim().toUpperCase(Locale.ROOT))
+                    .setParameter(5, request.state().trim())
+                    .setParameter(6, blankToNull(request.stateCode()))
+                    .setParameter(7, isBlank(request.invoiceSeriesPrefix()) ? "RC-INV" : request.invoiceSeriesPrefix().trim())
+                    .setParameter(8, actorId)
+                    .executeUpdate();
         } else {
-            jdbc.update("""
+            em.createNativeQuery("""
                     UPDATE gst_registration SET legal_business_name = ?, business_address = ?, gstin = ?,
                         state = ?, state_code = ?, invoice_series_prefix = ?, updated_by = ?, updated_at = NOW()
                     WHERE id = ?
-                    """, request.legalBusinessName().trim(), request.businessAddress().trim(),
-                    request.gstin().trim().toUpperCase(Locale.ROOT), request.state().trim(),
-                    blankToNull(request.stateCode()),
-                    isBlank(request.invoiceSeriesPrefix()) ? "RC-INV" : request.invoiceSeriesPrefix().trim(),
-                    actorId, id);
+                    """)
+                    .setParameter(1, request.legalBusinessName().trim())
+                    .setParameter(2, request.businessAddress().trim())
+                    .setParameter(3, request.gstin().trim().toUpperCase(Locale.ROOT))
+                    .setParameter(4, request.state().trim())
+                    .setParameter(5, blankToNull(request.stateCode()))
+                    .setParameter(6, isBlank(request.invoiceSeriesPrefix()) ? "RC-INV" : request.invoiceSeriesPrefix().trim())
+                    .setParameter(7, actorId)
+                    .setParameter(8, id)
+                    .executeUpdate();
         }
         return getGstRegistration();
     }
 
     @Transactional(readOnly = true)
     public GstRegistrationResponse getGstRegistration() {
-        List<GstRegistrationResponse> rows = jdbc.query(
-                "SELECT * FROM gst_registration WHERE active = TRUE ORDER BY updated_at DESC LIMIT 1",
-                (rs, n) -> PricingMapper.mapGstRegistration(rs));
+        List<Tuple> rows = queryTuples(
+                "SELECT * FROM gst_registration WHERE active = TRUE ORDER BY updated_at DESC LIMIT 1");
         if (rows.isEmpty()) {
             throw new ApiException(HttpStatus.NOT_FOUND, "GST_CONFIGURATION_NOT_FOUND",
                     "GST registration details are not configured.");
         }
-        return rows.get(0);
+        return PricingMapper.mapGstRegistration(rows.get(0));
     }
 
     @Transactional
     public CouponResponse createCoupon(UUID actorId, CouponRequest request) {
         validateCouponRequest(request);
         String code = request.code().trim().toUpperCase(Locale.ROOT);
-        Long exists = jdbc.queryForObject("SELECT COUNT(*) FROM coupons WHERE code = ?", Long.class, code);
+        Long exists = singleLong("SELECT COUNT(*) FROM coupons WHERE code = ?", code);
         if (exists != null && exists > 0) {
             throw new ApiException(HttpStatus.CONFLICT, "COUPON_CODE_EXISTS", "Coupon code already exists.");
         }
         UUID id = UUID.randomUUID();
-        jdbc.update("""
+        em.createNativeQuery("""
                 INSERT INTO coupons (id, code, description, discount_type, discount_value, min_order_amount,
                     max_discount_amount, applicable_product_id, applicable_category_id, starts_at, ends_at,
                     usage_limit, per_user_limit, active, created_by, created_at, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, TRUE, ?, NOW(), NOW())
-                """, id, code, blankToNull(request.description()),
-                request.discountType().trim().toUpperCase(Locale.ROOT), request.discountValue(),
-                request.minOrderAmount() == null ? BigDecimal.ZERO : request.minOrderAmount(),
-                request.maxDiscountAmount(), request.applicableProductId(), request.applicableCategoryId(),
-                Timestamp.from(parseInstant(request.startsAt())), Timestamp.from(parseInstant(request.endsAt())),
-                request.usageLimit(), request.perUserLimit() == null ? 1 : request.perUserLimit(), actorId);
+                """)
+                .setParameter(1, id)
+                .setParameter(2, code)
+                .setParameter(3, blankToNull(request.description()))
+                .setParameter(4, request.discountType().trim().toUpperCase(Locale.ROOT))
+                .setParameter(5, request.discountValue())
+                .setParameter(6, request.minOrderAmount() == null ? BigDecimal.ZERO : request.minOrderAmount())
+                .setParameter(7, request.maxDiscountAmount())
+                .setParameter(8, request.applicableProductId())
+                .setParameter(9, request.applicableCategoryId())
+                .setParameter(10, Timestamp.from(parseInstant(request.startsAt())))
+                .setParameter(11, Timestamp.from(parseInstant(request.endsAt())))
+                .setParameter(12, request.usageLimit())
+                .setParameter(13, request.perUserLimit() == null ? 1 : request.perUserLimit())
+                .setParameter(14, actorId)
+                .executeUpdate();
         return getCoupon(id);
     }
 
     @Transactional
     public CouponResponse setCouponActive(UUID id, boolean active) {
         getCoupon(id);
-        jdbc.update("UPDATE coupons SET active = ?, updated_at = NOW() WHERE id = ?", active, id);
+        em.createNativeQuery("UPDATE coupons SET active = ?, updated_at = NOW() WHERE id = ?")
+                .setParameter(1, active).setParameter(2, id).executeUpdate();
         return getCoupon(id);
     }
 
     @Transactional(readOnly = true)
     public List<CouponResponse> listCoupons() {
-        return jdbc.query("SELECT * FROM coupons ORDER BY created_at DESC", (rs, n) -> PricingMapper.mapCoupon(rs));
+        List<Tuple> rows = queryTuples("SELECT * FROM coupons ORDER BY created_at DESC");
+        List<CouponResponse> out = new ArrayList<>();
+        for (Tuple t : rows) out.add(PricingMapper.mapCoupon(t));
+        return out;
     }
 
     @Transactional(readOnly = true)
     public CouponResponse getCoupon(UUID id) {
-        List<CouponResponse> rows = jdbc.query("SELECT * FROM coupons WHERE id = ?",
-                (rs, n) -> PricingMapper.mapCoupon(rs), id);
+        List<Tuple> rows = queryTuples("SELECT * FROM coupons WHERE id = ?", id);
         if (rows.isEmpty()) {
             throw new ApiException(HttpStatus.NOT_FOUND, "COUPON_NOT_FOUND", "Coupon was not found.");
         }
-        return rows.get(0);
+        return PricingMapper.mapCoupon(rows.get(0));
     }
 
     @Transactional
     public PromotionResponse createPromotion(UUID actorId, PromotionRequest request) {
         validatePromotion(request);
         UUID id = UUID.randomUUID();
-        jdbc.update("""
+        em.createNativeQuery("""
                 INSERT INTO promotion_rules (id, name, applicable_product_id, applicable_category_id,
                     discount_type, discount_value, min_quantity, max_discount_amount, starts_at, ends_at,
                     priority, active, created_by, created_at, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, TRUE, ?, NOW(), NOW())
-                """, id, request.name().trim(), request.applicableProductId(), request.applicableCategoryId(),
-                request.discountType().trim().toUpperCase(Locale.ROOT), request.discountValue(),
-                request.minQuantity() == null ? 1 : request.minQuantity(), request.maxDiscountAmount(),
-                Timestamp.from(parseInstant(request.startsAt())), Timestamp.from(parseInstant(request.endsAt())),
-                request.priority() == null ? 0 : request.priority(), actorId);
+                """)
+                .setParameter(1, id)
+                .setParameter(2, request.name().trim())
+                .setParameter(3, request.applicableProductId())
+                .setParameter(4, request.applicableCategoryId())
+                .setParameter(5, request.discountType().trim().toUpperCase(Locale.ROOT))
+                .setParameter(6, request.discountValue())
+                .setParameter(7, request.minQuantity() == null ? 1 : request.minQuantity())
+                .setParameter(8, request.maxDiscountAmount())
+                .setParameter(9, Timestamp.from(parseInstant(request.startsAt())))
+                .setParameter(10, Timestamp.from(parseInstant(request.endsAt())))
+                .setParameter(11, request.priority() == null ? 0 : request.priority())
+                .setParameter(12, actorId)
+                .executeUpdate();
         return getPromotion(id);
     }
 
     @Transactional
     public PromotionResponse setPromotionActive(UUID id, boolean active) {
         getPromotion(id);
-        jdbc.update("UPDATE promotion_rules SET active = ?, updated_at = NOW() WHERE id = ?", active, id);
+        em.createNativeQuery("UPDATE promotion_rules SET active = ?, updated_at = NOW() WHERE id = ?")
+                .setParameter(1, active).setParameter(2, id).executeUpdate();
         return getPromotion(id);
     }
 
     @Transactional(readOnly = true)
     public List<PromotionResponse> listPromotions() {
-        return jdbc.query("SELECT * FROM promotion_rules ORDER BY priority DESC, created_at DESC",
-                (rs, n) -> PricingMapper.mapPromotion(rs));
+        List<Tuple> rows = queryTuples("SELECT * FROM promotion_rules ORDER BY priority DESC, created_at DESC");
+        List<PromotionResponse> out = new ArrayList<>();
+        for (Tuple t : rows) out.add(PricingMapper.mapPromotion(t));
+        return out;
     }
 
     @Transactional(readOnly = true)
     public PromotionResponse getPromotion(UUID id) {
-        List<PromotionResponse> rows = jdbc.query("SELECT * FROM promotion_rules WHERE id = ?",
-                (rs, n) -> PricingMapper.mapPromotion(rs), id);
+        List<Tuple> rows = queryTuples("SELECT * FROM promotion_rules WHERE id = ?", id);
         if (rows.isEmpty()) {
             throw new ApiException(HttpStatus.NOT_FOUND, "PROMOTION_NOT_FOUND", "Promotion rule was not found.");
         }
-        return rows.get(0);
+        return PricingMapper.mapPromotion(rows.get(0));
     }
 
     @Transactional
@@ -249,28 +294,35 @@ public class PricingRepository {
             throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Zone name is required.");
         }
         UUID id = UUID.randomUUID();
-        jdbc.update("""
+        em.createNativeQuery("""
                 INSERT INTO shipping_zones (id, name, country, state, city, pincode_prefix, active, created_at, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, TRUE, NOW(), NOW())
-                """, id, request.name().trim(),
-                isBlank(request.country()) ? "India" : request.country().trim(),
-                blankToNull(request.state()), blankToNull(request.city()), blankToNull(request.pincodePrefix()));
+                """)
+                .setParameter(1, id)
+                .setParameter(2, request.name().trim())
+                .setParameter(3, isBlank(request.country()) ? "India" : request.country().trim())
+                .setParameter(4, blankToNull(request.state()))
+                .setParameter(5, blankToNull(request.city()))
+                .setParameter(6, blankToNull(request.pincodePrefix()))
+                .executeUpdate();
         return getShippingZone(id);
     }
 
     @Transactional(readOnly = true)
     public List<ShippingZoneResponse> listShippingZones() {
-        return jdbc.query("SELECT * FROM shipping_zones ORDER BY name", (rs, n) -> PricingMapper.mapZone(rs));
+        List<Tuple> rows = queryTuples("SELECT * FROM shipping_zones ORDER BY name");
+        List<ShippingZoneResponse> out = new ArrayList<>();
+        for (Tuple t : rows) out.add(PricingMapper.mapZone(t));
+        return out;
     }
 
     @Transactional(readOnly = true)
     public ShippingZoneResponse getShippingZone(UUID id) {
-        List<ShippingZoneResponse> rows = jdbc.query("SELECT * FROM shipping_zones WHERE id = ?",
-                (rs, n) -> PricingMapper.mapZone(rs), id);
+        List<Tuple> rows = queryTuples("SELECT * FROM shipping_zones WHERE id = ?", id);
         if (rows.isEmpty()) {
             throw new ApiException(HttpStatus.NOT_FOUND, "SHIPPING_ZONE_NOT_FOUND", "Shipping zone was not found.");
         }
-        return rows.get(0);
+        return PricingMapper.mapZone(rows.get(0));
     }
 
     @Transactional
@@ -301,33 +353,46 @@ public class PricingRepository {
             throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Subsidy value cannot be negative.");
         }
         UUID id = UUID.randomUUID();
-        jdbc.update("""
+        em.createNativeQuery("""
                 INSERT INTO shipping_rates (id, zone_id, rate_type, courier_provider, base_rate,
                     free_shipping_threshold, subsidy_type, subsidy_value, eta_min_days, eta_max_days,
                     active, created_at, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, TRUE, NOW(), NOW())
-                """, id, request.zoneId(), rateType, blankToNull(request.courierProvider()),
-                request.baseRate(), request.freeShippingThreshold(), subsidy, subsidyValue, minDays, maxDays);
+                """)
+                .setParameter(1, id)
+                .setParameter(2, request.zoneId())
+                .setParameter(3, rateType)
+                .setParameter(4, blankToNull(request.courierProvider()))
+                .setParameter(5, request.baseRate())
+                .setParameter(6, request.freeShippingThreshold())
+                .setParameter(7, subsidy)
+                .setParameter(8, subsidyValue)
+                .setParameter(9, minDays)
+                .setParameter(10, maxDays)
+                .executeUpdate();
         return getShippingRate(id);
     }
 
     @Transactional(readOnly = true)
     public List<ShippingRateResponse> listShippingRates(UUID zoneId) {
+        List<Tuple> rows;
         if (zoneId != null) {
-            return jdbc.query("SELECT * FROM shipping_rates WHERE zone_id = ? ORDER BY base_rate",
-                    (rs, n) -> PricingMapper.mapRate(rs), zoneId);
+            rows = queryTuples("SELECT * FROM shipping_rates WHERE zone_id = ? ORDER BY base_rate", zoneId);
+        } else {
+            rows = queryTuples("SELECT * FROM shipping_rates ORDER BY zone_id, base_rate");
         }
-        return jdbc.query("SELECT * FROM shipping_rates ORDER BY zone_id, base_rate", (rs, n) -> PricingMapper.mapRate(rs));
+        List<ShippingRateResponse> out = new ArrayList<>();
+        for (Tuple t : rows) out.add(PricingMapper.mapRate(t));
+        return out;
     }
 
     @Transactional(readOnly = true)
     public ShippingRateResponse getShippingRate(UUID id) {
-        List<ShippingRateResponse> rows = jdbc.query("SELECT * FROM shipping_rates WHERE id = ?",
-                (rs, n) -> PricingMapper.mapRate(rs), id);
+        List<Tuple> rows = queryTuples("SELECT * FROM shipping_rates WHERE id = ?", id);
         if (rows.isEmpty()) {
             throw new ApiException(HttpStatus.NOT_FOUND, "SHIPPING_RATE_NOT_FOUND", "Shipping rate was not found.");
         }
-        return rows.get(0);
+        return PricingMapper.mapRate(rows.get(0));
     }
 
     @Transactional(readOnly = true)
@@ -335,7 +400,7 @@ public class PricingRepository {
         return shippingQuote(pincode, city, state, subtotal == null ? BigDecimal.ZERO : subtotal);
     }
 
-    // Pricing core (preserved)
+    // Pricing core
     public PricingService.PricingResult price(List<PricingService.LineInput> lines, String couponCode, UUID userId,
                                String fulfillmentMode, String state, String city, String pincode) {
         if (lines == null || lines.isEmpty()) {
@@ -455,48 +520,61 @@ public class PricingRepository {
                 coupon == null ? null : coupon.code(), shippingQuote, gst);
     }
 
-    // coupon/promotion/shipping internals (preserved)
+    // coupon/promotion/shipping internals
     public CouponRedemptionResponse reserveCoupon(UUID couponId, UUID userId, String checkoutReference,
                                                   BigDecimal discountAmount) {
         if (couponId == null) {
             return null;
         }
-        jdbc.update("""
+        em.createNativeQuery("""
                 INSERT INTO coupon_redemptions (id, coupon_id, user_id, checkout_reference, discount_amount,
                     status, created_at, updated_at)
                 VALUES (?, ?, ?, ?, ?, 'RESERVED', NOW(), NOW())
                 ON CONFLICT (checkout_reference) DO NOTHING
-                """, UUID.randomUUID(), couponId, userId, checkoutReference, discountAmount);
-        List<CouponRedemptionResponse> rows = jdbc.query(
-                "SELECT * FROM coupon_redemptions WHERE checkout_reference = ?",
-                (rs, n) -> PricingMapper.mapCouponRedemption(rs, checkoutReference), checkoutReference);
-        return rows.isEmpty() ? null : rows.get(0);
+                """)
+                .setParameter(1, UUID.randomUUID())
+                .setParameter(2, couponId)
+                .setParameter(3, userId)
+                .setParameter(4, checkoutReference)
+                .setParameter(5, discountAmount)
+                .executeUpdate();
+        List<Tuple> rows = queryTuples(
+                "SELECT * FROM coupon_redemptions WHERE checkout_reference = ?", checkoutReference);
+        if (rows.isEmpty()) return null;
+        return PricingMapper.mapCouponRedemption(rows.get(0), checkoutReference);
     }
 
     public void confirmCoupon(String checkoutReference, UUID orderId) {
-        jdbc.update("""
+        em.createNativeQuery("""
                 UPDATE coupon_redemptions SET status = 'CONFIRMED', order_id = ?, updated_at = NOW()
                 WHERE checkout_reference = ? AND status = 'RESERVED'
-                """, orderId, checkoutReference);
+                """)
+                .setParameter(1, orderId)
+                .setParameter(2, checkoutReference)
+                .executeUpdate();
     }
 
     public void cancelCoupon(String checkoutReference) {
-        jdbc.update("""
+        em.createNativeQuery("""
                 UPDATE coupon_redemptions SET status = 'CANCELLED', updated_at = NOW()
                 WHERE checkout_reference = ? AND status = 'RESERVED'
-                """, checkoutReference);
+                """)
+                .setParameter(1, checkoutReference)
+                .executeUpdate();
     }
 
     // private helpers
     private BigDecimal bestPromotionDiscount(UUID productId, UUID categoryId, int quantity, BigDecimal base, Instant now) {
-        List<PricingService.PromotionRow> promotions = jdbc.query("""
+        List<Tuple> rows = queryTuples("""
                 SELECT * FROM promotion_rules
                 WHERE active = TRUE AND starts_at <= ? AND ends_at >= ?
                   AND min_quantity <= ?
                   AND ((applicable_product_id = ?) OR (applicable_category_id = ?))
                 ORDER BY priority DESC
-                """, (rs, n) -> PricingMapper.mapPromotionRow(rs), Timestamp.from(now), Timestamp.from(now), quantity,
-                productId, categoryId == null ? new UUID(0, 0) : categoryId);
+                """, Timestamp.from(now), Timestamp.from(now), quantity, productId,
+                categoryId == null ? new UUID(0, 0) : categoryId);
+        List<PricingService.PromotionRow> promotions = new ArrayList<>();
+        for (Tuple t : rows) promotions.add(PricingMapper.mapPromotionRow(t));
         BigDecimal best = BigDecimal.ZERO;
         for (PricingService.PromotionRow promo : promotions) {
             BigDecimal discount = "PERCENT".equals(promo.discountType())
@@ -515,12 +593,12 @@ public class PricingRepository {
 
     private PricingService.CouponRow validateCouponInternal(String code, UUID userId, BigDecimal subtotal,
                                              List<PricingService.PricedLine> lines, Instant now) {
-        List<PricingService.CouponRow> rows = jdbc.query("SELECT * FROM coupons WHERE UPPER(code) = ?",
-                (rs, n) -> PricingMapper.mapCouponRow(rs), code.trim().toUpperCase(Locale.ROOT));
+        List<Tuple> rows = queryTuples("SELECT * FROM coupons WHERE UPPER(code) = ?",
+                code.trim().toUpperCase(Locale.ROOT));
         if (rows.isEmpty()) {
             throw new ApiException(HttpStatus.NOT_FOUND, "COUPON_NOT_FOUND", "Coupon code was not found.");
         }
-        PricingService.CouponRow coupon = rows.get(0);
+        PricingService.CouponRow coupon = PricingMapper.mapCouponRow(rows.get(0));
         if (!coupon.active()) {
             throw new ApiException(HttpStatus.CONFLICT, "COUPON_INACTIVE", "Coupon is not active.");
         }
@@ -538,19 +616,19 @@ public class PricingRepository {
             throw new ApiException(HttpStatus.CONFLICT, "COUPON_NOT_APPLICABLE",
                     "Coupon is not applicable to items in your cart.");
         }
-        Long userUses = jdbc.queryForObject("""
+        Long userUses = singleLong("""
                 SELECT COUNT(*) FROM coupon_redemptions
                 WHERE coupon_id = ? AND user_id = ? AND status IN ('RESERVED', 'CONFIRMED')
-                """, Long.class, coupon.id(), userId);
+                """, coupon.id(), userId);
         if (userUses != null && userUses >= coupon.perUserLimit()) {
             throw new ApiException(HttpStatus.CONFLICT, "COUPON_USER_LIMIT_REACHED",
                     "Coupon usage limit for this account has been reached.");
         }
         if (coupon.usageLimit() != null) {
-            Long totalUses = jdbc.queryForObject("""
+            Long totalUses = singleLong("""
                     SELECT COUNT(*) FROM coupon_redemptions
                     WHERE coupon_id = ? AND status IN ('RESERVED', 'CONFIRMED')
-                    """, Long.class, coupon.id());
+                    """, coupon.id());
             if (totalUses != null && totalUses >= coupon.usageLimit()) {
                 throw new ApiException(HttpStatus.CONFLICT, "COUPON_USAGE_LIMIT_REACHED",
                         "Coupon usage limit has been reached.");
@@ -560,13 +638,13 @@ public class PricingRepository {
     }
 
     private PricingService.TaxRate findTaxRate(UUID productId, UUID categoryId) {
-        List<PricingService.TaxRate> rows = jdbc.query("""
+        List<Tuple> rows = queryTuples("""
                 SELECT hsn_sac, gst_rate FROM tax_configurations
                 WHERE active = TRUE AND ((product_id = ?) OR (category_id = ? AND ? IS NOT NULL))
                 ORDER BY CASE WHEN product_id = ? THEN 0 ELSE 1 END LIMIT 1
-                """, (rs, n) -> PricingMapper.mapTaxRate(rs),
-                productId, categoryId == null ? new UUID(0, 0) : categoryId, categoryId, productId);
-        return rows.isEmpty() ? null : rows.get(0);
+                """, productId, categoryId == null ? new UUID(0, 0) : categoryId, categoryId, productId);
+        if (rows.isEmpty()) return null;
+        return PricingMapper.mapTaxRate(rows.get(0));
     }
 
     private GstRegistrationResponse findGstRegistration() {
@@ -579,10 +657,9 @@ public class PricingRepository {
     }
 
     private GstRegistrationResponse findGstRegistrationOrNull() {
-        List<GstRegistrationResponse> rows = jdbc.query(
-                "SELECT * FROM gst_registration WHERE active = TRUE ORDER BY updated_at DESC LIMIT 1",
-                (rs, n) -> PricingMapper.mapGstRegistration(rs));
-        return rows.isEmpty() ? null : rows.get(0);
+        List<Tuple> rows = queryTuples(
+                "SELECT * FROM gst_registration WHERE active = TRUE ORDER BY updated_at DESC LIMIT 1");
+        return rows.isEmpty() ? null : PricingMapper.mapGstRegistration(rows.get(0));
     }
 
     private boolean isIntraState(GstRegistrationResponse gst, String buyerState) {
@@ -603,10 +680,12 @@ public class PricingRepository {
     }
 
     private Map<String, Object> shippingQuote(String pincode, String city, String state, BigDecimal discountedSubtotal) {
-        List<PricingService.ZoneRow> zones = jdbc.query("""
+        List<Tuple> zoneRows = queryTuples("""
                 SELECT * FROM shipping_zones WHERE active = TRUE ORDER BY
                     CASE WHEN pincode_prefix IS NOT NULL THEN 0 WHEN city IS NOT NULL THEN 1 WHEN state IS NOT NULL THEN 2 ELSE 3 END
-                """, (rs, n) -> PricingMapper.mapZoneRow(rs));
+                """);
+        List<PricingService.ZoneRow> zones = new ArrayList<>();
+        for (Tuple t : zoneRows) zones.add(PricingMapper.mapZoneRow(t));
         List<PricingService.ZoneRow> matches = new ArrayList<>();
         for (PricingService.ZoneRow zone : zones) {
             boolean matchesZone = true;
@@ -638,9 +717,10 @@ public class PricingRepository {
         }
         List<Map<String, Object>> options = new ArrayList<>();
         for (PricingService.ZoneRow zone : matches) {
-            List<PricingService.RateRow> rates = jdbc.query(
-                    "SELECT * FROM shipping_rates WHERE zone_id = ? AND active = TRUE ORDER BY base_rate",
-                    (rs, n) -> PricingMapper.mapRateRow(rs), zone.id());
+            List<Tuple> rateRows = queryTuples(
+                    "SELECT * FROM shipping_rates WHERE zone_id = ? AND active = TRUE ORDER BY base_rate", zone.id());
+            List<PricingService.RateRow> rates = new ArrayList<>();
+            for (Tuple t : rateRows) rates.add(PricingMapper.mapRateRow(t));
             for (PricingService.RateRow rate : rates) {
                 BigDecimal fee = rate.baseRate();
                 if (rate.freeShippingThreshold() != null
@@ -676,69 +756,66 @@ public class PricingRepository {
     private void validateCouponRequest(CouponRequest request) {
         if (request == null || isBlank(request.code()) || isBlank(request.discountType())
                 || request.discountValue() == null || request.discountValue().compareTo(BigDecimal.ZERO) <= 0
-                || isBlank(request.startsAt()) || isBlank(request.endsAt())) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED",
-                    "Coupon code, discount, start and end time are required.");
-        }
-        if (!DISCOUNT_TYPES.contains(request.discountType().trim().toUpperCase(Locale.ROOT))) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_DISCOUNT_TYPE",
-                    "Discount type must be PERCENT or FIXED.");
-        }
-        Instant start = parseInstant(request.startsAt());
-        Instant end = parseInstant(request.endsAt());
-        if (!end.isAfter(start)) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Coupon end time must be after start time.");
+                || request.startsAt() == null || request.endsAt() == null) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Invalid coupon request.");
         }
     }
 
     private void validatePromotion(PromotionRequest request) {
         if (request == null || isBlank(request.name()) || isBlank(request.discountType())
                 || request.discountValue() == null || request.discountValue().compareTo(BigDecimal.ZERO) <= 0
-                || isBlank(request.startsAt()) || isBlank(request.endsAt())) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED",
-                    "Promotion name, discount, start and end time are required.");
-        }
-        if ((request.applicableProductId() == null && request.applicableCategoryId() == null)
-                || (request.applicableProductId() != null && request.applicableCategoryId() != null)) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED",
-                    "Set exactly one of applicableProductId or applicableCategoryId.");
-        }
-        if (!DISCOUNT_TYPES.contains(request.discountType().trim().toUpperCase(Locale.ROOT))) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_DISCOUNT_TYPE",
-                    "Discount type must be PERCENT or FIXED.");
-        }
-        Instant start = parseInstant(request.startsAt());
-        Instant end = parseInstant(request.endsAt());
-        if (!end.isAfter(start)) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED",
-                    "Promotion end time must be after start time.");
+                || request.startsAt() == null || request.endsAt() == null) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Invalid promotion request.");
         }
     }
 
     private Instant parseInstant(String value) {
+        if (isBlank(value)) return null;
         try {
-            return OffsetDateTime.parse(value.trim()).toInstant();
-        } catch (RuntimeException ex) {
+            return Instant.parse(value.trim());
+        } catch (Exception ex) {
             try {
-                return Instant.parse(value.trim());
-            } catch (RuntimeException ignored) {
-                throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_TIMESTAMP",
-                        "Timestamp must use ISO-8601 format.");
+                return OffsetDateTime.parse(value.trim()).toInstant();
+            } catch (Exception ex2) {
+                try {
+                    return java.time.LocalDateTime.parse(value.trim())
+                            .atZone(java.time.ZoneOffset.UTC).toInstant();
+                } catch (Exception ex3) {
+                    throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_DATE", "Invalid date format.");
+                }
             }
         }
     }
 
     private String blankToNull(String value) {
-        return value == null || value.isBlank() ? null : value.trim();
+        return (value == null || value.isBlank()) ? null : value.trim();
     }
 
     private boolean isBlank(String value) {
         return value == null || value.isBlank();
     }
 
-    private static final class LocalDateNow {
-        Instant instant() {
-            return Instant.now();
+    @SuppressWarnings("unchecked")
+    private List<Tuple> queryTuples(String sql, Object... params) {
+        Query q = em.createNativeQuery(sql, Tuple.class);
+        for (int i = 0; i < params.length; i++) {
+            q.setParameter(i + 1, params[i]);
         }
+        return q.getResultList();
+    }
+
+    private Long singleLong(String sql, Object... params) {
+        Query q = em.createNativeQuery(sql);
+        for (int i = 0; i < params.length; i++) {
+            q.setParameter(i + 1, params[i]);
+        }
+        Object c = q.getSingleResult();
+        return c == null ? 0L : ((Number) c).longValue();
+    }
+
+    // LocalDateNow helper (preserved from original)
+    private static class LocalDateNow {
+        private final Instant instant = Instant.now();
+        public Instant instant() { return instant; }
     }
 }

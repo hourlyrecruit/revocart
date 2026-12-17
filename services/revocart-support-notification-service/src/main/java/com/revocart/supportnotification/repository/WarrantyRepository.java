@@ -16,15 +16,15 @@ import com.revocart.supportnotification.service.NotificationService;
 
 import com.revocart.supportnotification.client.PaymentInternalClient;
 import com.revocart.supportnotification.exception.ApiException;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.Query;
+import jakarta.persistence.Tuple;
 import org.springframework.http.HttpStatus;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.sql.ResultSet;
-import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -46,13 +46,13 @@ public class WarrantyRepository {
     private static final Set<String> INSPECTION_OUTCOMES = Set.of("PASSED", "FAILED", "NEEDS_FURTHER_REVIEW");
     private static final Set<String> RESOLUTIONS = Set.of("REPAIR", "REPLACEMENT", "REFUND", "REJECTION");
 
-    private final JdbcTemplate jdbc;
+    private final EntityManager em;
     private final PaymentInternalClient paymentClient;
     private final NotificationService notificationService;
 
-    public WarrantyRepository(JdbcTemplate jdbc, PaymentInternalClient paymentClient,
+    public WarrantyRepository(EntityManager em, PaymentInternalClient paymentClient,
                            NotificationService notificationService) {
-        this.jdbc = jdbc;
+        this.em = em;
         this.paymentClient = paymentClient;
         this.notificationService = notificationService;
     }
@@ -71,46 +71,50 @@ public class WarrantyRepository {
             throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED",
                     "Warranty policy effective-to date cannot be before effective-from date.");
         }
-        Integer current = jdbc.queryForObject(
-                "SELECT COALESCE(MAX(version), 0) FROM warranty_policies WHERE category_id = ?",
-                Integer.class, request.categoryId());
+        Integer current = singleInt("SELECT COALESCE(MAX(version), 0) FROM warranty_policies WHERE category_id = ?",
+                request.categoryId());
         int version = (current == null ? 0 : current) + 1;
         UUID id = UUID.randomUUID();
-        jdbc.update("""
+        em.createNativeQuery("""
                 INSERT INTO warranty_policies (id, category_id, version, effective_from, effective_to,
                     warranty_months, policy_text, active, created_by, created_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, TRUE, ?, NOW())
-                """, id, request.categoryId(), version, from, to, request.warrantyMonths(),
-                request.policyText().trim(), actorId);
+                """)
+                .setParameter(1, id).setParameter(2, request.categoryId()).setParameter(3, version)
+                .setParameter(4, from).setParameter(5, to).setParameter(6, request.warrantyMonths())
+                .setParameter(7, request.policyText().trim()).setParameter(8, actorId).executeUpdate();
         return getPolicy(id);
     }
 
     @Transactional
     public PolicyResponse setPolicyActive(UUID actorId, UUID policyId, boolean active) {
         getPolicy(policyId);
-        jdbc.update("UPDATE warranty_policies SET active = ? WHERE id = ?", active, policyId);
+        em.createNativeQuery("UPDATE warranty_policies SET active = ? WHERE id = ?")
+                .setParameter(1, active).setParameter(2, policyId).executeUpdate();
         return getPolicy(policyId);
     }
 
     @Transactional(readOnly = true)
     public List<PolicyResponse> listPolicies(UUID categoryId) {
+        List<Tuple> rows;
         if (categoryId != null) {
-            return jdbc.query("SELECT * FROM warranty_policies WHERE category_id = ? ORDER BY version DESC",
-                    (rs, n) -> mapPolicy(rs), categoryId);
+            rows = queryTuples("SELECT * FROM warranty_policies WHERE category_id = ? ORDER BY version DESC", categoryId);
+        } else {
+            rows = queryTuples("SELECT * FROM warranty_policies ORDER BY category_id, version DESC");
         }
-        return jdbc.query("SELECT * FROM warranty_policies ORDER BY category_id, version DESC",
-                (rs, n) -> mapPolicy(rs));
+        List<PolicyResponse> result = new ArrayList<>();
+        for (Tuple t : rows) result.add(mapPolicy(t));
+        return result;
     }
 
     @Transactional(readOnly = true)
     public PolicyResponse getPolicy(UUID id) {
-        List<PolicyResponse> rows = jdbc.query("SELECT * FROM warranty_policies WHERE id = ?",
-                (rs, n) -> mapPolicy(rs), id);
+        List<Tuple> rows = queryTuples("SELECT * FROM warranty_policies WHERE id = ?", id);
         if (rows.isEmpty()) {
             throw new ApiException(HttpStatus.NOT_FOUND, "WARRANTY_POLICY_NOT_FOUND",
                     "Warranty policy was not found.");
         }
-        return rows.get(0);
+        return mapPolicy(rows.get(0));
     }
 
     @Transactional(readOnly = true)
@@ -132,9 +136,8 @@ public class WarrantyRepository {
             throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED",
                     "Order, item, user, product, category and purchase date are required.");
         }
-        Long existing = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM warranty_entitlements WHERE order_item_id = ?",
-                Long.class, request.orderItemId());
+        Long existing = singleLong("SELECT COUNT(*) FROM warranty_entitlements WHERE order_item_id = ?",
+                request.orderItemId());
         if (existing != null && existing > 0) {
             throw new ApiException(HttpStatus.CONFLICT, "ENTITLEMENT_EXISTS",
                     "Warranty entitlement already exists for this order item.");
@@ -147,20 +150,25 @@ public class WarrantyRepository {
         }
         UUID id = UUID.randomUUID();
         LocalDate expiresAt = purchaseDate.plusMonths(policy.warrantyMonths());
-        jdbc.update("""
+        em.createNativeQuery("""
                 INSERT INTO warranty_entitlements (id, order_id, order_item_id, user_id, product_id, category_id,
                     policy_id, policy_version, purchase_date, starts_at, expires_at, created_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
-                """, id, request.orderId(), request.orderItemId(), request.userId(), request.productId(),
-                request.categoryId(), policy.id(), policy.version(), purchaseDate, purchaseDate, expiresAt);
+                """)
+                .setParameter(1, id).setParameter(2, request.orderId()).setParameter(3, request.orderItemId())
+                .setParameter(4, request.userId()).setParameter(5, request.productId())
+                .setParameter(6, request.categoryId()).setParameter(7, policy.id())
+                .setParameter(8, policy.version()).setParameter(9, purchaseDate).setParameter(10, purchaseDate)
+                .setParameter(11, expiresAt).executeUpdate();
         return getEntitlement(id);
     }
 
     @Transactional(readOnly = true)
     public List<EntitlementResponse> listOwnEntitlements(UUID userId) {
-        return jdbc.query("""
-                SELECT * FROM warranty_entitlements WHERE user_id = ? ORDER BY expires_at DESC
-                """, (rs, n) -> mapEntitlement(rs), userId);
+        List<Tuple> rows = queryTuples("SELECT * FROM warranty_entitlements WHERE user_id = ? ORDER BY expires_at DESC", userId);
+        List<EntitlementResponse> result = new ArrayList<>();
+        for (Tuple t : rows) result.add(mapEntitlement(t));
+        return result;
     }
 
     @Transactional
@@ -179,21 +187,23 @@ public class WarrantyRepository {
             throw new ApiException(HttpStatus.CONFLICT, "WARRANTY_EXPIRED",
                     "Warranty entitlement has expired.");
         }
-        Long open = jdbc.queryForObject("""
+        Long open = singleLong("""
                 SELECT COUNT(*) FROM warranty_claims
                 WHERE entitlement_id = ? AND status NOT IN ('REJECTED', 'CLOSED', 'CANCELLED')
-                """, Long.class, entitlement.id());
+                """, entitlement.id());
         if (open != null && open > 0) {
             throw new ApiException(HttpStatus.CONFLICT, "OPEN_WARRANTY_CLAIM_EXISTS",
                     "An open warranty claim already exists for this entitlement.");
         }
         UUID id = UUID.randomUUID();
         String reference = reference("RC-WAR");
-        jdbc.update("""
+        em.createNativeQuery("""
                 INSERT INTO warranty_claims (id, claim_reference, entitlement_id, user_id, issue_description,
                     status, created_at, updated_at)
                 VALUES (?, ?, ?, ?, ?, 'SUBMITTED', NOW(), NOW())
-                """, id, reference, entitlement.id(), userId, request.issueDescription().trim());
+                """)
+                .setParameter(1, id).setParameter(2, reference).setParameter(3, entitlement.id())
+                .setParameter(4, userId).setParameter(5, request.issueDescription().trim()).executeUpdate();
         event(id, "CLAIM_SUBMITTED", userId, "BUYER", request.issueDescription().trim());
         notificationService.notifyBuyer(userId, "WARRANTY", "WARRANTY_CLAIM_SUBMITTED", "Warranty claim submitted",
                 "Your warranty claim " + reference + " was submitted for review.", "WARRANTY_CLAIM", id,
@@ -205,12 +215,12 @@ public class WarrantyRepository {
     public Map<String, Object> listOwnClaims(UUID userId, int page, int size) {
         int safeSize = Math.max(1, Math.min(size, 100));
         int safePage = Math.max(0, page);
-        Long total = jdbc.queryForObject("SELECT COUNT(*) FROM warranty_claims WHERE user_id = ?",
-                Long.class, userId);
+        Long total = singleLong("SELECT COUNT(*) FROM warranty_claims WHERE user_id = ?", userId);
         long totalElements = total == null ? 0 : total;
-        List<ClaimSummary> content = jdbc.query("""
-                SELECT * FROM warranty_claims WHERE user_id = ? ORDER BY created_at DESC LIMIT ? OFFSET ?
-                """, (rs, n) -> mapSummary(rs), userId, safeSize, safePage * safeSize);
+        List<Tuple> rows = queryTuples("SELECT * FROM warranty_claims WHERE user_id = ? ORDER BY created_at DESC LIMIT ? OFFSET ?",
+                userId, safeSize, safePage * safeSize);
+        List<ClaimSummary> content = new ArrayList<>();
+        for (Tuple t : rows) content.add(mapSummary(t));
         return page(content, safePage, safeSize, totalElements);
     }
 
@@ -226,17 +236,16 @@ public class WarrantyRepository {
         String where = status == null || status.isBlank() ? "" : " WHERE status = ?";
         Object[] params = status == null || status.isBlank() ? new Object[0]
                 : new Object[]{status.trim().toUpperCase(Locale.ROOT)};
-        Long total = jdbc.queryForObject("SELECT COUNT(*) FROM warranty_claims" + where, Long.class, params);
+        Long total = params.length == 0 ? singleLong("SELECT COUNT(*) FROM warranty_claims")
+                : singleLong("SELECT COUNT(*) FROM warranty_claims" + where, params[0]);
         long totalElements = total == null ? 0 : total;
-        Object[] pageParams;
-        if (params.length == 1) {
-            pageParams = new Object[]{params[0], safeSize, safePage * safeSize};
-        } else {
-            pageParams = new Object[]{safeSize, safePage * safeSize};
-        }
-        List<ClaimSummary> content = jdbc.query(
-                "SELECT * FROM warranty_claims" + where + " ORDER BY created_at DESC LIMIT ? OFFSET ?",
-                (rs, n) -> mapSummary(rs), pageParams);
+        Object[] pageParams = params.length == 0
+                ? new Object[]{safeSize, safePage * safeSize}
+                : new Object[]{params[0], safeSize, safePage * safeSize};
+        List<Tuple> rows = queryTuples("SELECT * FROM warranty_claims" + where + " ORDER BY created_at DESC LIMIT ? OFFSET ?",
+                pageParams);
+        List<ClaimSummary> content = new ArrayList<>();
+        for (Tuple t : rows) content.add(mapSummary(t));
         return page(content, safePage, safeSize, totalElements);
     }
 
@@ -266,16 +275,20 @@ public class WarrantyRepository {
                     "Store is required for store handover.");
         }
         UUID appointmentId = UUID.randomUUID();
-        jdbc.update("""
+        em.createNativeQuery("""
                 INSERT INTO warranty_appointments (id, claim_id, mode, scheduled_at, store_id, pickup_address,
                     status, notes, created_at)
                 VALUES (?, ?, ?, ?, ?, ?, 'SCHEDULED', ?, NOW())
-                """, appointmentId, claimId, mode, Timestamp.from(request.scheduledAt().toInstant()),
-                request.storeId(), blankToNull(request.pickupAddress()), blankToNull(request.notes()));
-        jdbc.update("""
+                """)
+                .setParameter(1, appointmentId).setParameter(2, claimId).setParameter(3, mode)
+                .setParameter(4, Timestamp.from(request.scheduledAt().toInstant()))
+                .setParameter(5, request.storeId()).setParameter(6, blankToNull(request.pickupAddress()))
+                .setParameter(7, blankToNull(request.notes())).executeUpdate();
+        em.createNativeQuery("""
                 UPDATE warranty_claims SET status = 'INSPECTION_SCHEDULED', updated_at = NOW()
                 WHERE id = ?
-                """, claimId);
+                """)
+                .setParameter(1, claimId).executeUpdate();
         event(claimId, "APPOINTMENT_SCHEDULED", actorId, "ADMIN", mode + " at " + request.scheduledAt());
         notificationService.notifyBuyer(current.userId(), "WARRANTY", "WARRANTY_APPOINTMENT_SCHEDULED",
                 "Warranty appointment scheduled", "An appointment for claim " + current.claimReference()
@@ -298,15 +311,18 @@ public class WarrantyRepository {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_INSPECTION_OUTCOME",
                     "Outcome must be PASSED, FAILED or NEEDS_FURTHER_REVIEW.");
         }
-        jdbc.update("""
+        em.createNativeQuery("""
                 UPDATE warranty_claims SET status = 'INSPECTED', inspection_outcome = ?, inspection_notes = ?,
                     updated_at = NOW() WHERE id = ?
-                """, outcome, blankToNull(request.notes()), claimId);
-        jdbc.update("""
+                """)
+                .setParameter(1, outcome).setParameter(2, blankToNull(request.notes()))
+                .setParameter(3, claimId).executeUpdate();
+        em.createNativeQuery("""
                 UPDATE warranty_appointments SET status = 'COMPLETED'
                 WHERE id = (SELECT id FROM warranty_appointments WHERE claim_id = ? ORDER BY scheduled_at DESC LIMIT 1)
                   AND status = 'SCHEDULED'
-                """, claimId);
+                """)
+                .setParameter(1, claimId).executeUpdate();
         event(claimId, "INSPECTION_RECORDED", actorId, "ADMIN", outcome
                 + (isBlank(request.notes()) ? "" : ": " + request.notes().trim()));
         notificationService.notifyBuyer(current.userId(), "WARRANTY", "WARRANTY_INSPECTED",
@@ -358,13 +374,17 @@ public class WarrantyRepository {
             case "REFUND" -> "APPROVED";
             default -> "REJECTED";
         };
-        jdbc.update("""
+        em.createNativeQuery("""
                 UPDATE warranty_claims SET status = ?, resolution = ?, resolution_notes = ?,
                     additional_charge_required = ?, additional_charge_amount = ?, additional_charge_status = ?,
                     refund_amount = ?, updated_at = NOW()
                 WHERE id = ?
-                """, status, resolution, blankToNull(request.resolutionNotes()), additionalRequired,
-                additionalAmount, chargeStatus, refundAmount, claimId);
+                """)
+                .setParameter(1, status).setParameter(2, resolution)
+                .setParameter(3, blankToNull(request.resolutionNotes()))
+                .setParameter(4, additionalRequired).setParameter(5, additionalAmount)
+                .setParameter(6, chargeStatus).setParameter(7, refundAmount).setParameter(8, claimId)
+                .executeUpdate();
         event(claimId, "CLAIM_RESOLVED", actorId, "ADMIN", resolution
                 + (isBlank(request.resolutionNotes()) ? "" : ": " + request.resolutionNotes().trim()));
         notificationService.notifyBuyer(current.userId(), "WARRANTY", "WARRANTY_RESOLVED",
@@ -390,9 +410,10 @@ public class WarrantyRepository {
             throw new ApiException(HttpStatus.CONFLICT, "ADDITIONAL_CHARGE_NOT_ALLOWED",
                     "Additional charges are only allowed for rejected claims.");
         }
-        jdbc.update("""
+        em.createNativeQuery("""
                 UPDATE warranty_claims SET additional_charge_status = ?, updated_at = NOW() WHERE id = ?
-                """, target, claimId);
+                """)
+                .setParameter(1, target).setParameter(2, claimId).executeUpdate();
         event(claimId, "ADDITIONAL_CHARGE_" + target, actorId, "ADMIN",
                 "Additional charge status set to " + target + ".");
         return getClaim(claimId, null);
@@ -416,9 +437,8 @@ public class WarrantyRepository {
                 : String.valueOf(response.get("status")).toUpperCase(Locale.ROOT);
         boolean completed = "COMPLETED".equals(paymentStatus);
         if (completed) {
-            jdbc.update("""
-                    UPDATE warranty_claims SET status = 'REFUNDED', updated_at = NOW() WHERE id = ?
-                    """, claimId);
+            em.createNativeQuery("UPDATE warranty_claims SET status = 'REFUNDED', updated_at = NOW() WHERE id = ?")
+                    .setParameter(1, claimId).executeUpdate();
         }
         event(claimId, "WARRANTY_REFUND_" + (completed ? "COMPLETED" : "INITIATED"), actorId, "ADMIN",
                 "Refund amount " + current.refundAmount() + ", reference "
@@ -444,9 +464,12 @@ public class WarrantyRepository {
             throw new ApiException(HttpStatus.CONFLICT, "ADDITIONAL_CHARGE_NOT_ALLOWED",
                     "Additional charges cannot be applied to approved claims.");
         }
-        jdbc.update("""
+        em.createNativeQuery("""
                 UPDATE warranty_claims SET cost_amount = ?, cost_notes = ?, updated_at = NOW() WHERE id = ?
-                """, request.costAmount().setScale(2, RoundingMode.HALF_UP), blankToNull(request.costNotes()), claimId);
+                """)
+                .setParameter(1, request.costAmount().setScale(2, RoundingMode.HALF_UP))
+                .setParameter(2, blankToNull(request.costNotes())).setParameter(3, claimId)
+                .executeUpdate();
         event(claimId, "COST_RECORDED", actorId, "ADMIN", "Warranty cost recorded: " + request.costAmount());
         return getClaim(claimId, null);
     }
@@ -458,11 +481,11 @@ public class WarrantyRepository {
             return current;
         }
         if ("REPAIR_IN_PROGRESS".equals(current.status())) {
-            jdbc.update("UPDATE warranty_claims SET status = 'CLOSED', closed_at = NOW(), updated_at = NOW() WHERE id = ?",
-                    claimId);
+            em.createNativeQuery("UPDATE warranty_claims SET status = 'CLOSED', closed_at = NOW(), updated_at = NOW() WHERE id = ?")
+                    .setParameter(1, claimId).executeUpdate();
         } else if (Set.of("REPLACED", "REFUNDED", "REJECTED").contains(current.status())) {
-            jdbc.update("UPDATE warranty_claims SET status = 'CLOSED', closed_at = NOW(), updated_at = NOW() WHERE id = ?",
-                    claimId);
+            em.createNativeQuery("UPDATE warranty_claims SET status = 'CLOSED', closed_at = NOW(), updated_at = NOW() WHERE id = ?")
+                    .setParameter(1, claimId).executeUpdate();
         } else {
             throw new ApiException(HttpStatus.CONFLICT, "CLAIM_NOT_CLOSABLE",
                     "Claim cannot be closed in status " + current.status() + ".");
@@ -485,32 +508,30 @@ public class WarrantyRepository {
             where.append(" AND created_at < ?");
             params.add(Timestamp.from(toDate.plusDays(1).atStartOfDay().toInstant(java.time.ZoneOffset.UTC)));
         }
-        Long totalClaims = jdbc.queryForObject("SELECT COUNT(*) FROM warranty_claims" + where,
-                Long.class, params.toArray());
-        BigDecimal totalCost = jdbc.queryForObject(
-                "SELECT COALESCE(SUM(cost_amount), 0) FROM warranty_claims" + where,
-                BigDecimal.class, params.toArray());
-        BigDecimal additionalChargesRecovered = jdbc.queryForObject("""
+        Long totalClaims = singleLong("SELECT COUNT(*) FROM warranty_claims" + where, params.toArray());
+        BigDecimal totalCost = singleBigDecimal("SELECT COALESCE(SUM(cost_amount), 0) FROM warranty_claims" + where, params.toArray());
+        BigDecimal additionalChargesRecovered = singleBigDecimal("""
                 SELECT COALESCE(SUM(additional_charge_amount), 0) FROM warranty_claims
                 WHERE additional_charge_status = 'PAID'
-                """ + where, BigDecimal.class, params.toArray());
-        BigDecimal refunds = jdbc.queryForObject("""
+                """ + where, params.toArray());
+        BigDecimal refunds = singleBigDecimal("""
                 SELECT COALESCE(SUM(refund_amount), 0) FROM warranty_claims
                 WHERE resolution = 'REFUND' AND status IN ('REFUNDED', 'CLOSED')
-                """ + where, BigDecimal.class, params.toArray());
-        List<Map<String, Object>> byResolution = jdbc.query("""
+                """ + where, params.toArray());
+        List<Tuple> byResRows = queryTuples("""
                 SELECT COALESCE(resolution, 'PENDING') AS resolution, COUNT(*) AS claim_count,
                        COALESCE(SUM(cost_amount), 0) AS cost_amount, COALESCE(SUM(refund_amount), 0) AS refund_amount
                 FROM warranty_claims
-                """ + where + " GROUP BY COALESCE(resolution, 'PENDING') ORDER BY resolution",
-                (rs, n) -> {
-                    Map<String, Object> row = new LinkedHashMap<>();
-                    row.put("resolution", rs.getString("resolution"));
-                    row.put("claimCount", rs.getLong("claim_count"));
-                    row.put("costAmount", rs.getBigDecimal("cost_amount"));
-                    row.put("refundAmount", rs.getBigDecimal("refund_amount"));
-                    return row;
-                }, params.toArray());
+                """ + where + " GROUP BY COALESCE(resolution, 'PENDING') ORDER BY resolution", params.toArray());
+        List<Map<String, Object>> byResolution = new ArrayList<>();
+        for (Tuple t : byResRows) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("resolution", t.get("resolution", String.class));
+            row.put("claimCount", ((Number) t.get("claim_count")).longValue());
+            row.put("costAmount", t.get("cost_amount", BigDecimal.class));
+            row.put("refundAmount", t.get("refund_amount", BigDecimal.class));
+            byResolution.add(row);
+        }
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("totalClaims", totalClaims == null ? 0 : totalClaims);
         result.put("warrantyCostTotal", totalCost == null ? BigDecimal.ZERO : totalCost);
@@ -521,39 +542,39 @@ public class WarrantyRepository {
     }
 
     private ClaimDetail getClaim(UUID claimId, UUID ownerFilter) {
-        List<ClaimDetail> rows = jdbc.query("SELECT * FROM warranty_claims WHERE id = ?",
-                (rs, n) -> mapDetail(rs), claimId);
+        List<Tuple> rows = queryTuples("SELECT * FROM warranty_claims WHERE id = ?", claimId);
         if (rows.isEmpty()) {
             throw new ApiException(HttpStatus.NOT_FOUND, "WARRANTY_CLAIM_NOT_FOUND", "Warranty claim was not found.");
         }
-        ClaimDetail detail = rows.get(0);
+        Tuple t = rows.get(0);
+        ClaimDetail detail = mapDetail(t);
         if (ownerFilter != null && !detail.userId().equals(ownerFilter)) {
             throw new ApiException(HttpStatus.NOT_FOUND, "WARRANTY_CLAIM_NOT_FOUND", "Warranty claim was not found.");
         }
-        List<Map<String, Object>> events = jdbc.query("""
-                SELECT * FROM warranty_claim_events WHERE claim_id = ? ORDER BY occurred_at ASC
-                """, (rs, n) -> {
+        List<Tuple> eventRows = queryTuples("SELECT * FROM warranty_claim_events WHERE claim_id = ? ORDER BY occurred_at ASC", claimId);
+        List<Map<String, Object>> events = new ArrayList<>();
+        for (Tuple er : eventRows) {
             Map<String, Object> row = new LinkedHashMap<>();
-            row.put("eventType", rs.getString("event_type"));
-            row.put("notes", rs.getString("notes"));
-            row.put("actorId", rs.getObject("actor_id", UUID.class));
-            row.put("actorRole", rs.getString("actor_role"));
-            row.put("occurredAt", toInstant(rs.getTimestamp("occurred_at")));
-            return row;
-        }, claimId);
-        List<Map<String, Object>> appointments = jdbc.query("""
-                SELECT * FROM warranty_appointments WHERE claim_id = ? ORDER BY scheduled_at DESC
-                """, (rs, n) -> {
+            row.put("eventType", er.get("event_type", String.class));
+            row.put("notes", er.get("notes", String.class));
+            row.put("actorId", er.get("actor_id", UUID.class));
+            row.put("actorRole", er.get("actor_role", String.class));
+            row.put("occurredAt", toInstant(er.get("occurred_at")));
+            events.add(row);
+        }
+        List<Tuple> apptRows = queryTuples("SELECT * FROM warranty_appointments WHERE claim_id = ? ORDER BY scheduled_at DESC", claimId);
+        List<Map<String, Object>> appointments = new ArrayList<>();
+        for (Tuple ar : apptRows) {
             Map<String, Object> row = new LinkedHashMap<>();
-            row.put("id", rs.getObject("id", UUID.class));
-            row.put("mode", rs.getString("mode"));
-            row.put("scheduledAt", toInstant(rs.getTimestamp("scheduled_at")));
-            row.put("storeId", rs.getObject("store_id", UUID.class));
-            row.put("pickupAddress", rs.getString("pickup_address"));
-            row.put("status", rs.getString("status"));
-            row.put("notes", rs.getString("notes"));
-            return row;
-        }, claimId);
+            row.put("id", ar.get("id", UUID.class));
+            row.put("mode", ar.get("mode", String.class));
+            row.put("scheduledAt", toInstant(ar.get("scheduled_at")));
+            row.put("storeId", ar.get("store_id", UUID.class));
+            row.put("pickupAddress", ar.get("pickup_address", String.class));
+            row.put("status", ar.get("status", String.class));
+            row.put("notes", ar.get("notes", String.class));
+            appointments.add(row);
+        }
         return new ClaimDetail(detail.id(), detail.claimReference(), detail.entitlementId(), detail.userId(),
                 detail.issueDescription(), detail.status(), detail.resolution(), detail.resolutionNotes(),
                 detail.inspectionOutcome(), detail.inspectionNotes(), detail.additionalChargeRequired(),
@@ -570,42 +591,47 @@ public class WarrantyRepository {
     }
 
     private EntitlementResponse getEntitlement(UUID id) {
-        List<EntitlementResponse> rows = jdbc.query("SELECT * FROM warranty_entitlements WHERE id = ?",
-                (rs, n) -> mapEntitlement(rs), id);
+        List<Tuple> rows = queryTuples("SELECT * FROM warranty_entitlements WHERE id = ?", id);
         if (rows.isEmpty()) {
             throw new ApiException(HttpStatus.NOT_FOUND, "ENTITLEMENT_NOT_FOUND",
                     "Warranty entitlement was not found.");
         }
-        return rows.get(0);
+        return mapEntitlement(rows.get(0));
     }
 
     private PolicyRow findPolicy(UUID categoryId, LocalDate date) {
-        List<PolicyRow> rows = jdbc.query("""
+        List<Tuple> rows = queryTuples("""
                 SELECT * FROM warranty_policies
                 WHERE category_id = ? AND active = TRUE AND effective_from <= ?
                   AND (effective_to IS NULL OR effective_to >= ?)
                 ORDER BY effective_from DESC, version DESC LIMIT 1
-                """, (rs, n) -> mapPolicyRow(rs), categoryId, date, date);
-        return rows.isEmpty() ? null : rows.get(0);
+                """, categoryId, date, date);
+        return rows.isEmpty() ? null : mapPolicyRow(rows.get(0));
     }
 
     private void event(UUID claimId, String type, UUID actorId, String role, String notes) {
-        jdbc.update("""
+        em.createNativeQuery("""
                 INSERT INTO warranty_claim_events (id, claim_id, event_type, notes, actor_id, actor_role, occurred_at)
                 VALUES (?, ?, ?, ?, ?, ?, NOW())
-                """, UUID.randomUUID(), claimId, type, notes, actorId, role);
+                """)
+                .setParameter(1, UUID.randomUUID()).setParameter(2, claimId).setParameter(3, type)
+                .setParameter(4, notes).setParameter(5, actorId).setParameter(6, role).executeUpdate();
     }
 
-    private PolicyRow mapPolicyRow(ResultSet rs) throws SQLException {
-        return new PolicyRow(rs.getObject("id", UUID.class), rs.getObject("category_id", UUID.class),
-                rs.getInt("version"), rs.getObject("effective_from", LocalDate.class),
-                rs.getObject("effective_to", LocalDate.class), rs.getInt("warranty_months"),
-                rs.getString("policy_text"), rs.getBoolean("active"),
-                rs.getObject("created_by", UUID.class), toInstant(rs.getTimestamp("created_at")));
+    private PolicyRow mapPolicyRow(Tuple t) {
+        Object ef = t.get("effective_from");
+        Object et = t.get("effective_to");
+        LocalDate effFrom = ef instanceof LocalDate ld ? ld : ef instanceof java.sql.Date sd ? sd.toLocalDate() : null;
+        LocalDate effTo = et instanceof LocalDate ld ? ld : et instanceof java.sql.Date sd ? sd.toLocalDate() : null;
+        return new PolicyRow(t.get("id", UUID.class), t.get("category_id", UUID.class),
+                ((Number) t.get("version")).intValue(), effFrom, effTo,
+                ((Number) t.get("warranty_months")).intValue(), t.get("policy_text", String.class),
+                Boolean.TRUE.equals(t.get("active")), t.get("created_by", UUID.class),
+                toInstant(t.get("created_at")));
     }
 
-    private PolicyResponse mapPolicy(ResultSet rs) throws SQLException {
-        return toPolicyResponse(mapPolicyRow(rs));
+    private PolicyResponse mapPolicy(Tuple t) {
+        return toPolicyResponse(mapPolicyRow(t));
     }
 
     private PolicyResponse toPolicyResponse(PolicyRow row) {
@@ -614,33 +640,43 @@ public class WarrantyRepository {
                 row.createdBy(), row.createdAt());
     }
 
-    private EntitlementResponse mapEntitlement(ResultSet rs) throws SQLException {
-        return new EntitlementResponse(rs.getObject("id", UUID.class), rs.getObject("order_id", UUID.class),
-                rs.getObject("order_item_id", UUID.class), rs.getObject("user_id", UUID.class),
-                rs.getObject("product_id", UUID.class), rs.getObject("category_id", UUID.class),
-                rs.getObject("policy_id", UUID.class), rs.getInt("policy_version"),
-                rs.getObject("purchase_date", LocalDate.class), rs.getObject("starts_at", LocalDate.class),
-                rs.getObject("expires_at", LocalDate.class), toInstant(rs.getTimestamp("created_at")));
+    private EntitlementResponse mapEntitlement(Tuple t) {
+        Object pd = t.get("purchase_date");
+        Object st = t.get("starts_at");
+        Object ex = t.get("expires_at");
+        LocalDate purchase = pd instanceof LocalDate ld ? ld : pd instanceof java.sql.Date sd ? sd.toLocalDate() : null;
+        LocalDate starts = st instanceof LocalDate ld ? ld : st instanceof java.sql.Date sd ? sd.toLocalDate() : null;
+        LocalDate expires = ex instanceof LocalDate ld ? ld : ex instanceof java.sql.Date sd ? sd.toLocalDate() : null;
+        return new EntitlementResponse(t.get("id", UUID.class), t.get("order_id", UUID.class),
+                t.get("order_item_id", UUID.class), t.get("user_id", UUID.class),
+                t.get("product_id", UUID.class), t.get("category_id", UUID.class),
+                t.get("policy_id", UUID.class), ((Number) t.get("policy_version")).intValue(),
+                purchase, starts, expires, toInstant(t.get("created_at")));
     }
 
-    private ClaimSummary mapSummary(ResultSet rs) throws SQLException {
-        return new ClaimSummary(rs.getObject("id", UUID.class), rs.getString("claim_reference"),
-                rs.getObject("entitlement_id", UUID.class), rs.getObject("user_id", UUID.class),
-                rs.getString("issue_description"), rs.getString("status"), rs.getString("resolution"),
-                rs.getBigDecimal("refund_amount"), rs.getBigDecimal("cost_amount"),
-                toInstant(rs.getTimestamp("created_at")), toInstant(rs.getTimestamp("updated_at")));
+    private ClaimSummary mapSummary(Tuple t) {
+        return new ClaimSummary(t.get("id", UUID.class), t.get("claim_reference", String.class),
+                t.get("entitlement_id", UUID.class), t.get("user_id", UUID.class),
+                t.get("issue_description", String.class), t.get("status", String.class),
+                t.get("resolution", String.class), t.get("refund_amount", BigDecimal.class),
+                t.get("cost_amount", BigDecimal.class), toInstant(t.get("created_at")),
+                toInstant(t.get("updated_at")));
     }
 
-    private ClaimDetail mapDetail(ResultSet rs) throws SQLException {
-        return new ClaimDetail(rs.getObject("id", UUID.class), rs.getString("claim_reference"),
-                rs.getObject("entitlement_id", UUID.class), rs.getObject("user_id", UUID.class),
-                rs.getString("issue_description"), rs.getString("status"), rs.getString("resolution"),
-                rs.getString("resolution_notes"), rs.getString("inspection_outcome"),
-                rs.getString("inspection_notes"), rs.getBoolean("additional_charge_required"),
-                rs.getBigDecimal("additional_charge_amount"), rs.getString("additional_charge_status"),
-                rs.getBigDecimal("refund_amount"), rs.getBigDecimal("cost_amount"), rs.getString("cost_notes"),
-                toInstant(rs.getTimestamp("created_at")), toInstant(rs.getTimestamp("updated_at")),
-                toInstant(rs.getTimestamp("closed_at")), List.of(), List.of());
+    private ClaimDetail mapDetail(Tuple t) {
+        Object pv = null;
+        // ClaimDetail doesn't need policy version
+        return new ClaimDetail(t.get("id", UUID.class), t.get("claim_reference", String.class),
+                t.get("entitlement_id", UUID.class), t.get("user_id", UUID.class),
+                t.get("issue_description", String.class), t.get("status", String.class),
+                t.get("resolution", String.class), t.get("resolution_notes", String.class),
+                t.get("inspection_outcome", String.class), t.get("inspection_notes", String.class),
+                Boolean.TRUE.equals(t.get("additional_charge_required")),
+                t.get("additional_charge_amount", BigDecimal.class),
+                t.get("additional_charge_status", String.class), t.get("refund_amount", BigDecimal.class),
+                t.get("cost_amount", BigDecimal.class), t.get("cost_notes", String.class),
+                toInstant(t.get("created_at")), toInstant(t.get("updated_at")),
+                toInstant(t.get("closed_at")), List.of(), List.of());
     }
 
     private Map<String, Object> page(Object content, int page, int size, long total) {
@@ -680,8 +716,53 @@ public class WarrantyRepository {
         return value == null || value.isBlank();
     }
 
-    private Instant toInstant(Timestamp timestamp) {
-        return timestamp == null ? null : timestamp.toInstant();
+    private Instant toInstant(Object value) {
+        if (value == null) return null;
+        if (value instanceof Instant i) return i;
+        if (value instanceof Timestamp ts) return ts.toInstant();
+        if (value instanceof OffsetDateTime odt) return odt.toInstant();
+        if (value instanceof java.sql.Date sd) {
+            return sd.toLocalDate().atStartOfDay(java.time.ZoneOffset.UTC).toInstant();
+        }
+        try {
+            return OffsetDateTime.parse(String.valueOf(value)).toInstant();
+        } catch (RuntimeException ex) {
+            try {
+                return Instant.parse(String.valueOf(value));
+            } catch (RuntimeException ignored) {
+                return null;
+            }
+        }
+    }
+
+    private int singleInt(String sql, Object... params) {
+        Query q = em.createNativeQuery(sql);
+        for (int i = 0; i < params.length; i++) q.setParameter(i + 1, params[i]);
+        Object c = q.getSingleResult();
+        return c == null ? 0 : ((Number) c).intValue();
+    }
+
+    private long singleLong(String sql, Object... params) {
+        Query q = em.createNativeQuery(sql);
+        for (int i = 0; i < params.length; i++) q.setParameter(i + 1, params[i]);
+        Object c = q.getSingleResult();
+        return c == null ? 0L : ((Number) c).longValue();
+    }
+
+    private BigDecimal singleBigDecimal(String sql, Object... params) {
+        Query q = em.createNativeQuery(sql);
+        for (int i = 0; i < params.length; i++) q.setParameter(i + 1, params[i]);
+        Object c = q.getSingleResult();
+        if (c == null) return BigDecimal.ZERO;
+        if (c instanceof BigDecimal bd) return bd;
+        return new BigDecimal(String.valueOf(c));
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<Tuple> queryTuples(String sql, Object... params) {
+        Query q = em.createNativeQuery(sql, Tuple.class);
+        for (int i = 0; i < params.length; i++) q.setParameter(i + 1, params[i]);
+        return q.getResultList();
     }
 
     private record PolicyRow(UUID id, UUID categoryId, int version, LocalDate effectiveFrom, LocalDate effectiveTo,

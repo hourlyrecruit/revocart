@@ -8,26 +8,20 @@ import com.revocart.operations.dto.response.CourierProviderResponse;
 import com.revocart.operations.dto.response.CourierRegionResponse;
 import com.revocart.operations.dto.response.CourierSelectionResponse;
 import com.revocart.operations.dto.response.TrackingEventResponse;
-
-
 import com.revocart.operations.exception.ApiException;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.Query;
+import jakarta.persistence.Tuple;
 import org.springframework.http.HttpStatus;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.math.BigDecimal;
-import java.sql.ResultSet;
-import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
-import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -38,29 +32,34 @@ public class CourierRepository {
     private static final Set<String> TRACKING_STATUSES = Set.of("PICKED_UP", "IN_TRANSIT", "OUT_FOR_DELIVERY",
             "DELIVERED", "DELIVERY_FAILED", "RETURNED", "EXCEPTION", "UNKNOWN");
 
-    private final JdbcTemplate jdbc;
+    private final EntityManager em;
+    private final CourierProviderJpaRepository providerRepository;
 
-    public CourierRepository(JdbcTemplate jdbc) {
-        this.jdbc = jdbc;
+    public CourierRepository(EntityManager em, CourierProviderJpaRepository providerRepository) {
+        this.em = em;
+        this.providerRepository = providerRepository;
     }
 
     @Transactional
     public CourierProviderResponse createProvider(UUID actorId, CourierProviderRequest request) {
         validateProvider(request);
         String code = request.code().trim().toUpperCase(Locale.ROOT);
-        Long exists = jdbc.queryForObject("SELECT COUNT(*) FROM courier_providers WHERE code = ?", Long.class, code);
-        if (exists != null && exists > 0) {
+        if (providerRepository.existsByCode(code)) {
             throw new ApiException(HttpStatus.CONFLICT, "COURIER_CODE_EXISTS", "Courier provider code already exists.");
         }
         UUID id = UUID.randomUUID();
-        jdbc.update("""
+        em.createNativeQuery("""
                 INSERT INTO courier_providers (id, code, name, tracking_url_template, api_base_url, api_key_config_ref,
                     manual_selection_allowed, automatic_selection, active, created_by, created_at, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, TRUE, ?, NOW(), NOW())
-                """, id, code, request.name().trim(), blankToNull(request.trackingUrlTemplate()),
-                blankToNull(request.apiBaseUrl()), blankToNull(request.apiKeyConfigRef()),
-                request.manualSelectionAllowed() == null || request.manualSelectionAllowed(),
-                request.automaticSelection() != null && request.automaticSelection(), actorId);
+                """)
+                .setParameter(1, id).setParameter(2, code).setParameter(3, request.name().trim())
+                .setParameter(4, blankToNull(request.trackingUrlTemplate()))
+                .setParameter(5, blankToNull(request.apiBaseUrl()))
+                .setParameter(6, blankToNull(request.apiKeyConfigRef()))
+                .setParameter(7, request.manualSelectionAllowed() == null || request.manualSelectionAllowed())
+                .setParameter(8, request.automaticSelection() != null && request.automaticSelection())
+                .setParameter(9, actorId).executeUpdate();
         return getProvider(id);
     }
 
@@ -68,47 +67,54 @@ public class CourierRepository {
     public CourierProviderResponse updateProvider(UUID actorId, UUID providerId, CourierProviderRequest request) {
         getProvider(providerId);
         validateProvider(request);
-        jdbc.update("""
+        em.createNativeQuery("""
                 UPDATE courier_providers SET name = ?, tracking_url_template = ?, api_base_url = ?,
                     api_key_config_ref = ?, manual_selection_allowed = ?, automatic_selection = ?, updated_at = NOW()
                 WHERE id = ?
-                """, request.name().trim(), blankToNull(request.trackingUrlTemplate()),
-                blankToNull(request.apiBaseUrl()), blankToNull(request.apiKeyConfigRef()),
-                request.manualSelectionAllowed() == null || request.manualSelectionAllowed(),
-                request.automaticSelection() != null && request.automaticSelection(), providerId);
+                """)
+                .setParameter(1, request.name().trim())
+                .setParameter(2, blankToNull(request.trackingUrlTemplate()))
+                .setParameter(3, blankToNull(request.apiBaseUrl()))
+                .setParameter(4, blankToNull(request.apiKeyConfigRef()))
+                .setParameter(5, request.manualSelectionAllowed() == null || request.manualSelectionAllowed())
+                .setParameter(6, request.automaticSelection() != null && request.automaticSelection())
+                .setParameter(7, providerId).executeUpdate();
         return getProvider(providerId);
     }
 
     @Transactional
     public CourierProviderResponse setProviderActive(UUID actorId, UUID providerId, boolean active) {
         getProvider(providerId);
-        jdbc.update("UPDATE courier_providers SET active = ?, updated_at = NOW() WHERE id = ?", active, providerId);
+        em.createNativeQuery("UPDATE courier_providers SET active = ?, updated_at = NOW() WHERE id = ?")
+                .setParameter(1, active).setParameter(2, providerId).executeUpdate();
         return getProvider(providerId);
     }
 
     @Transactional(readOnly = true)
     public List<CourierProviderResponse> listProviders() {
-        return jdbc.query("SELECT * FROM courier_providers ORDER BY name", (rs, n) -> mapProvider(rs));
+        List<Tuple> rows = queryTuples("SELECT * FROM courier_providers ORDER BY name");
+        List<CourierProviderResponse> result = new ArrayList<>();
+        for (Tuple t : rows) result.add(mapProvider(t));
+        return result;
     }
 
     @Transactional(readOnly = true)
     public CourierProviderResponse getProvider(UUID id) {
-        List<CourierProviderResponse> rows = jdbc.query("SELECT * FROM courier_providers WHERE id = ?",
-                (rs, n) -> mapProvider(rs), id);
+        List<Tuple> rows = queryTuples("SELECT * FROM courier_providers WHERE id = ?", id);
         if (rows.isEmpty()) {
             throw new ApiException(HttpStatus.NOT_FOUND, "COURIER_PROVIDER_NOT_FOUND", "Courier provider was not found.");
         }
-        return rows.get(0);
+        return mapProvider(rows.get(0));
     }
 
     @Transactional(readOnly = true)
     public CourierProviderResponse getProviderByCode(String code) {
-        List<CourierProviderResponse> rows = jdbc.query("SELECT * FROM courier_providers WHERE UPPER(code) = ?",
-                (rs, n) -> mapProvider(rs), code.trim().toUpperCase(Locale.ROOT));
+        List<Tuple> rows = queryTuples("SELECT * FROM courier_providers WHERE UPPER(code) = ?",
+                code.trim().toUpperCase(Locale.ROOT));
         if (rows.isEmpty()) {
             throw new ApiException(HttpStatus.NOT_FOUND, "COURIER_PROVIDER_NOT_FOUND", "Courier provider was not found.");
         }
-        return rows.get(0);
+        return mapProvider(rows.get(0));
     }
 
     @Transactional
@@ -117,7 +123,7 @@ public class CourierRepository {
         if (request == null) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Region request is required.");
         }
-        if (request.baseCost() != null && request.baseCost().compareTo(BigDecimal.ZERO) < 0) {
+        if (request.baseCost() != null && request.baseCost().compareTo(java.math.BigDecimal.ZERO) < 0) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Base cost cannot be negative.");
         }
         int minDays = request.etaMinDays() == null ? 1 : request.etaMinDays();
@@ -126,40 +132,46 @@ public class CourierRepository {
             throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Invalid ETA range.");
         }
         UUID id = UUID.randomUUID();
-        jdbc.update("""
+        em.createNativeQuery("""
                 INSERT INTO courier_service_regions (id, courier_id, state, city, pincode_prefix, base_cost,
                     eta_min_days, eta_max_days, active, created_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, TRUE, NOW())
-                """, id, providerId, blankToNull(request.state()), blankToNull(request.city()),
-                blankToNull(request.pincodePrefix()),
-                request.baseCost() == null ? BigDecimal.ZERO : request.baseCost(), minDays, maxDays);
+                """)
+                .setParameter(1, id).setParameter(2, providerId)
+                .setParameter(3, blankToNull(request.state())).setParameter(4, blankToNull(request.city()))
+                .setParameter(5, blankToNull(request.pincodePrefix()))
+                .setParameter(6, request.baseCost() == null ? java.math.BigDecimal.ZERO : request.baseCost())
+                .setParameter(7, minDays).setParameter(8, maxDays).executeUpdate();
         return getRegion(id);
     }
 
     @Transactional(readOnly = true)
     public List<CourierRegionResponse> listRegions(UUID providerId) {
+        List<Tuple> rows;
         if (providerId != null) {
-            return jdbc.query("SELECT * FROM courier_service_regions WHERE courier_id = ? ORDER BY state, city",
-                    (rs, n) -> mapRegion(rs), providerId);
+            rows = queryTuples("SELECT * FROM courier_service_regions WHERE courier_id = ? ORDER BY state, city", providerId);
+        } else {
+            rows = queryTuples("SELECT * FROM courier_service_regions ORDER BY courier_id, state, city");
         }
-        return jdbc.query("SELECT * FROM courier_service_regions ORDER BY courier_id, state, city",
-                (rs, n) -> mapRegion(rs));
+        List<CourierRegionResponse> result = new ArrayList<>();
+        for (Tuple t : rows) result.add(mapRegion(t));
+        return result;
     }
 
     @Transactional(readOnly = true)
     public CourierRegionResponse getRegion(UUID id) {
-        List<CourierRegionResponse> rows = jdbc.query("SELECT * FROM courier_service_regions WHERE id = ?",
-                (rs, n) -> mapRegion(rs), id);
+        List<Tuple> rows = queryTuples("SELECT * FROM courier_service_regions WHERE id = ?", id);
         if (rows.isEmpty()) {
             throw new ApiException(HttpStatus.NOT_FOUND, "COURIER_REGION_NOT_FOUND", "Courier service region was not found.");
         }
-        return rows.get(0);
+        return mapRegion(rows.get(0));
     }
 
     @Transactional
     public CourierRegionResponse setRegionActive(UUID actorId, UUID regionId, boolean active) {
         getRegion(regionId);
-        jdbc.update("UPDATE courier_service_regions SET active = ? WHERE id = ?", active, regionId);
+        em.createNativeQuery("UPDATE courier_service_regions SET active = ? WHERE id = ?")
+                .setParameter(1, active).setParameter(2, regionId).executeUpdate();
         return getRegion(regionId);
     }
 
@@ -175,7 +187,7 @@ public class CourierRepository {
                         "Override courier provider is not active.");
             }
             CourierRegionResponse region = bestRegion(override.id(), request);
-            return new CourierSelectionResponse(override, region, region == null ? BigDecimal.ZERO : region.baseCost(),
+            return new CourierSelectionResponse(override, region, region == null ? java.math.BigDecimal.ZERO : region.baseCost(),
                     region == null ? null : region.etaMinDays(), region == null ? null : region.etaMaxDays(),
                     "ADMIN_OVERRIDE", List.of(override.code()));
         }
@@ -227,13 +239,16 @@ public class CourierRepository {
         }
         Instant eventTime = request.eventTime() == null ? Instant.now() : request.eventTime().toInstant();
         UUID id = UUID.randomUUID();
-        jdbc.update("""
+        em.createNativeQuery("""
                 INSERT INTO courier_tracking_events (id, shipment_id, courier_code, tracking_number, status, location,
                     remarks, source, event_time, recorded_by, created_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
-                """, id, request.shipmentId(), provider.code(), blankToNull(request.trackingNumber()), status,
-                blankToNull(request.location()), blankToNull(request.remarks()), normalizedSource,
-                Timestamp.from(eventTime), actorId);
+                """)
+                .setParameter(1, id).setParameter(2, request.shipmentId()).setParameter(3, provider.code())
+                .setParameter(4, blankToNull(request.trackingNumber())).setParameter(5, status)
+                .setParameter(6, blankToNull(request.location())).setParameter(7, blankToNull(request.remarks()))
+                .setParameter(8, normalizedSource).setParameter(9, Timestamp.from(eventTime))
+                .setParameter(10, actorId).executeUpdate();
         String trackingUrl = buildTrackingUrl(provider.trackingUrlTemplate(),
                 isBlank(request.trackingNumber()) ? null : request.trackingNumber().trim());
         return new TrackingEventResponse(id, request.shipmentId(), provider.code(), request.trackingNumber(),
@@ -242,30 +257,35 @@ public class CourierRepository {
 
     @Transactional(readOnly = true)
     public List<TrackingEventResponse> listTracking(UUID shipmentId) {
-        return jdbc.query("""
+        List<Tuple> rows = queryTuples("""
                 SELECT e.* FROM courier_tracking_events e WHERE e.shipment_id = ? ORDER BY e.event_time DESC, e.created_at DESC
-                """, (rs, n) -> {
+                """, shipmentId);
+        List<TrackingEventResponse> result = new ArrayList<>();
+        for (Tuple t : rows) {
             CourierProviderResponse provider = null;
             try {
-                provider = getProviderByCode(rs.getString("courier_code"));
+                provider = getProviderByCode(t.get("courier_code", String.class));
             } catch (ApiException ignored) {
-                // Provider may have been removed after historical events were recorded.
             }
-            return new TrackingEventResponse(rs.getObject("id", UUID.class),
-                    rs.getObject("shipment_id", UUID.class), rs.getString("courier_code"),
-                    rs.getString("tracking_number"), rs.getString("status"), rs.getString("location"),
-                    rs.getString("remarks"), rs.getString("source"),
-                    toInstant(rs.getTimestamp("event_time")), rs.getObject("recorded_by", UUID.class),
+            result.add(new TrackingEventResponse(
+                    t.get("id", UUID.class), t.get("shipment_id", UUID.class),
+                    t.get("courier_code", String.class), t.get("tracking_number", String.class),
+                    t.get("status", String.class), t.get("location", String.class),
+                    t.get("remarks", String.class), t.get("source", String.class),
+                    toInstant(t.get("event_time")), t.get("recorded_by", UUID.class),
                     provider == null ? null : buildTrackingUrl(provider.trackingUrlTemplate(),
-                            rs.getString("tracking_number")));
-        }, shipmentId);
+                            t.get("tracking_number", String.class))));
+        }
+        return result;
     }
 
     private CourierRegionResponse bestRegion(UUID providerId, CourierSelectionRequest request) {
-        List<CourierRegionResponse> regions = jdbc.query("""
+        List<Tuple> rows = queryTuples("""
                 SELECT * FROM courier_service_regions WHERE courier_id = ? AND active = TRUE
                 ORDER BY base_cost, eta_min_days
-                """, (rs, n) -> mapRegion(rs), providerId);
+                """, providerId);
+        List<CourierRegionResponse> regions = new ArrayList<>();
+        for (Tuple t : rows) regions.add(mapRegion(t));
         for (CourierRegionResponse region : regions) {
             boolean matches = true;
             if (region.state() != null) {
@@ -297,24 +317,29 @@ public class CourierRepository {
         }
     }
 
-    private CourierProviderResponse mapProvider(ResultSet rs) throws SQLException {
-        return new CourierProviderResponse(rs.getObject("id", UUID.class), rs.getString("code"),
-                rs.getString("name"), rs.getString("tracking_url_template"), rs.getString("api_base_url"),
-                rs.getString("api_key_config_ref"), rs.getBoolean("manual_selection_allowed"),
-                rs.getBoolean("automatic_selection"), rs.getBoolean("active"),
-                rs.getObject("created_by", UUID.class), toInstant(rs.getTimestamp("created_at")),
-                toInstant(rs.getTimestamp("updated_at")));
+    private CourierProviderResponse mapProvider(Tuple t) {
+        return new CourierProviderResponse(t.get("id", UUID.class), t.get("code", String.class),
+                t.get("name", String.class), t.get("tracking_url_template", String.class),
+                t.get("api_base_url", String.class), t.get("api_key_config_ref", String.class),
+                Boolean.TRUE.equals(t.get("manual_selection_allowed")),
+                Boolean.TRUE.equals(t.get("automatic_selection")), Boolean.TRUE.equals(t.get("active")),
+                t.get("created_by", UUID.class), toInstant(t.get("created_at")), toInstant(t.get("updated_at")));
     }
 
-    private CourierRegionResponse mapRegion(ResultSet rs) throws SQLException {
-        return new CourierRegionResponse(rs.getObject("id", UUID.class), rs.getObject("courier_id", UUID.class),
-                rs.getString("state"), rs.getString("city"), rs.getString("pincode_prefix"),
-                rs.getBigDecimal("base_cost"), rs.getInt("eta_min_days"), rs.getInt("eta_max_days"),
-                rs.getBoolean("active"));
+    private CourierRegionResponse mapRegion(Tuple t) {
+        return new CourierRegionResponse(t.get("id", UUID.class), t.get("courier_id", UUID.class),
+                t.get("state", String.class), t.get("city", String.class),
+                t.get("pincode_prefix", String.class), t.get("base_cost", java.math.BigDecimal.class),
+                ((Number) t.get("eta_min_days")).intValue(), ((Number) t.get("eta_max_days")).intValue(),
+                Boolean.TRUE.equals(t.get("active")));
     }
 
-    private Instant toInstant(Timestamp timestamp) {
-        return timestamp == null ? null : timestamp.toInstant();
+    private Instant toInstant(Object value) {
+        if (value == null) return null;
+        if (value instanceof Instant i) return i;
+        if (value instanceof Timestamp ts) return ts.toInstant();
+        if (value instanceof java.time.OffsetDateTime odt) return odt.toInstant();
+        return null;
     }
 
     private String blankToNull(String value) {
@@ -325,22 +350,13 @@ public class CourierRepository {
         return value == null || value.isBlank();
     }
 
-    private record Candidate(CourierProviderResponse provider, CourierRegionResponse region, boolean preferred) {
+    @SuppressWarnings("unchecked")
+    private List<Tuple> queryTuples(String sql, Object... params) {
+        Query q = em.createNativeQuery(sql, Tuple.class);
+        for (int i = 0; i < params.length; i++) q.setParameter(i + 1, params[i]);
+        return q.getResultList();
     }
 
-    
-
-    
-
-    
-
-    
-
-    
-
-    
-
-    
-
-    
+    private record Candidate(CourierProviderResponse provider, CourierRegionResponse region, boolean preferred) {
+    }
 }

@@ -15,18 +15,17 @@ import com.revocart.operations.dto.response.SectionItemResponse;
 import com.revocart.operations.dto.response.SectionResponse;
 import com.revocart.operations.dto.response.StoredFile;
 
-
 import com.revocart.operations.exception.ApiException;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.Query;
+import jakarta.persistence.Tuple;
 import org.springframework.core.io.Resource;
 import org.springframework.http.HttpStatus;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 import tools.jackson.databind.ObjectMapper;
 
-import java.sql.ResultSet;
-import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -44,17 +43,15 @@ public class MediaContentRepository {
     private static final Set<String> VISIBILITIES = Set.of("PUBLIC", "PRIVATE");
     private static final Set<String> SECTION_TYPES = Set.of("FEATURED_PRODUCTS", "FEATURED_CATEGORIES", "BANNERS", "CAMPAIGNS");
 
-    private final JdbcTemplate jdbc;
+    private final EntityManager em;
     private final AcquisitionUploadService uploadService;
     private final ObjectMapper objectMapper;
 
-    public MediaContentRepository(JdbcTemplate jdbc, AcquisitionUploadService uploadService, ObjectMapper objectMapper) {
-        this.jdbc = jdbc;
+    public MediaContentRepository(EntityManager em, AcquisitionUploadService uploadService, ObjectMapper objectMapper) {
+        this.em = em;
         this.uploadService = uploadService;
         this.objectMapper = objectMapper;
     }
-
-    // ------------------------------------------------------------------ Media library
 
     @Transactional
     public MediaResponse uploadMedia(UUID actorId, MultipartFile file, String title, String altText,
@@ -68,13 +65,16 @@ public class MediaContentRepository {
         StoredFile stored = uploadService.store(file);
         UUID id = UUID.randomUUID();
         try {
-            jdbc.update("""
+            em.createNativeQuery("""
                     INSERT INTO media_assets (id, storage_key, original_filename, content_type, size_bytes, title,
                         alt_text, category, visibility, metadata, active, uploaded_by, created_at, updated_at)
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, TRUE, ?, NOW(), NOW())
-                    """, id, stored.storageKey(), stored.originalFilename(), stored.contentType(),
-                    stored.sizeBytes(), blankToNull(title), blankToNull(altText), blankToNull(category), vis,
-                    "{}", actorId);
+                    """)
+                    .setParameter(1, id).setParameter(2, stored.storageKey()).setParameter(3, stored.originalFilename())
+                    .setParameter(4, stored.contentType()).setParameter(5, stored.sizeBytes())
+                    .setParameter(6, blankToNull(title)).setParameter(7, blankToNull(altText))
+                    .setParameter(8, blankToNull(category)).setParameter(9, vis).setParameter(10, "{}")
+                    .setParameter(11, actorId).executeUpdate();
         } catch (RuntimeException ex) {
             uploadService.deleteQuietly(stored.storageKey());
             throw ex;
@@ -88,19 +88,23 @@ public class MediaContentRepository {
         if (request == null) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Metadata request is required.");
         }
-        jdbc.update("""
+        em.createNativeQuery("""
                 UPDATE media_assets SET title = COALESCE(?, title), alt_text = COALESCE(?, alt_text),
                     category = COALESCE(?, category), metadata = COALESCE(?, metadata), updated_at = NOW()
                 WHERE id = ?
-                """, blankToNull(request.title()), blankToNull(request.altText()), blankToNull(request.category()),
-                request.metadata() == null ? null : toJson(request.metadata()), mediaId);
+                """)
+                .setParameter(1, blankToNull(request.title())).setParameter(2, blankToNull(request.altText()))
+                .setParameter(3, blankToNull(request.category()))
+                .setParameter(4, request.metadata() == null ? null : toJson(request.metadata()))
+                .setParameter(5, mediaId).executeUpdate();
         return getMedia(mediaId);
     }
 
     @Transactional
     public MediaResponse setMediaActive(UUID actorId, UUID mediaId, boolean active) {
         getMedia(mediaId);
-        jdbc.update("UPDATE media_assets SET active = ?, updated_at = NOW() WHERE id = ?", active, mediaId);
+        em.createNativeQuery("UPDATE media_assets SET active = ?, updated_at = NOW() WHERE id = ?")
+                .setParameter(1, active).setParameter(2, mediaId).executeUpdate();
         return getMedia(mediaId);
     }
 
@@ -112,9 +116,8 @@ public class MediaContentRepository {
             throw new ApiException(HttpStatus.CONFLICT, "MEDIA_REFERENCED",
                     "Media is still referenced by " + references + " banner, section or attachment record(s).");
         }
-        List<String> keys = jdbc.query("SELECT storage_key FROM media_assets WHERE id = ?",
-                (rs, n) -> rs.getString("storage_key"), mediaId);
-        jdbc.update("DELETE FROM media_assets WHERE id = ?", mediaId);
+        List<String> keys = queryStringList("SELECT storage_key FROM media_assets WHERE id = ?", mediaId);
+        em.createNativeQuery("DELETE FROM media_assets WHERE id = ?").setParameter(1, mediaId).executeUpdate();
         if (!keys.isEmpty()) {
             uploadService.deleteQuietly(keys.get(0));
         }
@@ -129,9 +132,7 @@ public class MediaContentRepository {
         if (!isBlank(query)) {
             String like = "%" + query.trim().toLowerCase(Locale.ROOT) + "%";
             where.append(" AND (LOWER(COALESCE(title, '')) LIKE ? OR LOWER(COALESCE(original_filename, '')) LIKE ? OR LOWER(COALESCE(category, '')) LIKE ?)");
-            params.add(like);
-            params.add(like);
-            params.add(like);
+            params.add(like); params.add(like); params.add(like);
         }
         if (!isBlank(visibility)) {
             where.append(" AND visibility = ?");
@@ -141,18 +142,21 @@ public class MediaContentRepository {
             where.append(" AND category = ?");
             params.add(category.trim());
         }
-        Long total = jdbc.queryForObject("SELECT COUNT(*) FROM media_assets" + where, Long.class, params.toArray());
+        Long total = singleLong("SELECT COUNT(*) FROM media_assets" + where, params.toArray());
         long totalElements = total == null ? 0 : total;
         List<Object> pageParams = new ArrayList<>(params);
-        pageParams.add(safeSize);
-        pageParams.add(safePage * safeSize);
-        List<MediaResponse> content = jdbc.query(
-                "SELECT * FROM media_assets" + where + " ORDER BY created_at DESC LIMIT ? OFFSET ?",
-                (rs, n) -> mapMedia(rs), pageParams.toArray()).stream()
-                .map(m -> new MediaResponse(m.id(), m.storageKey(), m.originalFilename(), m.contentType(),
-                        m.sizeBytes(), m.title(), m.altText(), m.category(), m.visibility(), m.metadata(),
-                        m.active(), m.uploadedBy(), m.createdAt(), m.updatedAt(), 0,
-                        "/api/v1/media/" + m.id() + "/content")).toList();
+        pageParams.add(safeSize); pageParams.add(safePage * safeSize);
+        Query q = em.createNativeQuery("SELECT * FROM media_assets" + where + " ORDER BY created_at DESC LIMIT ? OFFSET ?", Tuple.class);
+        for (int i = 0; i < pageParams.size(); i++) q.setParameter(i + 1, pageParams.get(i));
+        List<Tuple> rows = q.getResultList();
+        List<MediaResponse> content = new ArrayList<>();
+        for (Tuple t : rows) {
+            MediaRow m = mapMediaRow(t);
+            content.add(new MediaResponse(m.id(), m.storageKey(), m.originalFilename(), m.contentType(),
+                    m.sizeBytes(), m.title(), m.altText(), m.category(), m.visibility(), m.metadata(),
+                    m.active(), m.uploadedBy(), m.createdAt(), m.updatedAt(), 0,
+                    "/api/v1/media/" + m.id() + "/content"));
+        }
         int totalPages = totalElements == 0 ? 0 : (int) Math.ceil((double) totalElements / safeSize);
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("content", content);
@@ -167,8 +171,7 @@ public class MediaContentRepository {
 
     @Transactional(readOnly = true)
     public MediaResponse getMedia(UUID mediaId) {
-        List<MediaRow> rows = jdbc.query("SELECT * FROM media_assets WHERE id = ?",
-                (rs, n) -> mapMedia(rs), mediaId);
+        List<MediaRow> rows = queryMediaRows("SELECT * FROM media_assets WHERE id = ?", mediaId);
         if (rows.isEmpty()) {
             throw new ApiException(HttpStatus.NOT_FOUND, "MEDIA_NOT_FOUND", "Media asset was not found.");
         }
@@ -195,8 +198,6 @@ public class MediaContentRepository {
         return new MediaDownload(resource, m.contentType(), m.originalFilename());
     }
 
-    // ------------------------------------------------------------------ Banners / campaigns
-
     @Transactional
     public BannerResponse createBanner(UUID actorId, BannerRequest request) {
         validateBanner(request);
@@ -206,13 +207,16 @@ public class MediaContentRepository {
                     "Banner media must be a public media asset.");
         }
         UUID id = UUID.randomUUID();
-        jdbc.update("""
+        em.createNativeQuery("""
                 INSERT INTO banners (id, title, image_media_id, target_url, starts_at, ends_at, display_order,
                     active, created_by, created_at, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, TRUE, ?, NOW(), NOW())
-                """, id, request.title().trim(), request.imageMediaId(), blankToNull(request.targetUrl()),
-                timestamp(request.startsAt()), timestamp(request.endsAt()), request.displayOrder() == null ? 0 : request.displayOrder(),
-                actorId);
+                """)
+                .setParameter(1, id).setParameter(2, request.title().trim())
+                .setParameter(3, request.imageMediaId()).setParameter(4, blankToNull(request.targetUrl()))
+                .setParameter(5, timestamp(request.startsAt())).setParameter(6, timestamp(request.endsAt()))
+                .setParameter(7, request.displayOrder() == null ? 0 : request.displayOrder())
+                .setParameter(8, actorId).executeUpdate();
         return getBanner(id);
     }
 
@@ -225,19 +229,23 @@ public class MediaContentRepository {
             throw new ApiException(HttpStatus.CONFLICT, "BANNER_MEDIA_NOT_PUBLIC",
                     "Banner media must be a public media asset.");
         }
-        jdbc.update("""
+        em.createNativeQuery("""
                 UPDATE banners SET title = ?, image_media_id = ?, target_url = ?, starts_at = ?, ends_at = ?,
                     display_order = ?, updated_at = NOW() WHERE id = ?
-                """, request.title().trim(), request.imageMediaId(), blankToNull(request.targetUrl()),
-                timestamp(request.startsAt()), timestamp(request.endsAt()),
-                request.displayOrder() == null ? 0 : request.displayOrder(), bannerId);
+                """)
+                .setParameter(1, request.title().trim()).setParameter(2, request.imageMediaId())
+                .setParameter(3, blankToNull(request.targetUrl())).setParameter(4, timestamp(request.startsAt()))
+                .setParameter(5, timestamp(request.endsAt()))
+                .setParameter(6, request.displayOrder() == null ? 0 : request.displayOrder())
+                .setParameter(7, bannerId).executeUpdate();
         return getBanner(bannerId);
     }
 
     @Transactional
     public BannerResponse setBannerActive(UUID actorId, UUID bannerId, boolean active) {
         getBanner(bannerId);
-        jdbc.update("UPDATE banners SET active = ?, updated_at = NOW() WHERE id = ?", active, bannerId);
+        em.createNativeQuery("UPDATE banners SET active = ?, updated_at = NOW() WHERE id = ?")
+                .setParameter(1, active).setParameter(2, bannerId).executeUpdate();
         return getBanner(bannerId);
     }
 
@@ -246,29 +254,32 @@ public class MediaContentRepository {
         String where = publicOnly
                 ? " WHERE active = TRUE AND (starts_at IS NULL OR starts_at <= NOW()) AND (ends_at IS NULL OR ends_at >= NOW())"
                 : "";
-        return jdbc.query("SELECT * FROM banners" + where + " ORDER BY display_order, created_at DESC",
-                (rs, n) -> mapBanner(rs));
+        List<Tuple> rows = queryTuples("SELECT * FROM banners" + where + " ORDER BY display_order, created_at DESC");
+        List<BannerResponse> result = new ArrayList<>();
+        for (Tuple t : rows) result.add(mapBanner(t));
+        return result;
     }
 
     @Transactional(readOnly = true)
     public BannerResponse getBanner(UUID id) {
-        List<BannerResponse> rows = jdbc.query("SELECT * FROM banners WHERE id = ?",
-                (rs, n) -> mapBanner(rs), id);
+        List<Tuple> rows = queryTuples("SELECT * FROM banners WHERE id = ?", id);
         if (rows.isEmpty()) {
             throw new ApiException(HttpStatus.NOT_FOUND, "BANNER_NOT_FOUND", "Banner was not found.");
         }
-        return rows.get(0);
+        return mapBanner(rows.get(0));
     }
 
     @Transactional
     public CampaignResponse createCampaign(UUID actorId, CampaignRequest request) {
         validateCampaign(request);
         UUID id = UUID.randomUUID();
-        jdbc.update("""
+        em.createNativeQuery("""
                 INSERT INTO campaigns (id, name, description, starts_at, ends_at, active, created_by, created_at, updated_at)
                 VALUES (?, ?, ?, ?, ?, TRUE, ?, NOW(), NOW())
-                """, id, request.name().trim(), blankToNull(request.description()),
-                timestamp(request.startsAt()), timestamp(request.endsAt()), actorId);
+                """)
+                .setParameter(1, id).setParameter(2, request.name().trim())
+                .setParameter(3, blankToNull(request.description())).setParameter(4, timestamp(request.startsAt()))
+                .setParameter(5, timestamp(request.endsAt())).setParameter(6, actorId).executeUpdate();
         return getCampaign(id);
     }
 
@@ -276,18 +287,21 @@ public class MediaContentRepository {
     public CampaignResponse updateCampaign(UUID actorId, UUID campaignId, CampaignRequest request) {
         getCampaign(campaignId);
         validateCampaign(request);
-        jdbc.update("""
+        em.createNativeQuery("""
                 UPDATE campaigns SET name = ?, description = ?, starts_at = ?, ends_at = ?, updated_at = NOW()
                 WHERE id = ?
-                """, request.name().trim(), blankToNull(request.description()),
-                timestamp(request.startsAt()), timestamp(request.endsAt()), campaignId);
+                """)
+                .setParameter(1, request.name().trim()).setParameter(2, blankToNull(request.description()))
+                .setParameter(3, timestamp(request.startsAt())).setParameter(4, timestamp(request.endsAt()))
+                .setParameter(5, campaignId).executeUpdate();
         return getCampaign(campaignId);
     }
 
     @Transactional
     public CampaignResponse setCampaignActive(UUID actorId, UUID campaignId, boolean active) {
         getCampaign(campaignId);
-        jdbc.update("UPDATE campaigns SET active = ?, updated_at = NOW() WHERE id = ?", active, campaignId);
+        em.createNativeQuery("UPDATE campaigns SET active = ?, updated_at = NOW() WHERE id = ?")
+                .setParameter(1, active).setParameter(2, campaignId).executeUpdate();
         return getCampaign(campaignId);
     }
 
@@ -296,34 +310,36 @@ public class MediaContentRepository {
         String where = publicOnly
                 ? " WHERE active = TRUE AND (starts_at IS NULL OR starts_at <= NOW()) AND (ends_at IS NULL OR ends_at >= NOW())"
                 : "";
-        return jdbc.query("SELECT * FROM campaigns" + where + " ORDER BY created_at DESC",
-                (rs, n) -> mapCampaign(rs));
+        List<Tuple> rows = queryTuples("SELECT * FROM campaigns" + where + " ORDER BY created_at DESC");
+        List<CampaignResponse> result = new ArrayList<>();
+        for (Tuple t : rows) result.add(mapCampaign(t));
+        return result;
     }
 
     @Transactional(readOnly = true)
     public CampaignResponse getCampaign(UUID id) {
-        List<CampaignResponse> rows = jdbc.query("SELECT * FROM campaigns WHERE id = ?",
-                (rs, n) -> mapCampaign(rs), id);
+        List<Tuple> rows = queryTuples("SELECT * FROM campaigns WHERE id = ?", id);
         if (rows.isEmpty()) {
             throw new ApiException(HttpStatus.NOT_FOUND, "CAMPAIGN_NOT_FOUND", "Campaign was not found.");
         }
-        return rows.get(0);
+        return mapCampaign(rows.get(0));
     }
-
-    // ------------------------------------------------------------------ Homepage sections
 
     @Transactional
     public SectionResponse createSection(UUID actorId, SectionRequest request) {
         validateSection(request);
         UUID id = UUID.randomUUID();
-        jdbc.update("""
+        em.createNativeQuery("""
                 INSERT INTO homepage_sections (id, section_key, title, section_type, display_order, starts_at,
                     ends_at, active, created_by, created_at, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, TRUE, ?, NOW(), NOW())
-                """, id, request.sectionKey().trim(), request.title().trim(),
-                request.sectionType().trim().toUpperCase(Locale.ROOT),
-                request.displayOrder() == null ? 0 : request.displayOrder(),
-                timestamp(request.startsAt()), timestamp(request.endsAt()), actorId);
+                """)
+                .setParameter(1, id).setParameter(2, request.sectionKey().trim())
+                .setParameter(3, request.title().trim())
+                .setParameter(4, request.sectionType().trim().toUpperCase(Locale.ROOT))
+                .setParameter(5, request.displayOrder() == null ? 0 : request.displayOrder())
+                .setParameter(6, timestamp(request.startsAt())).setParameter(7, timestamp(request.endsAt()))
+                .setParameter(8, actorId).executeUpdate();
         return getSection(id);
     }
 
@@ -331,20 +347,23 @@ public class MediaContentRepository {
     public SectionResponse updateSection(UUID actorId, UUID sectionId, SectionRequest request) {
         getSection(sectionId);
         validateSection(request);
-        jdbc.update("""
+        em.createNativeQuery("""
                 UPDATE homepage_sections SET section_key = ?, title = ?, section_type = ?, display_order = ?,
                     starts_at = ?, ends_at = ?, updated_at = NOW() WHERE id = ?
-                """, request.sectionKey().trim(), request.title().trim(),
-                request.sectionType().trim().toUpperCase(Locale.ROOT),
-                request.displayOrder() == null ? 0 : request.displayOrder(),
-                timestamp(request.startsAt()), timestamp(request.endsAt()), sectionId);
+                """)
+                .setParameter(1, request.sectionKey().trim()).setParameter(2, request.title().trim())
+                .setParameter(3, request.sectionType().trim().toUpperCase(Locale.ROOT))
+                .setParameter(4, request.displayOrder() == null ? 0 : request.displayOrder())
+                .setParameter(5, timestamp(request.startsAt())).setParameter(6, timestamp(request.endsAt()))
+                .setParameter(7, sectionId).executeUpdate();
         return getSection(sectionId);
     }
 
     @Transactional
     public SectionResponse setSectionActive(UUID actorId, UUID sectionId, boolean active) {
         getSection(sectionId);
-        jdbc.update("UPDATE homepage_sections SET active = ?, updated_at = NOW() WHERE id = ?", active, sectionId);
+        em.createNativeQuery("UPDATE homepage_sections SET active = ?, updated_at = NOW() WHERE id = ?")
+                .setParameter(1, active).setParameter(2, sectionId).executeUpdate();
         return getSection(sectionId);
     }
 
@@ -353,19 +372,23 @@ public class MediaContentRepository {
         String where = publicOnly
                 ? " WHERE active = TRUE AND (starts_at IS NULL OR starts_at <= NOW()) AND (ends_at IS NULL OR ends_at >= NOW())"
                 : "";
-        return jdbc.query("SELECT * FROM homepage_sections" + where + " ORDER BY display_order, created_at",
-                (rs, n) -> mapSection(rs)).stream().map(this::withItems).toList();
+        List<Tuple> rows = queryTuples("SELECT * FROM homepage_sections" + where + " ORDER BY display_order, created_at");
+        List<SectionResponse> result = new ArrayList<>();
+        for (Tuple t : rows) {
+            SectionResponse base = mapSection(t);
+            result.add(withItems(base));
+        }
+        return result;
     }
 
     @Transactional(readOnly = true)
     public SectionResponse getSection(UUID id) {
-        List<SectionResponse> rows = jdbc.query("SELECT * FROM homepage_sections WHERE id = ?",
-                (rs, n) -> mapSection(rs), id);
+        List<Tuple> rows = queryTuples("SELECT * FROM homepage_sections WHERE id = ?", id);
         if (rows.isEmpty()) {
             throw new ApiException(HttpStatus.NOT_FOUND, "HOMEPAGE_SECTION_NOT_FOUND",
                     "Homepage section was not found.");
         }
-        return withItems(rows.get(0));
+        return withItems(mapSection(rows.get(0)));
     }
 
     @Transactional
@@ -376,29 +399,27 @@ public class MediaContentRepository {
             throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED",
                     "Section item needs at least one product, category, banner, campaign or media reference.");
         }
-        if (request.bannerId() != null) {
-            getBanner(request.bannerId());
-        }
-        if (request.campaignId() != null) {
-            getCampaign(request.campaignId());
-        }
-        if (request.mediaId() != null) {
-            getMedia(request.mediaId());
-        }
+        if (request.bannerId() != null) getBanner(request.bannerId());
+        if (request.campaignId() != null) getCampaign(request.campaignId());
+        if (request.mediaId() != null) getMedia(request.mediaId());
         UUID id = UUID.randomUUID();
-        jdbc.update("""
+        em.createNativeQuery("""
                 INSERT INTO homepage_section_items (id, section_id, product_id, category_id, banner_id,
                     campaign_id, media_id, display_order, active, created_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, TRUE, NOW())
-                """, id, sectionId, request.productId(), request.categoryId(), request.bannerId(),
-                request.campaignId(), request.mediaId(), request.displayOrder() == null ? 0 : request.displayOrder());
+                """)
+                .setParameter(1, id).setParameter(2, sectionId).setParameter(3, request.productId())
+                .setParameter(4, request.categoryId()).setParameter(5, request.bannerId())
+                .setParameter(6, request.campaignId()).setParameter(7, request.mediaId())
+                .setParameter(8, request.displayOrder() == null ? 0 : request.displayOrder()).executeUpdate();
         return getSection(sectionId);
     }
 
     @Transactional
     public SectionResponse removeSectionItem(UUID actorId, UUID sectionId, UUID itemId) {
         getSection(sectionId);
-        int deleted = jdbc.update("DELETE FROM homepage_section_items WHERE id = ? AND section_id = ?", itemId, sectionId);
+        int deleted = em.createNativeQuery("DELETE FROM homepage_section_items WHERE id = ? AND section_id = ?")
+                .setParameter(1, itemId).setParameter(2, sectionId).executeUpdate();
         if (deleted == 0) {
             throw new ApiException(HttpStatus.NOT_FOUND, "SECTION_ITEM_NOT_FOUND", "Section item was not found.");
         }
@@ -408,8 +429,8 @@ public class MediaContentRepository {
     @Transactional
     public SectionResponse setSectionItemActive(UUID actorId, UUID sectionId, UUID itemId, boolean active) {
         getSection(sectionId);
-        int updated = jdbc.update("UPDATE homepage_section_items SET active = ? WHERE id = ? AND section_id = ?",
-                active, itemId, sectionId);
+        int updated = em.createNativeQuery("UPDATE homepage_section_items SET active = ? WHERE id = ? AND section_id = ?")
+                .setParameter(1, active).setParameter(2, itemId).setParameter(3, sectionId).executeUpdate();
         if (updated == 0) {
             throw new ApiException(HttpStatus.NOT_FOUND, "SECTION_ITEM_NOT_FOUND", "Section item was not found.");
         }
@@ -423,15 +444,9 @@ public class MediaContentRepository {
         for (SectionResponse section : sections) {
             List<SectionItemResponse> visible = new ArrayList<>();
             for (SectionItemResponse item : section.items()) {
-                if (!item.active()) {
-                    continue;
-                }
-                if (item.bannerId() != null && !bannerActiveNow(item.bannerId())) {
-                    continue;
-                }
-                if (item.campaignId() != null && !campaignActiveNow(item.campaignId())) {
-                    continue;
-                }
+                if (!item.active()) continue;
+                if (item.bannerId() != null && !bannerActiveNow(item.bannerId())) continue;
+                if (item.campaignId() != null && !campaignActiveNow(item.campaignId())) continue;
                 visible.add(item);
             }
             rendered.add(new SectionResponse(section.id(), section.sectionKey(), section.title(),
@@ -442,89 +457,93 @@ public class MediaContentRepository {
     }
 
     private SectionResponse withItems(SectionResponse section) {
-        List<SectionItemResponse> items = jdbc.query("""
-                SELECT * FROM homepage_section_items WHERE section_id = ? ORDER BY display_order, created_at
-                """, (rs, n) -> new SectionItemResponse(rs.getObject("id", UUID.class),
-                rs.getObject("product_id", UUID.class), rs.getObject("category_id", UUID.class),
-                rs.getObject("banner_id", UUID.class), rs.getObject("campaign_id", UUID.class),
-                rs.getObject("media_id", UUID.class), rs.getInt("display_order"), rs.getBoolean("active")),
+        List<Tuple> rows = queryTuples("SELECT * FROM homepage_section_items WHERE section_id = ? ORDER BY display_order, created_at",
                 section.id());
+        List<SectionItemResponse> items = new ArrayList<>();
+        for (Tuple t : rows) {
+            items.add(new SectionItemResponse(t.get("id", UUID.class), t.get("product_id", UUID.class),
+                    t.get("category_id", UUID.class), t.get("banner_id", UUID.class),
+                    t.get("campaign_id", UUID.class), t.get("media_id", UUID.class),
+                    ((Number) t.get("display_order")).intValue(), Boolean.TRUE.equals(t.get("active"))));
+        }
         return new SectionResponse(section.id(), section.sectionKey(), section.title(), section.sectionType(),
                 section.displayOrder(), section.startsAt(), section.endsAt(), section.active(),
                 section.createdBy(), section.createdAt(), section.updatedAt(), items);
     }
 
     private boolean bannerActiveNow(UUID bannerId) {
-        Long count = jdbc.queryForObject("""
+        Long count = singleLong("""
                 SELECT COUNT(*) FROM banners WHERE id = ? AND active = TRUE
                   AND (starts_at IS NULL OR starts_at <= NOW()) AND (ends_at IS NULL OR ends_at >= NOW())
-                """, Long.class, bannerId);
+                """, bannerId);
         return count != null && count > 0;
     }
 
     private boolean campaignActiveNow(UUID campaignId) {
-        Long count = jdbc.queryForObject("""
+        Long count = singleLong("""
                 SELECT COUNT(*) FROM campaigns WHERE id = ? AND active = TRUE
                   AND (starts_at IS NULL OR starts_at <= NOW()) AND (ends_at IS NULL OR ends_at >= NOW())
-                """, Long.class, campaignId);
+                """, campaignId);
         return count != null && count > 0;
     }
 
     private int countReferences(UUID mediaId) {
-        Integer count = jdbc.queryForObject("""
+        Integer count = singleInt("""
                 SELECT (SELECT COUNT(*) FROM banners WHERE image_media_id = ?)
                      + (SELECT COUNT(*) FROM homepage_section_items WHERE media_id = ?)
                      + (SELECT COUNT(*) FROM selling_request_attachments a JOIN media_assets m ON m.storage_key = a.storage_key WHERE m.id = ?)
-                """, Integer.class, mediaId, mediaId, mediaId);
+                """, mediaId, mediaId, mediaId);
         return count == null ? 0 : count;
     }
 
     private MediaRow loadMediaRow(UUID mediaId) {
-        List<MediaRow> rows = jdbc.query("SELECT * FROM media_assets WHERE id = ?",
-                (rs, n) -> mapMediaRow(rs), mediaId);
+        List<MediaRow> rows = queryMediaRows("SELECT * FROM media_assets WHERE id = ?", mediaId);
         if (rows.isEmpty()) {
             throw new ApiException(HttpStatus.NOT_FOUND, "MEDIA_NOT_FOUND", "Media asset was not found.");
         }
         return rows.get(0);
     }
 
-    private MediaRow mapMedia(ResultSet rs) throws SQLException {
-        return mapMediaRow(rs);
+    private List<MediaRow> queryMediaRows(String sql, Object... params) {
+        List<Tuple> rows = queryTuples(sql, params);
+        List<MediaRow> result = new ArrayList<>();
+        for (Tuple t : rows) result.add(mapMediaRow(t));
+        return result;
     }
 
-    private MediaRow mapMediaRow(ResultSet rs) throws SQLException {
-        return new MediaRow(rs.getObject("id", UUID.class), rs.getString("storage_key"),
-                rs.getString("original_filename"), rs.getString("content_type"), rs.getLong("size_bytes"),
-                rs.getString("title"), rs.getString("alt_text"), rs.getString("category"),
-                rs.getString("visibility"), rs.getString("metadata"), rs.getBoolean("active"),
-                rs.getObject("uploaded_by", UUID.class), toInstant(rs.getTimestamp("created_at")),
-                toInstant(rs.getTimestamp("updated_at")));
+    private MediaRow mapMediaRow(Tuple t) {
+        return new MediaRow(t.get("id", UUID.class), t.get("storage_key", String.class),
+                t.get("original_filename", String.class), t.get("content_type", String.class),
+                t.get("size_bytes") instanceof Number n ? n.longValue() : 0L,
+                t.get("title", String.class), t.get("alt_text", String.class), t.get("category", String.class),
+                t.get("visibility", String.class), t.get("metadata", String.class),
+                Boolean.TRUE.equals(t.get("active")), t.get("uploaded_by", UUID.class),
+                toInstant(t.get("created_at")), toInstant(t.get("updated_at")));
     }
 
-    private BannerResponse mapBanner(ResultSet rs) throws SQLException {
-        UUID id = rs.getObject("id", UUID.class);
-        return new BannerResponse(id, rs.getString("title"), rs.getObject("image_media_id", UUID.class),
-                "/api/v1/media/" + rs.getObject("image_media_id", UUID.class) + "/content",
-                rs.getString("target_url"), toInstant(rs.getTimestamp("starts_at")),
-                toInstant(rs.getTimestamp("ends_at")), rs.getInt("display_order"), rs.getBoolean("active"),
-                rs.getObject("created_by", UUID.class), toInstant(rs.getTimestamp("created_at")),
-                toInstant(rs.getTimestamp("updated_at")));
+    private BannerResponse mapBanner(Tuple t) {
+        UUID mediaId = t.get("image_media_id", UUID.class);
+        return new BannerResponse(t.get("id", UUID.class), t.get("title", String.class), mediaId,
+                "/api/v1/media/" + mediaId + "/content", t.get("target_url", String.class),
+                toInstant(t.get("starts_at")), toInstant(t.get("ends_at")),
+                ((Number) t.get("display_order")).intValue(), Boolean.TRUE.equals(t.get("active")),
+                t.get("created_by", UUID.class), toInstant(t.get("created_at")), toInstant(t.get("updated_at")));
     }
 
-    private CampaignResponse mapCampaign(ResultSet rs) throws SQLException {
-        return new CampaignResponse(rs.getObject("id", UUID.class), rs.getString("name"),
-                rs.getString("description"), toInstant(rs.getTimestamp("starts_at")),
-                toInstant(rs.getTimestamp("ends_at")), rs.getBoolean("active"),
-                rs.getObject("created_by", UUID.class), toInstant(rs.getTimestamp("created_at")),
-                toInstant(rs.getTimestamp("updated_at")));
+    private CampaignResponse mapCampaign(Tuple t) {
+        return new CampaignResponse(t.get("id", UUID.class), t.get("name", String.class),
+                t.get("description", String.class), toInstant(t.get("starts_at")), toInstant(t.get("ends_at")),
+                Boolean.TRUE.equals(t.get("active")), t.get("created_by", UUID.class),
+                toInstant(t.get("created_at")), toInstant(t.get("updated_at")));
     }
 
-    private SectionResponse mapSection(ResultSet rs) throws SQLException {
-        return new SectionResponse(rs.getObject("id", UUID.class), rs.getString("section_key"),
-                rs.getString("title"), rs.getString("section_type"), rs.getInt("display_order"),
-                toInstant(rs.getTimestamp("starts_at")), toInstant(rs.getTimestamp("ends_at")),
-                rs.getBoolean("active"), rs.getObject("created_by", UUID.class),
-                toInstant(rs.getTimestamp("created_at")), toInstant(rs.getTimestamp("updated_at")), List.of());
+    private SectionResponse mapSection(Tuple t) {
+        return new SectionResponse(t.get("id", UUID.class), t.get("section_key", String.class),
+                t.get("title", String.class), t.get("section_type", String.class),
+                ((Number) t.get("display_order")).intValue(), toInstant(t.get("starts_at")),
+                toInstant(t.get("ends_at")), Boolean.TRUE.equals(t.get("active")),
+                t.get("created_by", UUID.class), toInstant(t.get("created_at")),
+                toInstant(t.get("updated_at")), List.of());
     }
 
     private void validateBanner(BannerRequest request) {
@@ -567,9 +586,7 @@ public class MediaContentRepository {
     }
 
     private Instant parseInstant(String value) {
-        if (isBlank(value)) {
-            return null;
-        }
+        if (isBlank(value)) return null;
         try {
             return OffsetDateTime.parse(value.trim()).toInstant();
         } catch (RuntimeException ex) {
@@ -590,8 +607,12 @@ public class MediaContentRepository {
         }
     }
 
-    private Instant toInstant(Timestamp timestamp) {
-        return timestamp == null ? null : timestamp.toInstant();
+    private Instant toInstant(Object value) {
+        if (value == null) return null;
+        if (value instanceof Instant i) return i;
+        if (value instanceof Timestamp ts) return ts.toInstant();
+        if (value instanceof OffsetDateTime odt) return odt.toInstant();
+        return null;
     }
 
     private String blankToNull(String value) {
@@ -602,30 +623,42 @@ public class MediaContentRepository {
         return value == null || value.isBlank();
     }
 
+    private long singleLong(String sql, Object... params) {
+        Query q = em.createNativeQuery(sql);
+        for (int i = 0; i < params.length; i++) q.setParameter(i + 1, params[i]);
+        Object c = q.getSingleResult();
+        return c == null ? 0L : ((Number) c).longValue();
+    }
+
+    private int singleInt(String sql, Object... params) {
+        Query q = em.createNativeQuery(sql);
+        for (int i = 0; i < params.length; i++) q.setParameter(i + 1, params[i]);
+        Object c = q.getSingleResult();
+        return c == null ? 0 : ((Number) c).intValue();
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<Tuple> queryTuples(String sql, Object... params) {
+        Query q = em.createNativeQuery(sql, Tuple.class);
+        for (int i = 0; i < params.length; i++) q.setParameter(i + 1, params[i]);
+        return q.getResultList();
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<String> queryStringList(String sql, Object... params) {
+        Query q = em.createNativeQuery(sql);
+        for (int i = 0; i < params.length; i++) q.setParameter(i + 1, params[i]);
+        List<Object> rows = q.getResultList();
+        List<String> result = new ArrayList<>();
+        for (Object o : rows) {
+            if (o instanceof String s) result.add(s);
+            else if (o instanceof Object[] arr && arr.length > 0 && arr[0] instanceof String s) result.add(s);
+        }
+        return result;
+    }
+
     private record MediaRow(UUID id, String storageKey, String originalFilename, String contentType, long sizeBytes,
                             String title, String altText, String category, String visibility, String metadata,
                             boolean active, UUID uploadedBy, Instant createdAt, Instant updatedAt) {
     }
-
-    
-
-    
-
-    
-
-    
-
-    
-
-    
-
-    
-
-    
-
-    
-
-    
-
-    
 }

@@ -7,7 +7,7 @@ import com.revocart.identity.dto.response.OutboxEventSummaryResponse;
 import com.revocart.identity.dto.response.OutboxReplayResponse;
 import com.revocart.identity.entity.OutboxEvent;
 import com.revocart.identity.entity.OutboxReplayAudit;
-import com.revocart.identity.entity.OutboxStatus;
+import com.revocart.common.outbox.OutboxStatus;
 import com.revocart.identity.exception.IdentityException;
 import com.revocart.identity.repository.OutboxEventRepository;
 import com.revocart.identity.repository.OutboxReplayAuditRepository;

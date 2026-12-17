@@ -13,12 +13,9 @@ import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 
-public interface OutboxEventRepository extends JpaRepository<OutboxEvent, UUID> {
+public interface OutboxEventRepository extends com.revocart.common.outbox.OutboxEventRepository<OutboxEvent> {
 
-    List<OutboxEvent> findByStatusOrderByCreatedAtAsc(com.revocart.identity.entity.OutboxStatus status,
-                                                     org.springframework.data.domain.Pageable pageable);
-
-    @Query("select e from OutboxEvent e where e.status = com.revocart.identity.entity.OutboxStatus.FAILED "
+    @Query("select e from OutboxEvent e where e.status = com.revocart.common.outbox.OutboxStatus.FAILED "
             + "and (:eventType is null or e.eventType = :eventType) "
             + "and (:topic is null or e.topic = :topic) "
             + "and (:aggregateId is null or e.aggregateId = :aggregateId) "
@@ -35,13 +32,4 @@ public interface OutboxEventRepository extends JpaRepository<OutboxEvent, UUID> 
     @Query("select e from OutboxEvent e where e.id = :id")
     Optional<OutboxEvent> findByIdForUpdate(@Param("id") UUID id);
 
-    @Query(value = "SELECT e.* FROM outbox_events e "
-            + "WHERE e.status = :status "
-            + "AND (e.next_retry_at IS NULL OR e.next_retry_at <= :now) "
-            + "ORDER BY e.created_at ASC "
-            + "LIMIT :limit "
-            + "FOR UPDATE SKIP LOCKED", nativeQuery = true)
-    List<OutboxEvent> findDueEventsForUpdate(@Param("status") String status,
-                                            @Param("now") Instant now,
-                                            @Param("limit") int limit);
 }

@@ -7,6 +7,7 @@ import com.revocart.identity.entity.Permission;
 import com.revocart.identity.entity.Role;
 import com.revocart.identity.entity.RolePermission;
 import com.revocart.identity.exception.IdentityException;
+import com.revocart.identity.security.TokenRevocationService;
 import com.revocart.identity.repository.IdentityAuditLogRepository;
 import com.revocart.identity.repository.PermissionRepository;
 import com.revocart.identity.repository.RefreshSessionRepository;
@@ -45,6 +46,7 @@ public class RolePermissionServiceImpl implements RolePermissionService {
     private final IdentityAuditLogRepository auditLogRepository;
     private final AdminLockoutGuard adminLockoutGuard;
     private final IdentityAuditRecorder identityAuditRecorder;
+    private final TokenRevocationService tokenRevocationService;
 
     public RolePermissionServiceImpl(RoleRepository roleRepository,
                                      PermissionRepository permissionRepository,
@@ -53,7 +55,8 @@ public class RolePermissionServiceImpl implements RolePermissionService {
                                      RefreshSessionRepository refreshSessionRepository,
                                      IdentityAuditLogRepository auditLogRepository,
                                      AdminLockoutGuard adminLockoutGuard,
-                                     IdentityAuditRecorder identityAuditRecorder) {
+                                     IdentityAuditRecorder identityAuditRecorder,
+                                     TokenRevocationService tokenRevocationService) {
         this.roleRepository = roleRepository;
         this.permissionRepository = permissionRepository;
         this.rolePermissionRepository = rolePermissionRepository;
@@ -62,6 +65,7 @@ public class RolePermissionServiceImpl implements RolePermissionService {
         this.auditLogRepository = auditLogRepository;
         this.adminLockoutGuard = adminLockoutGuard;
         this.identityAuditRecorder = identityAuditRecorder;
+        this.tokenRevocationService = tokenRevocationService;
     }
 
     @Override
@@ -114,6 +118,12 @@ public class RolePermissionServiceImpl implements RolePermissionService {
         Instant now = Instant.now();
         int affectedUsers = userAccountRepository.incrementTokenVersionForRole(role.getId());
         refreshSessionRepository.revokeAllForRole(role.getId(), now);
+        if (tokenRevocationService != null) {
+            for (UUID affectedUserId : userAccountRepository.findUserIdsByRoleId(role.getId())) {
+                userAccountRepository.findById(affectedUserId).ifPresent(u ->
+                        tokenRevocationService.publishTokenVersion(affectedUserId, u.getTokenVersion()));
+            }
+        }
 
         recordAudit(actorId, "ROLE_PERMISSIONS_UPDATED", Map.of(
                 "role", role.getCode().name(),

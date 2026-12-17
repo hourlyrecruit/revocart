@@ -3,7 +3,7 @@ package com.revocart.identity.event.producer;
 import com.revocart.identity.dto.request.OutboxReplayRequest;
 import com.revocart.identity.entity.OutboxEvent;
 import com.revocart.identity.entity.OutboxReplayAudit;
-import com.revocart.identity.entity.OutboxStatus;
+import com.revocart.common.outbox.OutboxStatus;
 import com.revocart.identity.repository.OutboxEventRepository;
 import com.revocart.identity.repository.OutboxReplayAuditRepository;
 import com.revocart.identity.service.OutboxAdminService;

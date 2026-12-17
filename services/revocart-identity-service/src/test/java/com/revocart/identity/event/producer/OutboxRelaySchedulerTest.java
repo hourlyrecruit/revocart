@@ -2,7 +2,7 @@ package com.revocart.identity.event.producer;
 
 import com.revocart.identity.config.IdentityProperties;
 import com.revocart.identity.entity.OutboxEvent;
-import com.revocart.identity.entity.OutboxStatus;
+import com.revocart.common.outbox.OutboxStatus;
 import com.revocart.identity.repository.OutboxEventRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;

@@ -16,16 +16,17 @@ import com.revocart.payment.dto.response.SellingPaymentResponse;
 import com.revocart.payment.client.OrderInternalClient;
 import com.revocart.payment.client.RazorpayClient;
 import com.revocart.payment.exception.ApiException;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.Query;
+import jakarta.persistence.Tuple;
 import org.springframework.http.HttpStatus;
-import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.orm.jpa.JpaSystemException;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.sql.ResultSet;
-import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -47,17 +48,17 @@ public class PaymentRepository {
     private static final Set<String> SELLING_METHODS = Set.of("BANK_TRANSFER", "UPI", "CASH", "CHEQUE");
     private static final Set<String> REFUND_STATUSES = Set.of("PROCESSING", "COMPLETED", "FAILED");
 
-    private final JdbcTemplate jdbc;
+    private final EntityManager em;
     private final OrderInternalClient orderClient;
     private final RazorpayClient razorpayClient;
     private final ObjectMapper objectMapper;
     private final String paymentFailureAction;
 
-    public PaymentRepository(JdbcTemplate jdbc, OrderInternalClient orderClient,
+    public PaymentRepository(EntityManager em, OrderInternalClient orderClient,
                           RazorpayClient razorpayClient, ObjectMapper objectMapper,
                           @org.springframework.beans.factory.annotation.Value(
                                   "${revocart.order.payment-failure-action:KEEP_PENDING}") String paymentFailureAction) {
-        this.jdbc = jdbc;
+        this.em = em;
         this.orderClient = orderClient;
         this.razorpayClient = razorpayClient;
         this.objectMapper = objectMapper;
@@ -80,9 +81,12 @@ public class PaymentRepository {
         }
         String key = normalizeIdempotencyKey(idempotencyKey);
         if (key != null) {
-            List<PurchasePaymentResponse> existing = jdbc.query(
-                    "SELECT * FROM purchase_payments WHERE user_id = ? AND idempotency_key = ?",
-                    (rs, n) -> mapPurchase(rs), userId, key);
+            List<Tuple> existingTuples = queryTuples(
+                    "SELECT * FROM purchase_payments WHERE user_id = ? AND idempotency_key = ?", userId, key);
+            List<PurchasePaymentResponse> existing = new ArrayList<>();
+            for (Tuple t : existingTuples) {
+                existing.add(mapPurchase(t));
+            }
             if (!existing.isEmpty()) {
                 PurchasePaymentResponse prior = existing.get(0);
                 if (!prior.orderId().equals(request.orderId())) {
@@ -101,10 +105,10 @@ public class PaymentRepository {
         if (!"PENDING_PAYMENT".equals(orderStatus)) {
             throw new ApiException(HttpStatus.CONFLICT, "ORDER_NOT_PAYABLE", "Order is not awaiting payment.");
         }
-        Long active = jdbc.queryForObject("""
+        Long active = singleLong("""
                 SELECT COUNT(*) FROM purchase_payments
                 WHERE order_id = ? AND status IN ('SUCCESS', 'PAID_PENDING_CONFIRMATION', 'PENDING_COD', 'PROCESSING')
-                """, Long.class, request.orderId());
+                """, request.orderId());
         if (active != null && active > 0) {
             throw new ApiException(HttpStatus.CONFLICT, "ORDER_ALREADY_PAID",
                     "An active or completed payment already exists for this order.");
@@ -116,12 +120,22 @@ public class PaymentRepository {
         UUID paymentId = UUID.randomUUID();
         String paymentReference = reference("RC-PAY");
         String initialStatus = "COD".equals(method) ? "PENDING_COD" : "PROCESSING";
-        jdbc.update("""
+        em.createNativeQuery("""
                 INSERT INTO purchase_payments (id, payment_reference, order_id, order_number, user_id, amount, currency,
                                                method, status, idempotency_key, created_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
-                """, paymentId, paymentReference, request.orderId(), orderNumber, userId, amount, currency,
-                method, initialStatus, key);
+                """)
+                .setParameter(1, paymentId)
+                .setParameter(2, paymentReference)
+                .setParameter(3, request.orderId())
+                .setParameter(4, orderNumber)
+                .setParameter(5, userId)
+                .setParameter(6, amount)
+                .setParameter(7, currency)
+                .setParameter(8, method)
+                .setParameter(9, initialStatus)
+                .setParameter(10, key)
+                .executeUpdate();
         audit(paymentId, null, "PAYMENT_INITIATED", userId,
                 "method=" + method + ", orderId=" + request.orderId() + ", amount=" + amount);
 
@@ -129,10 +143,13 @@ public class PaymentRepository {
             try {
                 orderClient.confirmOrderPayment(request.orderId(), paymentId, paymentReference, userId);
             } catch (RuntimeException ex) {
-                jdbc.update("""
+                em.createNativeQuery("""
                         UPDATE purchase_payments SET status = 'FAILED', failure_reason = ?, completed_at = NOW()
                         WHERE id = ?
-                        """, "COD order confirmation failed.", paymentId);
+                        """)
+                        .setParameter(1, "COD order confirmation failed.")
+                        .setParameter(2, paymentId)
+                        .executeUpdate();
                 audit(paymentId, null, "PAYMENT_FAILED", userId, "COD order confirmation failed.");
                 if ("CANCEL".equals(paymentFailureAction)) {
                     try { orderClient.cancelOrder(request.orderId(), "COD order confirmation failed."); }
@@ -151,17 +168,24 @@ public class PaymentRepository {
             notes.put("paymentReference", paymentReference);
             Map<String, Object> gatewayOrder = razorpayClient.createOrder(amount, currency, paymentReference, notes);
             String gatewayOrderId = String.valueOf(gatewayOrder.get("id"));
-            jdbc.update("""
+            em.createNativeQuery("""
                     UPDATE purchase_payments
                     SET gateway_order_id = ?, gateway_reference = ?
                     WHERE id = ?
-                    """, gatewayOrderId, gatewayOrderId, paymentId);
+                    """)
+                    .setParameter(1, gatewayOrderId)
+                    .setParameter(2, gatewayOrderId)
+                    .setParameter(3, paymentId)
+                    .executeUpdate();
             audit(paymentId, null, "GATEWAY_ORDER_CREATED", userId, "gatewayOrderId=" + gatewayOrderId);
         } catch (RuntimeException ex) {
-            jdbc.update("""
+            em.createNativeQuery("""
                     UPDATE purchase_payments SET status = 'FAILED', failure_reason = ?, completed_at = NOW()
                     WHERE id = ?
-                    """, "Payment gateway order creation failed.", paymentId);
+                    """)
+                    .setParameter(1, "Payment gateway order creation failed.")
+                    .setParameter(2, paymentId)
+                    .executeUpdate();
             audit(paymentId, null, "PAYMENT_FAILED", userId, "Gateway order creation failed.");
             if ("CANCEL".equals(paymentFailureAction)) {
                 try { orderClient.cancelOrder(request.orderId(), "Payment gateway order creation failed."); }
@@ -203,12 +227,17 @@ public class PaymentRepository {
             throw new ApiException(HttpStatus.CONFLICT, "PAYMENT_NOT_VERIFIABLE",
                     "Payment cannot be verified in status " + payment.status() + ".");
         }
-        jdbc.update("""
+        em.createNativeQuery("""
                 UPDATE purchase_payments
                 SET gateway_payment_id = ?, gateway_signature = ?, gateway_reference = COALESCE(gateway_reference, ?),
                     status = 'PAID_PENDING_CONFIRMATION', paid_at = COALESCE(paid_at, NOW())
                 WHERE id = ? AND status IN ('PROCESSING', 'PAID_PENDING_CONFIRMATION')
-                """, request.razorpayPaymentId(), request.razorpaySignature(), request.razorpayPaymentId(), paymentId);
+                """)
+                .setParameter(1, request.razorpayPaymentId())
+                .setParameter(2, request.razorpaySignature())
+                .setParameter(3, request.razorpayPaymentId())
+                .setParameter(4, paymentId)
+                .executeUpdate();
         audit(paymentId, null, "PAYMENT_SIGNATURE_VERIFIED", userId,
                 "gatewayPaymentId=" + request.razorpayPaymentId());
         return confirmVerifiedPayment(paymentId, userId, "Buyer checkout verification");
@@ -229,34 +258,50 @@ public class PaymentRepository {
         if (eventType == null) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "WEBHOOK_EVENT_INVALID", "Webhook event type is missing.");
         }
-        Long duplicate = jdbc.queryForObject(
+        Long duplicate = singleLong(
                 "SELECT COUNT(*) FROM payment_webhook_events WHERE provider = 'RAZORPAY' AND event_id = ?",
-                Long.class, eventId);
+                eventId);
         if (duplicate != null && duplicate > 0) {
             return Map.of("status", "DUPLICATE", "eventId", eventId);
         }
         UUID eventRowId = UUID.randomUUID();
         try {
-            jdbc.update("""
+            em.createNativeQuery("""
                     INSERT INTO payment_webhook_events (id, provider, event_id, event_type, payload,
                                                         signature_verified, processing_status, received_at)
                     VALUES (?, 'RAZORPAY', ?, ?, ?, TRUE, 'PROCESSED', NOW())
-                    """, eventRowId, eventId, eventType, rawBody);
+                    """)
+                    .setParameter(1, eventRowId)
+                    .setParameter(2, eventId)
+                    .setParameter(3, eventType)
+                    .setParameter(4, rawBody)
+                    .executeUpdate();
         } catch (org.springframework.dao.DataIntegrityViolationException ex) {
             return Map.of("status", "DUPLICATE", "eventId", eventId);
+        } catch (JpaSystemException ex) {
+            if (ex.getCause() instanceof org.springframework.dao.DataIntegrityViolationException) {
+                return Map.of("status", "DUPLICATE", "eventId", eventId);
+            }
+            throw ex;
         }
         String outcome = "IGNORED";
         try {
             outcome = processWebhookEvent(eventType, envelope);
-            jdbc.update("""
+            em.createNativeQuery("""
                     UPDATE payment_webhook_events SET processing_status = ?, processed_at = NOW()
                     WHERE id = ?
-                    """, outcome, eventRowId);
+                    """)
+                    .setParameter(1, outcome)
+                    .setParameter(2, eventRowId)
+                    .executeUpdate();
         } catch (RuntimeException ex) {
-            jdbc.update("""
+            em.createNativeQuery("""
                     UPDATE payment_webhook_events SET processing_status = 'FAILED', failure_reason = ?, processed_at = NOW()
                     WHERE id = ?
-                    """, truncate(ex.getMessage(), 1000), eventRowId);
+                    """)
+                    .setParameter(1, truncate(ex.getMessage(), 1000))
+                    .setParameter(2, eventRowId)
+                    .executeUpdate();
             throw ex;
         }
         return Map.of("status", "PROCESSED", "eventId", eventId, "outcome", outcome);
@@ -272,10 +317,19 @@ public class PaymentRepository {
             Map<String, Object> notes = mapValue(entity.get("notes"));
             UUID paymentId = parseUuid(stringValue(notes.get("paymentId")));
             if (paymentId == null && gatewayOrderId != null) {
-                List<UUID> ids = jdbc.query(
-                        "SELECT id FROM purchase_payments WHERE gateway_order_id = ?",
-                        (rs, n) -> rs.getObject("id", UUID.class), gatewayOrderId);
-                paymentId = ids.isEmpty() ? null : ids.get(0);
+                List<Tuple> idTuples = queryTuples(
+                        "SELECT id FROM purchase_payments WHERE gateway_order_id = ?", gatewayOrderId);
+                List<UUID> parsed = new ArrayList<>();
+                for (Tuple t : idTuples) {
+                    UUID u = t.get("id", UUID.class);
+                    if (u == null) {
+                        Object o = t.get(0);
+                        if (o instanceof UUID uu) u = uu;
+                        else if (o instanceof String s) { try { u = UUID.fromString(s); } catch (IllegalArgumentException ignored) { } }
+                    }
+                    if (u != null) parsed.add(u);
+                }
+                paymentId = parsed.isEmpty() ? null : parsed.get(0);
             }
             if (paymentId == null) {
                 return "IGNORED";
@@ -286,13 +340,17 @@ public class PaymentRepository {
                         || "REFUNDED".equals(payment.status())) {
                     return "ALREADY_PROCESSED";
                 }
-                jdbc.update("""
+                em.createNativeQuery("""
                         UPDATE purchase_payments
                         SET gateway_payment_id = COALESCE(gateway_payment_id, ?),
                             gateway_reference = COALESCE(gateway_reference, ?),
                             status = 'PAID_PENDING_CONFIRMATION', paid_at = COALESCE(paid_at, NOW())
                         WHERE id = ? AND status IN ('PROCESSING', 'PAID_PENDING_CONFIRMATION', 'FAILED')
-                        """, gatewayPaymentId, gatewayPaymentId, paymentId);
+                        """)
+                        .setParameter(1, gatewayPaymentId)
+                        .setParameter(2, gatewayPaymentId)
+                        .setParameter(3, paymentId)
+                        .executeUpdate();
                 audit(paymentId, null, "WEBHOOK_PAYMENT_CAPTURED", null, "eventType=" + eventType);
                 confirmVerifiedPayment(paymentId, payment.userId(), "Razorpay webhook " + eventType);
                 return "PAYMENT_CONFIRMED";
@@ -303,10 +361,13 @@ public class PaymentRepository {
                     return "ALREADY_PROCESSED";
                 }
                 String reason = stringValue(entity.get("error_description"));
-                jdbc.update("""
+                em.createNativeQuery("""
                         UPDATE purchase_payments SET status = 'FAILED', failure_reason = ?, completed_at = NOW()
                         WHERE id = ? AND status IN ('PROCESSING', 'FAILED')
-                        """, reason == null ? "Payment failed at gateway." : reason, paymentId);
+                        """)
+                        .setParameter(1, reason == null ? "Payment failed at gateway." : reason)
+                        .setParameter(2, paymentId)
+                        .executeUpdate();
                 audit(paymentId, null, "WEBHOOK_PAYMENT_FAILED", null, "eventType=" + eventType);
                 if ("CANCEL".equals(paymentFailureAction)) {
                     try { orderClient.cancelOrder(payment.orderId(), reason == null ? "Payment failed at gateway." : reason); }
@@ -323,16 +384,22 @@ public class PaymentRepository {
             if (gatewayRefundId == null) {
                 return "IGNORED";
             }
-            List<RefundRow> refunds = jdbc.query(
-                    "SELECT * FROM payment_refunds WHERE gateway_refund_id = ?",
-                    (rs, n) -> mapRefundRow(rs), gatewayRefundId);
+            List<Tuple> refundTuples = queryTuples(
+                    "SELECT * FROM payment_refunds WHERE gateway_refund_id = ?", gatewayRefundId);
+            List<RefundRow> refunds = new ArrayList<>();
+            for (Tuple t : refundTuples) {
+                refunds.add(mapRefundRow(t));
+            }
             if (refunds.isEmpty() && gatewayPaymentId != null) {
-                refunds = jdbc.query("""
+                List<Tuple> joinTuples = queryTuples("""
                         SELECT r.* FROM payment_refunds r
                         JOIN purchase_payments p ON p.id = r.payment_id
                         WHERE p.gateway_payment_id = ? AND r.gateway_refund_id IS NULL
                         ORDER BY r.created_at DESC
-                        """, (rs, n) -> mapRefundRow(rs), gatewayPaymentId);
+                        """, gatewayPaymentId);
+                for (Tuple t : joinTuples) {
+                    refunds.add(mapRefundRow(t));
+                }
             }
             if (refunds.isEmpty()) {
                 return "IGNORED";
@@ -370,11 +437,13 @@ public class PaymentRepository {
             audit(payment.id(), null, "ORDER_CONFIRMATION_PENDING", userId, note + ": " + ex.getMessage());
             throw ex;
         }
-        jdbc.update("""
+        em.createNativeQuery("""
                 UPDATE purchase_payments
                 SET status = 'SUCCESS', completed_at = COALESCE(completed_at, NOW()), failure_reason = NULL
                 WHERE id = ? AND status = 'PAID_PENDING_CONFIRMATION'
-                """, payment.id());
+                """)
+                .setParameter(1, payment.id())
+                .executeUpdate();
         audit(payment.id(), null, "PAYMENT_SUCCESS", userId, note);
         return findPurchase(payment.id());
     }
@@ -386,9 +455,12 @@ public class PaymentRepository {
         PurchasePaymentResponse payment = findPurchase(paymentId);
         String key = normalizeIdempotencyKey(request.idempotencyKey());
         if (key != null) {
-            List<RefundResponse> existing = jdbc.query(
-                    "SELECT * FROM payment_refunds WHERE payment_id = ? AND idempotency_key = ?",
-                    (rs, n) -> mapRefund(rs), paymentId, key);
+            List<Tuple> existingTuples = queryTuples(
+                    "SELECT * FROM payment_refunds WHERE payment_id = ? AND idempotency_key = ?", paymentId, key);
+            List<RefundResponse> existing = new ArrayList<>();
+            for (Tuple t : existingTuples) {
+                existing.add(mapRefund(t));
+            }
             if (!existing.isEmpty()) {
                 return existing.get(0);
             }
@@ -397,10 +469,10 @@ public class PaymentRepository {
             throw new ApiException(HttpStatus.CONFLICT, "PAYMENT_NOT_REFUNDABLE",
                     "Only successful payments can be refunded.");
         }
-        BigDecimal alreadyRefunded = jdbc.queryForObject("""
+        BigDecimal alreadyRefunded = singleBigDecimal("""
                 SELECT COALESCE(SUM(amount), 0) FROM payment_refunds
                 WHERE payment_id = ? AND status IN ('PROCESSING', 'COMPLETED')
-                """, BigDecimal.class, paymentId);
+                """, paymentId);
         BigDecimal refundable = payment.amount().subtract(alreadyRefunded == null ? BigDecimal.ZERO : alreadyRefunded);
         BigDecimal amount = request.amount().setScale(2, RoundingMode.HALF_UP);
         if (amount.compareTo(refundable) > 0) {
@@ -411,12 +483,22 @@ public class PaymentRepository {
         String refundReference = reference("RC-REF");
         String reason = isBlank(request.reason()) ? "Refund requested." : request.reason().trim();
         if ("COD".equals(payment.method())) {
-            jdbc.update("""
+            em.createNativeQuery("""
                     INSERT INTO payment_refunds (id, refund_reference, payment_id, order_id, user_id, amount, currency,
                                                 reason, status, idempotency_key, created_by, created_at)
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PROCESSING', ?, ?, NOW())
-                    """, refundId, refundReference, payment.id(), payment.orderId(), payment.userId(), amount,
-                    payment.currency(), reason, key, actorId);
+                    """)
+                    .setParameter(1, refundId)
+                    .setParameter(2, refundReference)
+                    .setParameter(3, payment.id())
+                    .setParameter(4, payment.orderId())
+                    .setParameter(5, payment.userId())
+                    .setParameter(6, amount)
+                    .setParameter(7, payment.currency())
+                    .setParameter(8, reason)
+                    .setParameter(9, key)
+                    .setParameter(10, actorId)
+                    .executeUpdate();
             audit(payment.id(), refundId, "COD_REFUND_RECORDED", actorId, "amount=" + amount + ", reason=" + reason);
             return getRefundById(refundId);
         }
@@ -424,36 +506,55 @@ public class PaymentRepository {
             throw new ApiException(HttpStatus.CONFLICT, "GATEWAY_PAYMENT_MISSING",
                     "Payment has no gateway payment reference; cannot process online refund.");
         }
-        jdbc.update("""
+        em.createNativeQuery("""
                 INSERT INTO payment_refunds (id, refund_reference, payment_id, order_id, user_id, amount, currency,
                                             reason, status, idempotency_key, created_by, created_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PROCESSING', ?, ?, NOW())
-                """, refundId, refundReference, payment.id(), payment.orderId(), payment.userId(), amount,
-                payment.currency(), reason, key, actorId);
+                """)
+                .setParameter(1, refundId)
+                .setParameter(2, refundReference)
+                .setParameter(3, payment.id())
+                .setParameter(4, payment.orderId())
+                .setParameter(5, payment.userId())
+                .setParameter(6, amount)
+                .setParameter(7, payment.currency())
+                .setParameter(8, reason)
+                .setParameter(9, key)
+                .setParameter(10, actorId)
+                .executeUpdate();
         try {
             Map<String, Object> gatewayRefund = razorpayClient.createRefund(
                     payment.gatewayPaymentId(), amount, reason, refundReference);
             String gatewayRefundId = String.valueOf(gatewayRefund.get("id"));
             String gatewayStatus = stringValue(gatewayRefund.get("status"));
             if ("failed".equalsIgnoreCase(gatewayStatus)) {
-                jdbc.update("""
+                em.createNativeQuery("""
                         UPDATE payment_refunds SET status = 'FAILED', gateway_refund_id = ?,
                                                      failure_reason = 'Gateway rejected refund.', completed_at = NOW()
                         WHERE id = ?
-                        """, gatewayRefundId, refundId);
+                        """)
+                        .setParameter(1, gatewayRefundId)
+                        .setParameter(2, refundId)
+                        .executeUpdate();
                 audit(payment.id(), refundId, "REFUND_FAILED", actorId, "gatewayRefundId=" + gatewayRefundId);
             } else {
-                jdbc.update("""
+                em.createNativeQuery("""
                         UPDATE payment_refunds SET gateway_refund_id = ? WHERE id = ?
-                        """, gatewayRefundId, refundId);
+                        """)
+                        .setParameter(1, gatewayRefundId)
+                        .setParameter(2, refundId)
+                        .executeUpdate();
                 audit(payment.id(), refundId, "REFUND_INITIATED", actorId,
                         "amount=" + amount + ", gatewayRefundId=" + gatewayRefundId);
             }
         } catch (RuntimeException ex) {
-            jdbc.update("""
+            em.createNativeQuery("""
                     UPDATE payment_refunds SET status = 'FAILED', failure_reason = ?, completed_at = NOW()
                     WHERE id = ?
-                    """, truncate(ex.getMessage(), 1000), refundId);
+                    """)
+                    .setParameter(1, truncate(ex.getMessage(), 1000))
+                    .setParameter(2, refundId)
+                    .executeUpdate();
             audit(payment.id(), refundId, "REFUND_FAILED", actorId, "Gateway refund request failed.");
             throw ex;
         }
@@ -469,11 +570,17 @@ public class PaymentRepository {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_REFUND_STATUS",
                     "Refund status must be PROCESSING, COMPLETED or FAILED.");
         }
-        RefundRow row = jdbc.queryForObject(
-                "SELECT * FROM payment_refunds WHERE id = ?", (rs, n) -> mapRefundRow(rs), refundId);
+        List<Tuple> rowTuples = queryTuples("SELECT * FROM payment_refunds WHERE id = ?", refundId);
+        if (rowTuples.isEmpty()) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "REFUND_NOT_FOUND", "Refund was not found.");
+        }
+        RefundRow row = mapRefundRow(rowTuples.get(0));
         if ("COMPLETED".equals(row.status()) || "FAILED".equals(row.status())) {
-            return jdbc.queryForObject("SELECT * FROM payment_refunds WHERE id = ?",
-                    (rs, n) -> mapRefund(rs), refundId);
+            List<Tuple> rows = queryTuples("SELECT * FROM payment_refunds WHERE id = ?", refundId);
+            if (rows.isEmpty()) {
+                throw new ApiException(HttpStatus.NOT_FOUND, "REFUND_NOT_FOUND", "Refund was not found.");
+            }
+            return mapRefund(rows.get(0));
         }
         markRefundStatus(refundId, target, row.gatewayRefundId(), request.failureReason());
         audit(row.paymentId(), refundId, "REFUND_" + target, actorId,
@@ -482,27 +589,39 @@ public class PaymentRepository {
     }
 
     private void markRefundStatus(UUID refundId, String status, String gatewayRefundId, String failureReason) {
-        RefundRow row = jdbc.queryForObject(
-                "SELECT * FROM payment_refunds WHERE id = ?", (rs, n) -> mapRefundRow(rs), refundId);
-        int changed = jdbc.update("""
+        List<Tuple> rowTuples = queryTuples("SELECT * FROM payment_refunds WHERE id = ?", refundId);
+        if (rowTuples.isEmpty()) {
+            return;
+        }
+        RefundRow row = mapRefundRow(rowTuples.get(0));
+        int changed = em.createNativeQuery("""
                 UPDATE payment_refunds
                 SET status = ?, gateway_refund_id = COALESCE(gateway_refund_id, ?), failure_reason = ?,
                     completed_at = CASE WHEN ? IN ('COMPLETED', 'FAILED') THEN COALESCE(completed_at, NOW()) ELSE completed_at END
                 WHERE id = ? AND status = 'PROCESSING'
-                """, status, gatewayRefundId, failureReason, status, refundId);
+                """)
+                .setParameter(1, status)
+                .setParameter(2, gatewayRefundId)
+                .setParameter(3, failureReason)
+                .setParameter(4, status)
+                .setParameter(5, refundId)
+                .executeUpdate();
         if (changed > 0 && "COMPLETED".equals(status)) {
-            BigDecimal completed = jdbc.queryForObject("""
+            BigDecimal completed = singleBigDecimal("""
                     SELECT COALESCE(SUM(amount), 0) FROM payment_refunds WHERE payment_id = ? AND status = 'COMPLETED'
-                    """, BigDecimal.class, row.paymentId());
+                    """, row.paymentId());
             PurchasePaymentResponse payment = findPurchase(row.paymentId());
             String paymentStatus = completed != null && completed.compareTo(payment.amount()) >= 0
                     ? "REFUNDED" : "PARTIALLY_REFUNDED";
-            jdbc.update("UPDATE purchase_payments SET status = ? WHERE id = ? AND status = 'SUCCESS'",
-                    paymentStatus, row.paymentId());
+            em.createNativeQuery("UPDATE purchase_payments SET status = ? WHERE id = ? AND status = 'SUCCESS'")
+                    .setParameter(1, paymentStatus)
+                    .setParameter(2, row.paymentId())
+                    .executeUpdate();
             if (changed > 0) {
-                // If the payment was already partially refunded, update it too.
-                jdbc.update("UPDATE purchase_payments SET status = ? WHERE id = ? AND status = 'PARTIALLY_REFUNDED'",
-                        paymentStatus, row.paymentId());
+                em.createNativeQuery("UPDATE purchase_payments SET status = ? WHERE id = ? AND status = 'PARTIALLY_REFUNDED'")
+                        .setParameter(1, paymentStatus)
+                        .setParameter(2, row.paymentId())
+                        .executeUpdate();
             }
             audit(row.paymentId(), refundId, "REFUND_COMPLETED", null, "amount=" + row.amount());
         } else if (changed > 0 && "FAILED".equals(status)) {
@@ -517,12 +636,22 @@ public class PaymentRepository {
         }
         UUID paymentId = request.paymentId();
         if (paymentId == null && request.orderId() != null) {
-            List<UUID> ids = jdbc.query("""
+            List<Tuple> idTuples = queryTuples("""
                     SELECT id FROM purchase_payments
                     WHERE order_id = ? AND status IN ('SUCCESS', 'PARTIALLY_REFUNDED')
                     ORDER BY created_at DESC
-                    """, (rs, n) -> rs.getObject("id", UUID.class), request.orderId());
-            paymentId = ids.isEmpty() ? null : ids.get(0);
+                    """, request.orderId());
+            List<UUID> parsed = new ArrayList<>();
+            for (Tuple t : idTuples) {
+                UUID u = t.get("id", UUID.class);
+                if (u == null) {
+                    Object o = t.get(0);
+                    if (o instanceof UUID uu) u = uu;
+                    else if (o instanceof String s) { try { u = UUID.fromString(s); } catch (IllegalArgumentException ignored) { } }
+                }
+                if (u != null) parsed.add(u);
+            }
+            paymentId = parsed.isEmpty() ? null : parsed.get(0);
         }
         if (paymentId == null) {
             throw new ApiException(HttpStatus.NOT_FOUND, "PAYMENT_NOT_FOUND",
@@ -535,8 +664,13 @@ public class PaymentRepository {
     @Transactional(readOnly = true)
     public List<RefundResponse> listRefundsOwn(UUID userId, UUID paymentId) {
         getPurchaseOwn(userId, paymentId);
-        return jdbc.query("SELECT * FROM payment_refunds WHERE payment_id = ? ORDER BY created_at DESC",
-                (rs, n) -> mapRefund(rs), paymentId);
+        List<Tuple> rows = queryTuples(
+                "SELECT * FROM payment_refunds WHERE payment_id = ? ORDER BY created_at DESC", paymentId);
+        List<RefundResponse> out = new ArrayList<>();
+        for (Tuple t : rows) {
+            out.add(mapRefund(t));
+        }
+        return out;
     }
 
     @Transactional(readOnly = true)
@@ -553,14 +687,22 @@ public class PaymentRepository {
             where.append(" AND payment_id = ?");
             params.add(paymentId);
         }
-        Long total = jdbc.queryForObject("SELECT COUNT(*) FROM payment_refunds" + where, Long.class, params.toArray());
+        Long total = singleLong("SELECT COUNT(*) FROM payment_refunds" + where, params.toArray());
         long totalElements = total == null ? 0 : total;
         List<Object> pageParams = new ArrayList<>(params);
         pageParams.add(safeSize);
         pageParams.add(safePage * safeSize);
-        List<RefundResponse> content = jdbc.query(
-                "SELECT * FROM payment_refunds" + where + " ORDER BY created_at DESC LIMIT ? OFFSET ?",
-                (rs, n) -> mapRefund(rs), pageParams.toArray());
+        Query q = em.createNativeQuery(
+                "SELECT * FROM payment_refunds" + where + " ORDER BY created_at DESC LIMIT ? OFFSET ?", Tuple.class);
+        for (int i = 0; i < pageParams.size(); i++) {
+            q.setParameter(i + 1, pageParams.get(i));
+        }
+        @SuppressWarnings("unchecked")
+        List<Tuple> rows = q.getResultList();
+        List<RefundResponse> content = new ArrayList<>();
+        for (Tuple t : rows) {
+            content.add(mapRefund(t));
+        }
         return page(content, safePage, safeSize, totalElements);
     }
 
@@ -568,15 +710,22 @@ public class PaymentRepository {
     public List<PaymentAuditResponse> listAudit(UUID paymentId, int page, int size) {
         int safeSize = Math.max(1, Math.min(size, 200));
         int safePage = Math.max(0, page);
+        List<Tuple> rows;
         if (paymentId != null) {
-            return jdbc.query("""
+            rows = queryTuples("""
                     SELECT * FROM payment_audit_logs WHERE payment_id = ?
                     ORDER BY created_at DESC LIMIT ? OFFSET ?
-                    """, (rs, n) -> mapAudit(rs), paymentId, safeSize, safePage * safeSize);
+                    """, paymentId, safeSize, safePage * safeSize);
+        } else {
+            rows = queryTuples("""
+                    SELECT * FROM payment_audit_logs ORDER BY created_at DESC LIMIT ? OFFSET ?
+                    """, safeSize, safePage * safeSize);
         }
-        return jdbc.query("""
-                SELECT * FROM payment_audit_logs ORDER BY created_at DESC LIMIT ? OFFSET ?
-                """, (rs, n) -> mapAudit(rs), safeSize, safePage * safeSize);
+        List<PaymentAuditResponse> out = new ArrayList<>();
+        for (Tuple t : rows) {
+            out.add(mapAudit(t));
+        }
+        return out;
     }
 
     @Transactional(readOnly = true)
@@ -593,31 +742,37 @@ public class PaymentRepository {
             dateClause.append(" AND created_at < ?");
             params.add(Timestamp.from(toDate.plusDays(1).atStartOfDay(java.time.ZoneOffset.UTC).toInstant()));
         }
-        List<Map<String, Object>> byMethod = jdbc.query("""
+        Query byMethodQuery = em.createNativeQuery("""
                 SELECT method, status, COUNT(*) AS payment_count, COALESCE(SUM(amount), 0) AS amount
                 FROM purchase_payments WHERE 1 = 1
-                """ + dateClause + " GROUP BY method, status ORDER BY method, status",
-                (rs, n) -> {
-                    Map<String, Object> row = new LinkedHashMap<>();
-                    row.put("method", rs.getString("method"));
-                    row.put("status", rs.getString("status"));
-                    row.put("paymentCount", rs.getLong("payment_count"));
-                    row.put("amount", rs.getBigDecimal("amount"));
-                    return row;
-                }, params.toArray());
-        BigDecimal collected = jdbc.queryForObject("""
+                """ + dateClause + " GROUP BY method, status ORDER BY method, status", Tuple.class);
+        for (int i = 0; i < params.size(); i++) {
+            byMethodQuery.setParameter(i + 1, params.get(i));
+        }
+        @SuppressWarnings("unchecked")
+        List<Tuple> byMethodRows = byMethodQuery.getResultList();
+        List<Map<String, Object>> byMethod = new ArrayList<>();
+        for (Tuple t : byMethodRows) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("method", t.get("method", String.class));
+            row.put("status", t.get("status", String.class));
+            row.put("paymentCount", ((Number) t.get("payment_count")).longValue());
+            row.put("amount", t.get("amount", BigDecimal.class));
+            byMethod.add(row);
+        }
+        BigDecimal collected = singleBigDecimal("""
                 SELECT COALESCE(SUM(amount), 0) FROM purchase_payments
                 WHERE status IN ('SUCCESS', 'PARTIALLY_REFUNDED', 'REFUNDED')
-                """ + dateClause, BigDecimal.class, params.toArray());
-        BigDecimal refunds = jdbc.queryForObject("""
+                """ + dateClause, params.toArray());
+        BigDecimal refunds = singleBigDecimal("""
                 SELECT COALESCE(SUM(amount), 0) FROM payment_refunds
                 WHERE status IN ('PROCESSING', 'COMPLETED')
-                """ + dateClause, BigDecimal.class, params.toArray());
-        Long mismatches = jdbc.queryForObject("""
+                """ + dateClause, params.toArray());
+        Long mismatches = singleLong("""
                 SELECT COUNT(*) FROM purchase_payments
                 WHERE status IN ('SUCCESS', 'PARTIALLY_REFUNDED', 'REFUNDED') AND method <> 'COD'
                   AND gateway_payment_id IS NULL
-                """ + dateClause, Long.class, params.toArray());
+                """ + dateClause, params.toArray());
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("from", fromDate == null ? null : fromDate.toString());
         result.put("to", toDate == null ? null : toDate.toString());
@@ -641,26 +796,33 @@ public class PaymentRepository {
             where.append(" AND status = ?");
             params.add(status.trim().toUpperCase(Locale.ROOT));
         }
-        Long total = jdbc.queryForObject("SELECT COUNT(*) FROM purchase_payments" + where, Long.class, params.toArray());
+        Long total = singleLong("SELECT COUNT(*) FROM purchase_payments" + where, params.toArray());
         long totalElements = total == null ? 0 : total;
         List<Object> pageParams = new ArrayList<>(params);
         pageParams.add(safeSize);
         pageParams.add(safePage * safeSize);
-        List<PurchasePaymentResponse> content = jdbc.query(
-                "SELECT * FROM purchase_payments" + where + " ORDER BY created_at DESC LIMIT ? OFFSET ?",
-                (rs, rowNum) -> mapPurchase(rs), pageParams.toArray());
+        Query q = em.createNativeQuery(
+                "SELECT * FROM purchase_payments" + where + " ORDER BY created_at DESC LIMIT ? OFFSET ?", Tuple.class);
+        for (int i = 0; i < pageParams.size(); i++) {
+            q.setParameter(i + 1, pageParams.get(i));
+        }
+        @SuppressWarnings("unchecked")
+        List<Tuple> rows = q.getResultList();
+        List<PurchasePaymentResponse> content = new ArrayList<>();
+        for (Tuple t : rows) {
+            content.add(mapPurchase(t));
+        }
         return page(content, safePage, safeSize, totalElements);
     }
 
     @Transactional(readOnly = true)
     public PurchasePaymentResponse getPurchaseOwn(UUID userId, UUID id) {
-        List<PurchasePaymentResponse> rows = jdbc.query(
-                "SELECT * FROM purchase_payments WHERE id = ? AND user_id = ?",
-                (rs, rowNum) -> mapPurchase(rs), id, userId);
+        List<Tuple> rows = queryTuples(
+                "SELECT * FROM purchase_payments WHERE id = ? AND user_id = ?", id, userId);
         if (rows.isEmpty()) {
             throw new ApiException(HttpStatus.NOT_FOUND, "PAYMENT_NOT_FOUND", "Payment was not found.");
         }
-        return rows.get(0);
+        return mapPurchase(rows.get(0));
     }
 
     @Transactional(readOnly = true)
@@ -679,14 +841,22 @@ public class PaymentRepository {
             where.append(" AND status = ?");
             params.add(status.trim().toUpperCase(Locale.ROOT));
         }
-        Long total = jdbc.queryForObject("SELECT COUNT(*) FROM selling_payments" + where, Long.class, params.toArray());
+        Long total = singleLong("SELECT COUNT(*) FROM selling_payments" + where, params.toArray());
         long totalElements = total == null ? 0 : total;
         List<Object> pageParams = new ArrayList<>(params);
         pageParams.add(safeSize);
         pageParams.add(safePage * safeSize);
-        List<SellingPaymentResponse> content = jdbc.query(
-                "SELECT * FROM selling_payments" + where + " ORDER BY created_at DESC LIMIT ? OFFSET ?",
-                (rs, rowNum) -> mapSelling(rs), pageParams.toArray());
+        Query q = em.createNativeQuery(
+                "SELECT * FROM selling_payments" + where + " ORDER BY created_at DESC LIMIT ? OFFSET ?", Tuple.class);
+        for (int i = 0; i < pageParams.size(); i++) {
+            q.setParameter(i + 1, pageParams.get(i));
+        }
+        @SuppressWarnings("unchecked")
+        List<Tuple> rows = q.getResultList();
+        List<SellingPaymentResponse> content = new ArrayList<>();
+        for (Tuple t : rows) {
+            content.add(mapSelling(t));
+        }
         return page(content, safePage, safeSize, totalElements);
     }
 
@@ -715,25 +885,38 @@ public class PaymentRepository {
                 : request.reference().trim();
         BigDecimal amount = request.amount().setScale(2, RoundingMode.HALF_UP);
         String currency = request.currency() == null || request.currency().isBlank() ? "INR" : request.currency();
-        jdbc.update("""
+        em.createNativeQuery("""
                 INSERT INTO selling_payments (id, payment_reference, selling_request_id, selling_request_reference,
                                               customer_id, amount, currency, method, status, provider_reference,
                                               failure_reason, recorded_by, created_at, completed_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), ?)
-                """,
-                id, paymentReference, request.sellingRequestId(), request.sellingRequestReference(),
-                request.customerId(), amount, currency, method, outcome, providerReference,
-                outcome.equals("FAILED") ? (request.failureReason() == null ? "Payment failed." : request.failureReason()) : null,
-                request.recordedBy(),
-                outcome.equals("COMPLETED") ? Timestamp.from(Instant.now()) : null);
+                """)
+                .setParameter(1, id)
+                .setParameter(2, paymentReference)
+                .setParameter(3, request.sellingRequestId())
+                .setParameter(4, request.sellingRequestReference())
+                .setParameter(5, request.customerId())
+                .setParameter(6, amount)
+                .setParameter(7, currency)
+                .setParameter(8, method)
+                .setParameter(9, outcome)
+                .setParameter(10, providerReference)
+                .setParameter(11, outcome.equals("FAILED") ? (request.failureReason() == null ? "Payment failed." : request.failureReason()) : null)
+                .setParameter(12, request.recordedBy())
+                .setParameter(13, outcome.equals("COMPLETED") ? Timestamp.from(Instant.now()) : null)
+                .executeUpdate();
         return getSellingById(id);
     }
 
     @Transactional(readOnly = true)
     public List<SellingPaymentResponse> listSellingForRequestInternal(UUID requestId) {
-        return jdbc.query(
-                "SELECT * FROM selling_payments WHERE selling_request_id = ? ORDER BY created_at DESC",
-                (rs, rowNum) -> mapSelling(rs), requestId);
+        List<Tuple> rows = queryTuples(
+                "SELECT * FROM selling_payments WHERE selling_request_id = ? ORDER BY created_at DESC", requestId);
+        List<SellingPaymentResponse> out = new ArrayList<>();
+        for (Tuple t : rows) {
+            out.add(mapSelling(t));
+        }
+        return out;
     }
 
     @Transactional(readOnly = true)
@@ -776,44 +959,48 @@ public class PaymentRepository {
             params.add(like);
             params.add(like);
         }
-        Long total = jdbc.queryForObject("SELECT COUNT(*) FROM (" + sql + ") c", Long.class, params.toArray());
+        Long total = singleLong("SELECT COUNT(*) FROM (" + sql + ") c", params.toArray());
         long totalElements = total == null ? 0 : total;
         List<Object> pageParams = new ArrayList<>(params);
         pageParams.add(safeSize);
         pageParams.add(safePage * safeSize);
-        List<AdminPaymentRow> content = jdbc.query(
-                sql + " ORDER BY p.created_at DESC LIMIT ? OFFSET ?",
-                (rs, rowNum) -> new AdminPaymentRow(
-                        rs.getObject("id", UUID.class), rs.getString("payment_type"),
-                        rs.getString("payment_reference"), rs.getObject("user_id", UUID.class),
-                        rs.getObject("related_id", UUID.class), rs.getString("related_reference"),
-                        rs.getBigDecimal("amount"), rs.getString("currency"), rs.getString("method"),
-                        rs.getString("status"), rs.getString("provider_reference"), rs.getString("failure_reason"),
-                        toInstant(rs.getTimestamp("created_at")), toInstant(rs.getTimestamp("completed_at"))),
-                pageParams.toArray());
+        Query q = em.createNativeQuery(sql + " ORDER BY p.created_at DESC LIMIT ? OFFSET ?", Tuple.class);
+        for (int i = 0; i < pageParams.size(); i++) {
+            q.setParameter(i + 1, pageParams.get(i));
+        }
+        @SuppressWarnings("unchecked")
+        List<Tuple> rows = q.getResultList();
+        List<AdminPaymentRow> content = new ArrayList<>();
+        for (Tuple t : rows) {
+            content.add(new AdminPaymentRow(
+                    t.get("id", UUID.class), t.get("payment_type", String.class),
+                    t.get("payment_reference", String.class), t.get("user_id", UUID.class),
+                    t.get("related_id", UUID.class), t.get("related_reference", String.class),
+                    t.get("amount", BigDecimal.class), t.get("currency", String.class), t.get("method", String.class),
+                    t.get("status", String.class), t.get("provider_reference", String.class), t.get("failure_reason", String.class),
+                    toInstant(t.get("created_at")), toInstant(t.get("completed_at"))));
+        }
         return page(content, safePage, safeSize, totalElements);
     }
 
     @Transactional(readOnly = true)
     public Map<String, Object> stats() {
-        BigDecimal purchaseRevenue = jdbc.queryForObject(
-                "SELECT COALESCE(SUM(amount), 0) FROM purchase_payments WHERE status IN ('SUCCESS', 'PARTIALLY_REFUNDED', 'REFUNDED')",
-                BigDecimal.class);
-        BigDecimal refunded = jdbc.queryForObject(
-                "SELECT COALESCE(SUM(amount), 0) FROM payment_refunds WHERE status = 'COMPLETED'", BigDecimal.class);
-        Long purchaseCount = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM purchase_payments WHERE status IN ('SUCCESS', 'PARTIALLY_REFUNDED', 'REFUNDED')",
-                Long.class);
-        Long purchaseFailed = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM purchase_payments WHERE status = 'FAILED'", Long.class);
-        Long codPending = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM purchase_payments WHERE status = 'PENDING_COD'", Long.class);
-        BigDecimal sellingPaid = jdbc.queryForObject(
-                "SELECT COALESCE(SUM(amount), 0) FROM selling_payments WHERE status = 'COMPLETED'", BigDecimal.class);
-        Long sellingCompletedCount = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM selling_payments WHERE status = 'COMPLETED'", Long.class);
-        Long sellingFailedCount = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM selling_payments WHERE status = 'FAILED'", Long.class);
+        BigDecimal purchaseRevenue = singleBigDecimal(
+                "SELECT COALESCE(SUM(amount), 0) FROM purchase_payments WHERE status IN ('SUCCESS', 'PARTIALLY_REFUNDED', 'REFUNDED')");
+        BigDecimal refunded = singleBigDecimal(
+                "SELECT COALESCE(SUM(amount), 0) FROM payment_refunds WHERE status = 'COMPLETED'");
+        Long purchaseCount = singleLong(
+                "SELECT COUNT(*) FROM purchase_payments WHERE status IN ('SUCCESS', 'PARTIALLY_REFUNDED', 'REFUNDED')");
+        Long purchaseFailed = singleLong(
+                "SELECT COUNT(*) FROM purchase_payments WHERE status = 'FAILED'");
+        Long codPending = singleLong(
+                "SELECT COUNT(*) FROM purchase_payments WHERE status = 'PENDING_COD'");
+        BigDecimal sellingPaid = singleBigDecimal(
+                "SELECT COALESCE(SUM(amount), 0) FROM selling_payments WHERE status = 'COMPLETED'");
+        Long sellingCompletedCount = singleLong(
+                "SELECT COUNT(*) FROM selling_payments WHERE status = 'COMPLETED'");
+        Long sellingFailedCount = singleLong(
+                "SELECT COUNT(*) FROM selling_payments WHERE status = 'FAILED'");
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("purchaseRevenue", purchaseRevenue == null ? BigDecimal.ZERO : purchaseRevenue);
         result.put("refundedAmount", refunded == null ? BigDecimal.ZERO : refunded);
@@ -829,85 +1016,89 @@ public class PaymentRepository {
     }
 
     private PurchasePaymentResponse findPurchase(UUID id) {
-        List<PurchasePaymentResponse> rows = jdbc.query(
-                "SELECT * FROM purchase_payments WHERE id = ?", (rs, n) -> mapPurchase(rs), id);
+        List<Tuple> rows = queryTuples("SELECT * FROM purchase_payments WHERE id = ?", id);
         if (rows.isEmpty()) {
             throw new ApiException(HttpStatus.NOT_FOUND, "PAYMENT_NOT_FOUND", "Payment was not found.");
         }
-        return rows.get(0);
+        return mapPurchase(rows.get(0));
     }
 
     private RefundResponse getRefundById(UUID id) {
-        List<RefundResponse> rows = jdbc.query(
-                "SELECT * FROM payment_refunds WHERE id = ?", (rs, n) -> mapRefund(rs), id);
+        List<Tuple> rows = queryTuples("SELECT * FROM payment_refunds WHERE id = ?", id);
         if (rows.isEmpty()) {
             throw new ApiException(HttpStatus.NOT_FOUND, "REFUND_NOT_FOUND", "Refund was not found.");
         }
-        return rows.get(0);
+        return mapRefund(rows.get(0));
     }
 
     private SellingPaymentResponse getSellingById(UUID id) {
-        List<SellingPaymentResponse> rows = jdbc.query(
-                "SELECT * FROM selling_payments WHERE id = ?", (rs, rowNum) -> mapSelling(rs), id);
+        List<Tuple> rows = queryTuples("SELECT * FROM selling_payments WHERE id = ?", id);
         if (rows.isEmpty()) {
             throw new ApiException(HttpStatus.NOT_FOUND, "PAYMENT_NOT_FOUND", "Payment was not found.");
         }
-        return rows.get(0);
+        return mapSelling(rows.get(0));
     }
 
-    private PurchasePaymentResponse mapPurchase(ResultSet rs) throws SQLException {
-        String gatewayOrderId = rs.getString("gateway_order_id");
-        String gatewayPaymentId = rs.getString("gateway_payment_id");
+    private PurchasePaymentResponse mapPurchase(Tuple t) {
+        String gatewayOrderId = t.get("gateway_order_id", String.class);
+        String gatewayPaymentId = t.get("gateway_payment_id", String.class);
         return new PurchasePaymentResponse(
-                rs.getObject("id", UUID.class), rs.getString("payment_reference"),
-                rs.getObject("order_id", UUID.class), rs.getString("order_number"),
-                rs.getObject("user_id", UUID.class), rs.getBigDecimal("amount"), rs.getString("currency"),
-                rs.getString("method"), rs.getString("status"), rs.getString("gateway_reference"),
-                rs.getString("failure_reason"), toInstant(rs.getTimestamp("created_at")),
-                toInstant(rs.getTimestamp("completed_at")),
-                gatewayOrderId, gatewayPaymentId, "COD".equals(rs.getString("method")) ? null : razorpayClient.keyId());
+                t.get("id", UUID.class), t.get("payment_reference", String.class),
+                t.get("order_id", UUID.class), t.get("order_number", String.class),
+                t.get("user_id", UUID.class), t.get("amount", BigDecimal.class), t.get("currency", String.class),
+                t.get("method", String.class), t.get("status", String.class), t.get("gateway_reference", String.class),
+                t.get("failure_reason", String.class), toInstant(t.get("created_at")),
+                toInstant(t.get("completed_at")),
+                gatewayOrderId, gatewayPaymentId, "COD".equals(t.get("method", String.class)) ? null : razorpayClient.keyId());
     }
 
-    private RefundRow mapRefundRow(ResultSet rs) throws SQLException {
+    private RefundRow mapRefundRow(Tuple t) {
         return new RefundRow(
-                rs.getObject("id", UUID.class), rs.getString("refund_reference"),
-                rs.getObject("payment_id", UUID.class), rs.getObject("order_id", UUID.class),
-                rs.getObject("user_id", UUID.class), rs.getBigDecimal("amount"), rs.getString("currency"),
-                rs.getString("reason"), rs.getString("status"), rs.getString("gateway_refund_id"),
-                rs.getString("failure_reason"), toInstant(rs.getTimestamp("created_at")),
-                toInstant(rs.getTimestamp("completed_at")));
+                t.get("id", UUID.class), t.get("refund_reference", String.class),
+                t.get("payment_id", UUID.class), t.get("order_id", UUID.class),
+                t.get("user_id", UUID.class), t.get("amount", BigDecimal.class), t.get("currency", String.class),
+                t.get("reason", String.class), t.get("status", String.class), t.get("gateway_refund_id", String.class),
+                t.get("failure_reason", String.class), toInstant(t.get("created_at")),
+                toInstant(t.get("completed_at")));
     }
 
-    private RefundResponse mapRefund(ResultSet rs) throws SQLException {
-        RefundRow row = mapRefundRow(rs);
+    private RefundResponse mapRefund(Tuple t) {
+        RefundRow row = mapRefundRow(t);
         return new RefundResponse(row.id(), row.refundReference(), row.paymentId(), row.orderId(), row.userId(),
                 row.amount(), row.currency(), row.reason(), row.status(), row.gatewayRefundId(),
                 row.failureReason(), row.createdAt(), row.completedAt());
     }
 
-    private SellingPaymentResponse mapSelling(ResultSet rs) throws SQLException {
+    private SellingPaymentResponse mapSelling(Tuple t) {
         return new SellingPaymentResponse(
-                rs.getObject("id", UUID.class), rs.getString("payment_reference"),
-                rs.getObject("selling_request_id", UUID.class), rs.getString("selling_request_reference"),
-                rs.getObject("customer_id", UUID.class), rs.getBigDecimal("amount"), rs.getString("currency"),
-                rs.getString("method"), rs.getString("status"), rs.getString("provider_reference"),
-                rs.getString("failure_reason"), toInstant(rs.getTimestamp("created_at")),
-                toInstant(rs.getTimestamp("completed_at")));
+                t.get("id", UUID.class), t.get("payment_reference", String.class),
+                t.get("selling_request_id", UUID.class), t.get("selling_request_reference", String.class),
+                t.get("customer_id", UUID.class), t.get("amount", BigDecimal.class), t.get("currency", String.class),
+                t.get("method", String.class), t.get("status", String.class), t.get("provider_reference", String.class),
+                t.get("failure_reason", String.class), toInstant(t.get("created_at")),
+                toInstant(t.get("completed_at")));
     }
 
-    private PaymentAuditResponse mapAudit(ResultSet rs) throws SQLException {
+    private PaymentAuditResponse mapAudit(Tuple t) {
         return new PaymentAuditResponse(
-                rs.getObject("id", UUID.class), rs.getObject("payment_id", UUID.class),
-                rs.getObject("refund_id", UUID.class), rs.getString("action"),
-                rs.getObject("actor_id", UUID.class), rs.getString("details"),
-                toInstant(rs.getTimestamp("created_at")));
+                t.get("id", UUID.class), t.get("payment_id", UUID.class),
+                t.get("refund_id", UUID.class), t.get("action", String.class),
+                t.get("actor_id", UUID.class), t.get("details", String.class),
+                toInstant(t.get("created_at")));
     }
 
     private void audit(UUID paymentId, UUID refundId, String action, UUID actorId, String details) {
-        jdbc.update("""
+        em.createNativeQuery("""
                 INSERT INTO payment_audit_logs (id, payment_id, refund_id, action, actor_id, details, created_at)
                 VALUES (?, ?, ?, ?, ?, ?, NOW())
-                """, UUID.randomUUID(), paymentId, refundId, action, actorId, truncate(details, 2000));
+                """)
+                .setParameter(1, UUID.randomUUID())
+                .setParameter(2, paymentId)
+                .setParameter(3, refundId)
+                .setParameter(4, action)
+                .setParameter(5, actorId)
+                .setParameter(6, truncate(details, 2000))
+                .executeUpdate();
     }
 
     @SuppressWarnings("unchecked")
@@ -986,8 +1177,26 @@ public class PaymentRepository {
         return new BigDecimal(String.valueOf(value));
     }
 
-    private Instant toInstant(Timestamp timestamp) {
-        return timestamp == null ? null : timestamp.toInstant();
+    private Instant toInstant(Object value) {
+        if (value == null) {
+            return null;
+        }
+        if (value instanceof Instant i) {
+            return i;
+        }
+        if (value instanceof Timestamp ts) {
+            return ts.toInstant();
+        }
+        if (value instanceof java.time.OffsetDateTime odt) {
+            return odt.toInstant();
+        }
+        if (value instanceof java.time.ZonedDateTime zdt) {
+            return zdt.toInstant();
+        }
+        if (value instanceof java.time.LocalDateTime ldt) {
+            return ldt.atZone(java.time.ZoneOffset.UTC).toInstant();
+        }
+        return null;
     }
 
     private String truncate(String value, int max) {
@@ -999,6 +1208,48 @@ public class PaymentRepository {
 
     private boolean isBlank(String value) {
         return value == null || value.isBlank();
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<Tuple> queryTuples(String sql, Object... params) {
+        Query q = em.createNativeQuery(sql, Tuple.class);
+        for (int i = 0; i < params.length; i++) {
+            q.setParameter(i + 1, params[i]);
+        }
+        return q.getResultList();
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<Object> scalarList(String sql, Object... params) {
+        Query q = em.createNativeQuery(sql);
+        for (int i = 0; i < params.length; i++) {
+            q.setParameter(i + 1, params[i]);
+        }
+        return q.getResultList();
+    }
+
+    private Long singleLong(String sql, Object... params) {
+        Query q = em.createNativeQuery(sql);
+        for (int i = 0; i < params.length; i++) {
+            q.setParameter(i + 1, params[i]);
+        }
+        Object c = q.getSingleResult();
+        return c == null ? 0L : ((Number) c).longValue();
+    }
+
+    private BigDecimal singleBigDecimal(String sql, Object... params) {
+        Query q = em.createNativeQuery(sql);
+        for (int i = 0; i < params.length; i++) {
+            q.setParameter(i + 1, params[i]);
+        }
+        Object c = q.getSingleResult();
+        if (c == null) {
+            return BigDecimal.ZERO;
+        }
+        if (c instanceof BigDecimal bd) {
+            return bd;
+        }
+        return new BigDecimal(String.valueOf(c));
     }
 
     private record RefundRow(UUID id, String refundReference, UUID paymentId, UUID orderId, UUID userId,

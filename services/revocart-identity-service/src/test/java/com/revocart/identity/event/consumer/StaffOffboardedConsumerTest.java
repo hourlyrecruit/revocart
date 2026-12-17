@@ -61,7 +61,8 @@ class StaffOffboardedConsumerTest {
                 userPermissionRepository,
                 refreshSessionRepository,
                 auditLogRepository,
-                outboxService
+                outboxService,
+                null
         );
     }
 

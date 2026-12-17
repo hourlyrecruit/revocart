@@ -16,6 +16,7 @@ import com.revocart.identity.repository.UserPermissionRepository;
 import com.revocart.identity.repository.UserRoleRepository;
 import com.revocart.identity.service.PermissionGroupService;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import com.revocart.identity.security.TokenRevocationService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -232,6 +233,13 @@ public class PermissionGroupServiceImpl implements PermissionGroupService {
         userAccountRepository.findById(userId).ifPresent(u -> {
             u.setTokenVersion(u.getTokenVersion() + 1);
             userAccountRepository.save(u);
+            if (redis != null) {
+                try {
+                    redis.opsForValue().set(TokenRevocationService.USER_TOKEN_VERSION_PREFIX + userId,
+                            String.valueOf(u.getTokenVersion()), java.time.Duration.ofHours(24));
+                } catch (RuntimeException ignored) {
+                }
+            }
         });
     }
 }

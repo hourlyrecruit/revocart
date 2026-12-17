@@ -1,5 +1,7 @@
 package com.revocart.reporting.service;
 
+import com.revocart.reporting.dto.response.Overview;
+import com.revocart.reporting.dto.response.Section;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
@@ -33,7 +35,7 @@ class ReportingServiceTest {
 
         ReportingService service = newService(builder);
 
-        ReportingService.Overview overview = service.overview();
+        Overview overview = service.overview();
 
         assertThat(overview.degraded()).isFalse();
         assertThat(overview.sections()).hasSize(8);
@@ -60,10 +62,10 @@ class ReportingServiceTest {
         expectOk(server, "http://support.test/internal/v1/support/stats", "{\"openTickets\":0}");
         expectOk(server, "http://support.test/internal/v1/notifications/stats", "{\"totalNotifications\":2}");
 
-        ReportingService.Overview overview = newService(builder).overview();
+        Overview overview = newService(builder).overview();
 
         assertThat(overview.degraded()).isTrue();
-        ReportingService.Section inventory = overview.sections().get("inventory");
+        Section inventory = overview.sections().get("inventory");
         assertThat(inventory.available()).isFalse();
         assertThat(inventory.httpStatus()).isEqualTo(500);
         assertThat(inventory.error()).contains("500");

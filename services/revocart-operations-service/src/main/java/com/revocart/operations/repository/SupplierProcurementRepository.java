@@ -12,18 +12,18 @@ import com.revocart.operations.dto.response.ReceiptResponse;
 import com.revocart.operations.dto.response.SupplierPaymentResponse;
 import com.revocart.operations.dto.response.SupplierResponse;
 
-
 import com.revocart.operations.client.InventoryInternalClient;
 import com.revocart.operations.exception.ApiException;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.Query;
+import jakarta.persistence.Tuple;
 import org.springframework.http.HttpStatus;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.sql.ResultSet;
-import java.sql.SQLException;
+import java.sql.Date;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -43,11 +43,11 @@ public class SupplierProcurementRepository {
     private static final Set<String> PAYMENT_METHODS = Set.of("BANK_TRANSFER", "UPI", "CHEQUE", "CASH", "CARD");
     private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
 
-    private final JdbcTemplate jdbc;
+    private final EntityManager em;
     private final InventoryInternalClient inventoryClient;
 
-    public SupplierProcurementRepository(JdbcTemplate jdbc, InventoryInternalClient inventoryClient) {
-        this.jdbc = jdbc;
+    public SupplierProcurementRepository(EntityManager em, InventoryInternalClient inventoryClient) {
+        this.em = em;
         this.inventoryClient = inventoryClient;
     }
 
@@ -55,18 +55,21 @@ public class SupplierProcurementRepository {
     public SupplierResponse createSupplier(UUID actorId, SupplierRequest request) {
         validateSupplier(request);
         String code = isBlank(request.supplierCode()) ? reference("SUP") : request.supplierCode().trim().toUpperCase(Locale.ROOT);
-        Long exists = jdbc.queryForObject("SELECT COUNT(*) FROM suppliers WHERE supplier_code = ?", Long.class, code);
+        Long exists = singleLong("SELECT COUNT(*) FROM suppliers WHERE supplier_code = ?", code);
         if (exists != null && exists > 0) {
             throw new ApiException(HttpStatus.CONFLICT, "SUPPLIER_CODE_EXISTS", "Supplier code already exists.");
         }
         UUID id = UUID.randomUUID();
-        jdbc.update("""
+        em.createNativeQuery("""
                 INSERT INTO suppliers (id, supplier_code, name, contact_person, email, phone, address, gstin,
                     payment_terms, active, notes, created_by, created_at, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, TRUE, ?, ?, NOW(), NOW())
-                """, id, code, request.name().trim(), blankToNull(request.contactPerson()), blankToNull(request.email()),
-                blankToNull(request.phone()), blankToNull(request.address()), blankToNull(request.gstin()),
-                blankToNull(request.paymentTerms()), blankToNull(request.notes()), actorId);
+                """)
+                .setParameter(1, id).setParameter(2, code).setParameter(3, request.name().trim())
+                .setParameter(4, blankToNull(request.contactPerson())).setParameter(5, blankToNull(request.email()))
+                .setParameter(6, blankToNull(request.phone())).setParameter(7, blankToNull(request.address()))
+                .setParameter(8, blankToNull(request.gstin())).setParameter(9, blankToNull(request.paymentTerms()))
+                .setParameter(10, blankToNull(request.notes())).setParameter(11, actorId).executeUpdate();
         return getSupplier(id);
     }
 
@@ -74,43 +77,51 @@ public class SupplierProcurementRepository {
     public SupplierResponse updateSupplier(UUID actorId, UUID supplierId, SupplierRequest request) {
         getSupplier(supplierId);
         validateSupplier(request);
-        jdbc.update("""
+        em.createNativeQuery("""
                 UPDATE suppliers SET name = ?, contact_person = ?, email = ?, phone = ?, address = ?, gstin = ?,
                     payment_terms = ?, notes = ?, updated_at = NOW() WHERE id = ?
-                """, request.name().trim(), blankToNull(request.contactPerson()), blankToNull(request.email()),
-                blankToNull(request.phone()), blankToNull(request.address()), blankToNull(request.gstin()),
-                blankToNull(request.paymentTerms()), blankToNull(request.notes()), supplierId);
+                """)
+                .setParameter(1, request.name().trim()).setParameter(2, blankToNull(request.contactPerson()))
+                .setParameter(3, blankToNull(request.email())).setParameter(4, blankToNull(request.phone()))
+                .setParameter(5, blankToNull(request.address())).setParameter(6, blankToNull(request.gstin()))
+                .setParameter(7, blankToNull(request.paymentTerms())).setParameter(8, blankToNull(request.notes()))
+                .setParameter(9, supplierId).executeUpdate();
         return getSupplier(supplierId);
     }
 
     @Transactional
     public SupplierResponse setSupplierActive(UUID actorId, UUID supplierId, boolean active) {
         getSupplier(supplierId);
-        jdbc.update("UPDATE suppliers SET active = ?, updated_at = NOW() WHERE id = ?", active, supplierId);
+        em.createNativeQuery("UPDATE suppliers SET active = ?, updated_at = NOW() WHERE id = ?")
+                .setParameter(1, active).setParameter(2, supplierId).executeUpdate();
         return getSupplier(supplierId);
     }
 
     @Transactional(readOnly = true)
     public List<SupplierResponse> listSuppliers(String query) {
+        List<Tuple> rows;
         if (isBlank(query)) {
-            return jdbc.query("SELECT * FROM suppliers ORDER BY name", (rs, n) -> mapSupplier(rs));
+            rows = queryTuples("SELECT * FROM suppliers ORDER BY name");
+        } else {
+            String like = "%" + query.trim().toLowerCase(Locale.ROOT) + "%";
+            rows = queryTuples("""
+                    SELECT * FROM suppliers WHERE LOWER(name) LIKE ? OR LOWER(supplier_code) LIKE ?
+                        OR LOWER(COALESCE(contact_person, '')) LIKE ? OR LOWER(COALESCE(phone, '')) LIKE ?
+                    ORDER BY name
+                    """, like, like, like, like);
         }
-        String like = "%" + query.trim().toLowerCase(Locale.ROOT) + "%";
-        return jdbc.query("""
-                SELECT * FROM suppliers WHERE LOWER(name) LIKE ? OR LOWER(supplier_code) LIKE ?
-                    OR LOWER(COALESCE(contact_person, '')) LIKE ? OR LOWER(COALESCE(phone, '')) LIKE ?
-                ORDER BY name
-                """, (rs, n) -> mapSupplier(rs), like, like, like, like);
+        List<SupplierResponse> result = new ArrayList<>();
+        for (Tuple t : rows) result.add(mapSupplier(t));
+        return result;
     }
 
     @Transactional(readOnly = true)
     public SupplierResponse getSupplier(UUID id) {
-        List<SupplierResponse> rows = jdbc.query("SELECT * FROM suppliers WHERE id = ?",
-                (rs, n) -> mapSupplier(rs), id);
+        List<Tuple> rows = queryTuples("SELECT * FROM suppliers WHERE id = ?", id);
         if (rows.isEmpty()) {
             throw new ApiException(HttpStatus.NOT_FOUND, "SUPPLIER_NOT_FOUND", "Supplier was not found.");
         }
-        return rows.get(0);
+        return mapSupplier(rows.get(0));
     }
 
     public SupplierResponse getInternalSupplier(UUID id) {
@@ -161,25 +172,34 @@ public class SupplierProcurementRepository {
         BigDecimal total = subtotal.add(taxTotal).add(shipping).setScale(2, RoundingMode.HALF_UP);
         String currency = isBlank(request.currency()) ? "INR" : request.currency().trim().toUpperCase(Locale.ROOT);
         LocalDate expected = parseDate(request.expectedDelivery());
-        jdbc.update("""
+        em.createNativeQuery("""
                 INSERT INTO purchase_orders (id, po_number, supplier_id, status, currency, subtotal, tax_amount,
                     shipping_amount, total_amount, expected_delivery, warehouse_id, notes, created_by, created_at, updated_at)
                 VALUES (?, ?, ?, 'DRAFT', ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())
-                """, poId, poNumber, supplier.id(), currency, subtotal, taxTotal, shipping, total,
-                expected == null ? null : java.sql.Date.valueOf(expected), request.warehouseId(),
-                blankToNull(request.notes()), actorId);
+                """)
+                .setParameter(1, poId).setParameter(2, poNumber).setParameter(3, supplier.id())
+                .setParameter(4, currency).setParameter(5, subtotal).setParameter(6, taxTotal)
+                .setParameter(7, shipping).setParameter(8, total)
+                .setParameter(9, expected == null ? null : Date.valueOf(expected))
+                .setParameter(10, request.warehouseId()).setParameter(11, blankToNull(request.notes()))
+                .setParameter(12, actorId).executeUpdate();
         for (ItemPlan plan : plans) {
             ItemRequest item = plan.request();
-            jdbc.update("""
+            em.createNativeQuery("""
                     INSERT INTO purchase_order_items (id, purchase_order_id, product_id, sku, description,
                         device_category, brand, model, condition_grade, serial_numbers, imei_numbers,
                         quantity_ordered, quantity_received, unit_cost, tax_rate, line_total)
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)
-                    """, plan.id(), poId, item.productId(), blankToNull(item.sku()), item.description().trim(),
-                    item.deviceCategory().trim(), item.brand().trim(), item.model().trim(),
-                    blankToNull(item.conditionGrade()), joinList(item.serialNumbers()), joinList(item.imeiNumbers()),
-                    item.quantityOrdered(), item.unitCost().setScale(2, RoundingMode.HALF_UP),
-                    item.taxRate() == null ? BigDecimal.ZERO : item.taxRate(), plan.lineTotal());
+                    """)
+                    .setParameter(1, plan.id()).setParameter(2, poId).setParameter(3, item.productId())
+                    .setParameter(4, blankToNull(item.sku())).setParameter(5, item.description().trim())
+                    .setParameter(6, item.deviceCategory().trim()).setParameter(7, item.brand().trim())
+                    .setParameter(8, item.model().trim()).setParameter(9, blankToNull(item.conditionGrade()))
+                    .setParameter(10, joinList(item.serialNumbers())).setParameter(11, joinList(item.imeiNumbers()))
+                    .setParameter(12, item.quantityOrdered())
+                    .setParameter(13, item.unitCost().setScale(2, RoundingMode.HALF_UP))
+                    .setParameter(14, item.taxRate() == null ? BigDecimal.ZERO : item.taxRate())
+                    .setParameter(15, plan.lineTotal()).executeUpdate();
         }
         return getPurchaseOrder(poId);
     }
@@ -191,10 +211,10 @@ public class SupplierProcurementRepository {
             throw new ApiException(HttpStatus.CONFLICT, "INVALID_PO_TRANSITION",
                     "Only draft purchase orders can be approved.");
         }
-        jdbc.update("""
+        em.createNativeQuery("""
                 UPDATE purchase_orders SET status = 'APPROVED', approved_by = ?, approved_at = NOW(), updated_at = NOW()
                 WHERE id = ? AND status = 'DRAFT'
-                """, actorId, poId);
+                """).setParameter(1, actorId).setParameter(2, poId).executeUpdate();
         return getPurchaseOrder(poId);
     }
 
@@ -205,14 +225,14 @@ public class SupplierProcurementRepository {
             throw new ApiException(HttpStatus.CONFLICT, "INVALID_PO_TRANSITION",
                     "Purchase order cannot be cancelled in status " + current.status() + ".");
         }
-        Long received = jdbc.queryForObject(
-                "SELECT COALESCE(SUM(quantity_received), 0) FROM purchase_order_items WHERE purchase_order_id = ?",
-                Long.class, poId);
+        Long received = singleLong("SELECT COALESCE(SUM(quantity_received), 0) FROM purchase_order_items WHERE purchase_order_id = ?",
+                poId);
         if (received != null && received > 0) {
             throw new ApiException(HttpStatus.CONFLICT, "PO_HAS_RECEIPTS",
                     "Purchase order with received quantities cannot be cancelled.");
         }
-        jdbc.update("UPDATE purchase_orders SET status = 'CANCELLED', updated_at = NOW() WHERE id = ?", poId);
+        em.createNativeQuery("UPDATE purchase_orders SET status = 'CANCELLED', updated_at = NOW() WHERE id = ?")
+                .setParameter(1, poId).executeUpdate();
         return getPurchaseOrder(poId);
     }
 
@@ -230,14 +250,19 @@ public class SupplierProcurementRepository {
             where.append(" AND status = ?");
             params.add(status.trim().toUpperCase(Locale.ROOT));
         }
-        Long total = jdbc.queryForObject("SELECT COUNT(*) FROM purchase_orders" + where, Long.class, params.toArray());
+        Long total = singleLong("SELECT COUNT(*) FROM purchase_orders" + where, params.toArray());
         long totalElements = total == null ? 0 : total;
         List<Object> pageParams = new ArrayList<>(params);
-        pageParams.add(safeSize);
-        pageParams.add(safePage * safeSize);
-        List<PurchaseOrderResponse> content = jdbc.query(
-                "SELECT * FROM purchase_orders" + where + " ORDER BY created_at DESC LIMIT ? OFFSET ?",
-                (rs, n) -> mapPurchaseOrder(rs), pageParams.toArray()).stream().map(this::withItems).toList();
+        pageParams.add(safeSize); pageParams.add(safePage * safeSize);
+        Query q = em.createNativeQuery("SELECT * FROM purchase_orders" + where + " ORDER BY created_at DESC LIMIT ? OFFSET ?",
+                Tuple.class);
+        for (int i = 0; i < pageParams.size(); i++) q.setParameter(i + 1, pageParams.get(i));
+        List<Tuple> rows = q.getResultList();
+        List<PurchaseOrderResponse> content = new ArrayList<>();
+        for (Tuple t : rows) {
+            PurchaseOrderResponse base = mapPurchaseOrder(t);
+            content.add(withItems(base));
+        }
         int totalPages = totalElements == 0 ? 0 : (int) Math.ceil((double) totalElements / safeSize);
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("content", content);
@@ -252,12 +277,11 @@ public class SupplierProcurementRepository {
 
     @Transactional(readOnly = true)
     public PurchaseOrderResponse getPurchaseOrder(UUID poId) {
-        List<PurchaseOrderResponse> rows = jdbc.query("SELECT * FROM purchase_orders WHERE id = ?",
-                (rs, n) -> mapPurchaseOrder(rs), poId);
+        List<Tuple> rows = queryTuples("SELECT * FROM purchase_orders WHERE id = ?", poId);
         if (rows.isEmpty()) {
             throw new ApiException(HttpStatus.NOT_FOUND, "PURCHASE_ORDER_NOT_FOUND", "Purchase order was not found.");
         }
-        return withItems(rows.get(0));
+        return withItems(mapPurchaseOrder(rows.get(0)));
     }
 
     public ReceiptResponse receivePurchaseOrder(UUID actorId, UUID poId, ReceiveRequest request) {
@@ -268,16 +292,15 @@ public class SupplierProcurementRepository {
         String key = isBlank(request.idempotencyKey()) ? null : request.idempotencyKey().trim();
         UUID receiptId;
         if (key != null) {
-            List<Map<String, Object>> existing = jdbc.queryForList(
-                    "SELECT * FROM purchase_order_receipts WHERE idempotency_key = ?", key);
+            List<Tuple> existing = queryTuples("SELECT * FROM purchase_order_receipts WHERE idempotency_key = ?", key);
             if (!existing.isEmpty()) {
-                Map<String, Object> row = existing.get(0);
-                if (!poId.equals(row.get("purchase_order_id"))) {
+                Tuple row = existing.get(0);
+                if (!poId.equals(row.get("purchase_order_id", UUID.class))) {
                     throw new ApiException(HttpStatus.CONFLICT, "IDEMPOTENCY_KEY_REUSED",
                             "Idempotency key was already used for another purchase order.");
                 }
-                receiptId = (UUID) row.get("id");
-                String status = String.valueOf(row.get("status"));
+                receiptId = row.get("id", UUID.class);
+                String status = row.get("status", String.class);
                 if ("POSTED".equals(status)) {
                     return getReceipt(receiptId);
                 }
@@ -285,10 +308,10 @@ public class SupplierProcurementRepository {
                     throw new ApiException(HttpStatus.CONFLICT, "RECEIPT_IN_PROGRESS",
                             "This receipt is already being processed.");
                 }
-                int claimed = jdbc.update("""
+                int claimed = em.createNativeQuery("""
                         UPDATE purchase_order_receipts SET status = 'PROCESSING', failure_reason = NULL
                         WHERE id = ? AND status IN ('PENDING', 'FAILED')
-                        """, receiptId);
+                        """).setParameter(1, receiptId).executeUpdate();
                 if (claimed == 0) {
                     throw new ApiException(HttpStatus.CONFLICT, "RECEIPT_IN_PROGRESS",
                             "This receipt is already being processed.");
@@ -303,19 +326,25 @@ public class SupplierProcurementRepository {
         }
         receiptId = UUID.randomUUID();
         String receiptReference = reference("RC-POR");
-        jdbc.update("""
+        em.createNativeQuery("""
                 INSERT INTO purchase_order_receipts (id, receipt_reference, purchase_order_id, idempotency_key,
                     status, received_by, received_at, notes)
                 VALUES (?, ?, ?, ?, 'PROCESSING', ?, NOW(), ?)
-                """, receiptId, receiptReference, poId, key, actorId, blankToNull(request.notes()));
+                """)
+                .setParameter(1, receiptId).setParameter(2, receiptReference).setParameter(3, poId)
+                .setParameter(4, key).setParameter(5, actorId).setParameter(6, blankToNull(request.notes()))
+                .executeUpdate();
         for (ReceiptItem item : request.items()) {
             if (item.purchaseOrderItemId() == null || item.quantityReceived() == null || item.quantityReceived() <= 0) {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Invalid receipt item.");
             }
-            jdbc.update("""
+            em.createNativeQuery("""
                     INSERT INTO purchase_order_receipt_items (id, receipt_id, purchase_order_item_id, quantity_received)
                     VALUES (?, ?, ?, ?)
-                    """, UUID.randomUUID(), receiptId, item.purchaseOrderItemId(), item.quantityReceived());
+                    """)
+                    .setParameter(1, UUID.randomUUID()).setParameter(2, receiptId)
+                    .setParameter(3, item.purchaseOrderItemId()).setParameter(4, item.quantityReceived())
+                    .executeUpdate();
         }
         return processReceipt(actorId, poId, receiptId);
     }
@@ -324,7 +353,7 @@ public class SupplierProcurementRepository {
         try {
             PurchaseOrderResponse po = getPurchaseOrder(poId);
             SupplierResponse supplier = getSupplier(po.supplierId());
-            List<Map<String, Object>> receiptItems = jdbc.queryForList("""
+            List<Tuple> receiptItems = queryTuples("""
                     SELECT ri.purchase_order_item_id, ri.quantity_received, poi.*
                     FROM purchase_order_receipt_items ri
                     JOIN purchase_order_items poi ON poi.id = ri.purchase_order_item_id
@@ -334,30 +363,28 @@ public class SupplierProcurementRepository {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Receipt has no valid items.");
             }
             List<Map<String, Object>> inventoryItems = new ArrayList<>();
-            for (Map<String, Object> row : receiptItems) {
-                UUID itemId = (UUID) row.get("purchase_order_item_id");
+            for (Tuple row : receiptItems) {
+                UUID itemId = row.get("purchase_order_item_id", UUID.class);
                 int qty = ((Number) row.get("quantity_received")).intValue();
-                Integer ordered = jdbc.queryForObject(
-                        "SELECT quantity_ordered FROM purchase_order_items WHERE id = ? AND purchase_order_id = ?",
-                        Integer.class, itemId, poId);
-                Integer alreadyReceived = jdbc.queryForObject(
-                        "SELECT quantity_received FROM purchase_order_items WHERE id = ?", Integer.class, itemId);
+                Integer ordered = singleInt("SELECT quantity_ordered FROM purchase_order_items WHERE id = ? AND purchase_order_id = ?",
+                        itemId, poId);
+                Integer alreadyReceived = singleInt("SELECT quantity_received FROM purchase_order_items WHERE id = ?", itemId);
                 if (ordered == null || alreadyReceived == null || alreadyReceived + qty > ordered) {
                     throw new ApiException(HttpStatus.CONFLICT, "RECEIPT_QUANTITY_EXCEEDED",
                             "Receipt quantity exceeds the remaining ordered quantity.");
                 }
                 Map<String, Object> inv = new LinkedHashMap<>();
                 inv.put("catalogProductId", row.get("product_id") == null ? null : row.get("product_id").toString());
-                inv.put("sku", row.get("sku"));
-                inv.put("deviceCategory", row.get("device_category"));
-                inv.put("brand", row.get("brand"));
-                inv.put("model", row.get("model"));
-                inv.put("conditionGrade", row.get("condition_grade"));
+                inv.put("sku", row.get("sku", String.class));
+                inv.put("deviceCategory", row.get("device_category", String.class));
+                inv.put("brand", row.get("brand", String.class));
+                inv.put("model", row.get("model", String.class));
+                inv.put("conditionGrade", row.get("condition_grade", String.class));
                 inv.put("quantity", qty);
                 inv.put("unitCost", row.get("unit_cost"));
                 inv.put("currency", po.currency());
-                inv.put("serialNumbers", splitList((String) row.get("serial_numbers")));
-                inv.put("imeiNumbers", splitList((String) row.get("imei_numbers")));
+                inv.put("serialNumbers", splitList(row.get("serial_numbers", String.class)));
+                inv.put("imeiNumbers", splitList(row.get("imei_numbers", String.class)));
                 inventoryItems.add(inv);
             }
             Map<String, Object> payload = new LinkedHashMap<>();
@@ -368,33 +395,36 @@ public class SupplierProcurementRepository {
             payload.put("items", inventoryItems);
             inventoryClient.receiveSupplierStock(payload);
 
-            for (Map<String, Object> row : receiptItems) {
-                UUID itemId = (UUID) row.get("purchase_order_item_id");
+            for (Tuple row : receiptItems) {
+                UUID itemId = row.get("purchase_order_item_id", UUID.class);
                 int qty = ((Number) row.get("quantity_received")).intValue();
-                int updated = jdbc.update("""
+                int updated = em.createNativeQuery("""
                         UPDATE purchase_order_items
                         SET quantity_received = quantity_received + ?
                         WHERE id = ? AND purchase_order_id = ? AND quantity_received + ? <= quantity_ordered
-                        """, qty, itemId, poId, qty);
+                        """)
+                        .setParameter(1, qty).setParameter(2, itemId).setParameter(3, poId).setParameter(4, qty)
+                        .executeUpdate();
                 if (updated == 0) {
                     throw new ApiException(HttpStatus.CONFLICT, "RECEIPT_QUANTITY_EXCEEDED",
                             "Receipt quantity exceeds the remaining ordered quantity.");
                 }
             }
-            Integer remaining = jdbc.queryForObject("""
+            Integer remaining = singleInt("""
                     SELECT COALESCE(SUM(quantity_ordered - quantity_received), 0)
                     FROM purchase_order_items WHERE purchase_order_id = ?
-                    """, Integer.class, poId);
+                    """, poId);
             String newStatus = remaining != null && remaining == 0 ? "RECEIVED" : "PARTIALLY_RECEIVED";
-            jdbc.update("UPDATE purchase_orders SET status = ?, updated_at = NOW() WHERE id = ?", newStatus, poId);
-            jdbc.update("""
+            em.createNativeQuery("UPDATE purchase_orders SET status = ?, updated_at = NOW() WHERE id = ?")
+                    .setParameter(1, newStatus).setParameter(2, poId).executeUpdate();
+            em.createNativeQuery("""
                     UPDATE purchase_order_receipts SET status = 'POSTED', received_by = COALESCE(?, received_by)
                     WHERE id = ?
-                    """, actorId, receiptId);
+                    """).setParameter(1, actorId).setParameter(2, receiptId).executeUpdate();
         } catch (RuntimeException ex) {
-            jdbc.update("""
+            em.createNativeQuery("""
                     UPDATE purchase_order_receipts SET status = 'FAILED', failure_reason = ? WHERE id = ?
-                    """, truncate(ex.getMessage(), 1000), receiptId);
+                    """).setParameter(1, truncate(ex.getMessage(), 1000)).setParameter(2, receiptId).executeUpdate();
             throw ex;
         }
         return getReceipt(receiptId);
@@ -402,34 +432,34 @@ public class SupplierProcurementRepository {
 
     @Transactional(readOnly = true)
     public ReceiptResponse getReceipt(UUID receiptId) {
-        List<ReceiptRow> rows = jdbc.query("SELECT * FROM purchase_order_receipts WHERE id = ?",
-                (rs, n) -> new ReceiptRow(rs.getObject("id", UUID.class), rs.getString("receipt_reference"),
-                        rs.getObject("purchase_order_id", UUID.class), rs.getString("idempotency_key"),
-                        rs.getString("status"), rs.getString("failure_reason"),
-                        rs.getObject("received_by", UUID.class), toInstant(rs.getTimestamp("received_at")),
-                        rs.getString("notes")), receiptId);
+        List<Tuple> rows = queryTuples("SELECT * FROM purchase_order_receipts WHERE id = ?", receiptId);
         if (rows.isEmpty()) {
             throw new ApiException(HttpStatus.NOT_FOUND, "RECEIPT_NOT_FOUND", "Purchase order receipt was not found.");
         }
-        ReceiptRow row = rows.get(0);
-        List<Map<String, Object>> items = jdbc.query("""
-                SELECT purchase_order_item_id, quantity_received FROM purchase_order_receipt_items WHERE receipt_id = ?
-                """, (rs, n) -> {
+        Tuple row = rows.get(0);
+        ReceiptRow rr = new ReceiptRow(row.get("id", UUID.class), row.get("receipt_reference", String.class),
+                row.get("purchase_order_id", UUID.class), row.get("idempotency_key", String.class),
+                row.get("status", String.class), row.get("failure_reason", String.class),
+                row.get("received_by", UUID.class), toInstant(row.get("received_at")),
+                row.get("notes", String.class));
+        List<Tuple> itemRows = queryTuples("SELECT purchase_order_item_id, quantity_received FROM purchase_order_receipt_items WHERE receipt_id = ?",
+                receiptId);
+        List<Map<String, Object>> items = new ArrayList<>();
+        for (Tuple ir : itemRows) {
             Map<String, Object> m = new LinkedHashMap<>();
-            m.put("purchaseOrderItemId", rs.getObject("purchase_order_item_id", UUID.class));
-            m.put("quantityReceived", rs.getInt("quantity_received"));
-            return m;
-        }, receiptId);
-        return new ReceiptResponse(row.id(), row.receiptReference(), row.purchaseOrderId(), row.idempotencyKey(),
-                row.status(), row.failureReason(), row.receivedBy(), row.receivedAt(), row.notes(), items);
+            m.put("purchaseOrderItemId", ir.get("purchase_order_item_id", UUID.class));
+            m.put("quantityReceived", ((Number) ir.get("quantity_received")).intValue());
+            items.add(m);
+        }
+        return new ReceiptResponse(rr.id(), rr.receiptReference(), rr.purchaseOrderId(), rr.idempotencyKey(),
+                rr.status(), rr.failureReason(), rr.receivedBy(), rr.receivedAt(), rr.notes(), items);
     }
 
     @Transactional(readOnly = true)
     public List<ReceiptResponse> listReceipts(UUID poId) {
         getPurchaseOrder(poId);
-        List<UUID> ids = jdbc.query(
-                "SELECT id FROM purchase_order_receipts WHERE purchase_order_id = ? ORDER BY received_at DESC",
-                (rs, n) -> rs.getObject("id", UUID.class), poId);
+        List<UUID> ids = queryUuids("SELECT id FROM purchase_order_receipts WHERE purchase_order_id = ? ORDER BY received_at DESC",
+                poId);
         return ids.stream().map(this::getReceipt).toList();
     }
 
@@ -455,16 +485,18 @@ public class SupplierProcurementRepository {
         }
         UUID id = UUID.randomUUID();
         String reference = reference("RC-SUP-PAY");
-        jdbc.update("""
+        em.createNativeQuery("""
                 INSERT INTO supplier_payments (id, payment_reference, supplier_id, purchase_order_id, amount,
                     currency, method, provider_reference, status, paid_at, notes, created_by, created_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'RECORDED', ?, ?, ?, NOW())
-                """, id, reference, request.supplierId(), request.purchaseOrderId(),
-                request.amount().setScale(2, RoundingMode.HALF_UP),
-                isBlank(request.currency()) ? "INR" : request.currency().trim().toUpperCase(Locale.ROOT),
-                method, blankToNull(request.providerReference()),
-                request.paidAt() == null ? Timestamp.from(Instant.now()) : Timestamp.from(request.paidAt()),
-                blankToNull(request.notes()), actorId);
+                """)
+                .setParameter(1, id).setParameter(2, reference).setParameter(3, request.supplierId())
+                .setParameter(4, request.purchaseOrderId())
+                .setParameter(5, request.amount().setScale(2, RoundingMode.HALF_UP))
+                .setParameter(6, isBlank(request.currency()) ? "INR" : request.currency().trim().toUpperCase(Locale.ROOT))
+                .setParameter(7, method).setParameter(8, blankToNull(request.providerReference()))
+                .setParameter(9, request.paidAt() == null ? Timestamp.from(Instant.now()) : Timestamp.from(request.paidAt()))
+                .setParameter(10, blankToNull(request.notes())).setParameter(11, actorId).executeUpdate();
         return getSupplierPayment(id);
     }
 
@@ -474,21 +506,22 @@ public class SupplierProcurementRepository {
         if ("FAILED".equals(payment.status())) {
             throw new ApiException(HttpStatus.CONFLICT, "PAYMENT_FAILED", "Failed payment cannot be reconciled.");
         }
-        jdbc.update("""
+        em.createNativeQuery("""
                 UPDATE supplier_payments SET status = ?, reconciled_by = ?, reconciled_at = NOW() WHERE id = ?
-                """, reconcile ? "RECONCILED" : "RECORDED", reconcile ? actorId : null, paymentId);
+                """)
+                .setParameter(1, reconcile ? "RECONCILED" : "RECORDED")
+                .setParameter(2, reconcile ? actorId : null).setParameter(3, paymentId).executeUpdate();
         return getSupplierPayment(paymentId);
     }
 
     @Transactional(readOnly = true)
     public SupplierPaymentResponse getSupplierPayment(UUID id) {
-        List<SupplierPaymentResponse> rows = jdbc.query("SELECT * FROM supplier_payments WHERE id = ?",
-                (rs, n) -> mapPayment(rs), id);
+        List<Tuple> rows = queryTuples("SELECT * FROM supplier_payments WHERE id = ?", id);
         if (rows.isEmpty()) {
             throw new ApiException(HttpStatus.NOT_FOUND, "SUPPLIER_PAYMENT_NOT_FOUND",
                     "Supplier payment was not found.");
         }
-        return rows.get(0);
+        return mapPayment(rows.get(0));
     }
 
     @Transactional(readOnly = true)
@@ -507,8 +540,10 @@ public class SupplierProcurementRepository {
             where.append(" AND status = ?");
             params.add(status.trim().toUpperCase(Locale.ROOT));
         }
-        return jdbc.query("SELECT * FROM supplier_payments" + where + " ORDER BY paid_at DESC",
-                (rs, n) -> mapPayment(rs), params.toArray());
+        List<Tuple> rows = queryTuples("SELECT * FROM supplier_payments" + where + " ORDER BY paid_at DESC", params.toArray());
+        List<SupplierPaymentResponse> result = new ArrayList<>();
+        for (Tuple t : rows) result.add(mapPayment(t));
+        return result;
     }
 
     @Transactional(readOnly = true)
@@ -539,77 +574,76 @@ public class SupplierProcurementRepository {
             where.append(" AND supplier_id = ?");
             params.add(supplierId);
         }
-        Map<String, Object> poSummary = jdbc.queryForObject("""
+        Tuple poSummary = singleTuple("""
                 SELECT COUNT(*) AS po_count, COALESCE(SUM(total_amount), 0) AS total_ordered_value
-                FROM purchase_orders""" + where,
-                (rs, n) -> {
-                    Map<String, Object> m = new LinkedHashMap<>();
-                    m.put("purchaseOrderCount", rs.getLong("po_count"));
-                    m.put("totalOrderedValue", rs.getBigDecimal("total_ordered_value"));
-                    return m;
-                }, params.toArray());
-        Map<String, Object> paySummary = jdbc.queryForObject("""
+                FROM purchase_orders""" + where, params.toArray());
+        Tuple paySummary = singleTuple("""
                 SELECT COUNT(*) AS payment_count,
                        COALESCE(SUM(CASE WHEN status IN ('RECORDED', 'RECONCILED') THEN amount ELSE 0 END), 0) AS paid_amount,
                        COALESCE(SUM(CASE WHEN status = 'RECONCILED' THEN amount ELSE 0 END), 0) AS reconciled_amount
-                FROM supplier_payments""" + where,
-                (rs, n) -> {
-                    Map<String, Object> m = new LinkedHashMap<>();
-                    m.put("paymentCount", rs.getLong("payment_count"));
-                    m.put("paidAmount", rs.getBigDecimal("paid_amount"));
-                    m.put("reconciledAmount", rs.getBigDecimal("reconciled_amount"));
-                    return m;
-                }, params.toArray());
+                FROM supplier_payments""" + where, params.toArray());
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("from", from);
         result.put("to", to);
         result.put("supplierId", supplierId);
-        result.putAll(poSummary == null ? Map.of() : poSummary);
-        result.put("payments", paySummary == null ? Map.of() : paySummary);
+        if (poSummary != null) {
+            result.put("purchaseOrderCount", poSummary.get("po_count"));
+            result.put("totalOrderedValue", poSummary.get("total_ordered_value"));
+        }
+        Map<String, Object> pay = new LinkedHashMap<>();
+        if (paySummary != null) {
+            pay.put("paymentCount", paySummary.get("payment_count"));
+            pay.put("paidAmount", paySummary.get("paid_amount"));
+            pay.put("reconciledAmount", paySummary.get("reconciled_amount"));
+        }
+        result.put("payments", pay);
         return result;
     }
 
     private PurchaseOrderResponse withItems(PurchaseOrderResponse po) {
-        List<PurchaseOrderItemResponse> items = jdbc.query("""
-                SELECT * FROM purchase_order_items WHERE purchase_order_id = ? ORDER BY description
-                """, (rs, n) -> new PurchaseOrderItemResponse(rs.getObject("id", UUID.class),
-                rs.getObject("product_id", UUID.class), rs.getString("sku"), rs.getString("description"),
-                rs.getString("device_category"), rs.getString("brand"), rs.getString("model"),
-                rs.getString("condition_grade"), rs.getInt("quantity_ordered"), rs.getInt("quantity_received"),
-                rs.getBigDecimal("unit_cost"), rs.getBigDecimal("tax_rate"), rs.getBigDecimal("line_total")), po.id());
+        List<Tuple> rows = queryTuples("SELECT * FROM purchase_order_items WHERE purchase_order_id = ? ORDER BY description",
+                po.id());
+        List<PurchaseOrderItemResponse> items = new ArrayList<>();
+        for (Tuple t : rows) {
+            items.add(new PurchaseOrderItemResponse(t.get("id", UUID.class), t.get("product_id", UUID.class),
+                    t.get("sku", String.class), t.get("description", String.class), t.get("device_category", String.class),
+                    t.get("brand", String.class), t.get("model", String.class), t.get("condition_grade", String.class),
+                    ((Number) t.get("quantity_ordered")).intValue(), ((Number) t.get("quantity_received")).intValue(),
+                    t.get("unit_cost", BigDecimal.class), t.get("tax_rate", BigDecimal.class),
+                    t.get("line_total", BigDecimal.class)));
+        }
         return new PurchaseOrderResponse(po.id(), po.poNumber(), po.supplierId(), po.status(), po.currency(),
                 po.subtotal(), po.taxAmount(), po.shippingAmount(), po.totalAmount(), po.expectedDelivery(),
                 po.warehouseId(), po.notes(), po.createdBy(), po.approvedBy(), po.approvedAt(), po.createdAt(),
                 po.updatedAt(), items);
     }
 
-    private SupplierResponse mapSupplier(ResultSet rs) throws SQLException {
-        return new SupplierResponse(rs.getObject("id", UUID.class), rs.getString("supplier_code"),
-                rs.getString("name"), rs.getString("contact_person"), rs.getString("email"),
-                rs.getString("phone"), rs.getString("address"), rs.getString("gstin"),
-                rs.getString("payment_terms"), rs.getBoolean("active"), rs.getString("notes"),
-                toInstant(rs.getTimestamp("created_at")), toInstant(rs.getTimestamp("updated_at")));
+    private SupplierResponse mapSupplier(Tuple t) {
+        return new SupplierResponse(t.get("id", UUID.class), t.get("supplier_code", String.class),
+                t.get("name", String.class), t.get("contact_person", String.class), t.get("email", String.class),
+                t.get("phone", String.class), t.get("address", String.class), t.get("gstin", String.class),
+                t.get("payment_terms", String.class), Boolean.TRUE.equals(t.get("active")),
+                t.get("notes", String.class), toInstant(t.get("created_at")), toInstant(t.get("updated_at")));
     }
 
-    private PurchaseOrderResponse mapPurchaseOrder(ResultSet rs) throws SQLException {
-        return new PurchaseOrderResponse(rs.getObject("id", UUID.class), rs.getString("po_number"),
-                rs.getObject("supplier_id", UUID.class), rs.getString("status"), rs.getString("currency"),
-                rs.getBigDecimal("subtotal"), rs.getBigDecimal("tax_amount"), rs.getBigDecimal("shipping_amount"),
-                rs.getBigDecimal("total_amount"), rs.getObject("expected_delivery", LocalDate.class),
-                rs.getObject("warehouse_id", UUID.class), rs.getString("notes"),
-                rs.getObject("created_by", UUID.class), rs.getObject("approved_by", UUID.class),
-                toInstant(rs.getTimestamp("approved_at")), toInstant(rs.getTimestamp("created_at")),
-                toInstant(rs.getTimestamp("updated_at")), List.of());
+    private PurchaseOrderResponse mapPurchaseOrder(Tuple t) {
+        return new PurchaseOrderResponse(t.get("id", UUID.class), t.get("po_number", String.class),
+                t.get("supplier_id", UUID.class), t.get("status", String.class), t.get("currency", String.class),
+                t.get("subtotal", BigDecimal.class), t.get("tax_amount", BigDecimal.class),
+                t.get("shipping_amount", BigDecimal.class), t.get("total_amount", BigDecimal.class),
+                t.get("expected_delivery", LocalDate.class), t.get("warehouse_id", UUID.class),
+                t.get("notes", String.class), t.get("created_by", UUID.class), t.get("approved_by", UUID.class),
+                toInstant(t.get("approved_at")), toInstant(t.get("created_at")), toInstant(t.get("updated_at")),
+                List.of());
     }
 
-    private SupplierPaymentResponse mapPayment(ResultSet rs) throws SQLException {
-        return new SupplierPaymentResponse(rs.getObject("id", UUID.class), rs.getString("payment_reference"),
-                rs.getObject("supplier_id", UUID.class), rs.getObject("purchase_order_id", UUID.class),
-                rs.getBigDecimal("amount"), rs.getString("currency"), rs.getString("method"),
-                rs.getString("provider_reference"), rs.getString("status"),
-                toInstant(rs.getTimestamp("paid_at")), rs.getObject("reconciled_by", UUID.class),
-                toInstant(rs.getTimestamp("reconciled_at")), rs.getString("notes"),
-                toInstant(rs.getTimestamp("created_at")));
+    private SupplierPaymentResponse mapPayment(Tuple t) {
+        return new SupplierPaymentResponse(t.get("id", UUID.class), t.get("payment_reference", String.class),
+                t.get("supplier_id", UUID.class), t.get("purchase_order_id", UUID.class),
+                t.get("amount", BigDecimal.class), t.get("currency", String.class), t.get("method", String.class),
+                t.get("provider_reference", String.class), t.get("status", String.class),
+                toInstant(t.get("paid_at")), t.get("reconciled_by", UUID.class), toInstant(t.get("reconciled_at")),
+                t.get("notes", String.class), toInstant(t.get("created_at")));
     }
 
     private void validateSupplier(SupplierRequest request) {
@@ -619,9 +653,7 @@ public class SupplierProcurementRepository {
     }
 
     private LocalDate parseDate(String value) {
-        if (isBlank(value)) {
-            return null;
-        }
+        if (isBlank(value)) return null;
         try {
             return LocalDate.parse(value.trim());
         } catch (RuntimeException ex) {
@@ -630,16 +662,12 @@ public class SupplierProcurementRepository {
     }
 
     private String joinList(List<String> values) {
-        if (values == null || values.isEmpty()) {
-            return null;
-        }
+        if (values == null || values.isEmpty()) return null;
         return String.join(",", values.stream().filter(v -> v != null && !v.isBlank()).map(String::trim).toList());
     }
 
     private List<String> splitList(String value) {
-        if (isBlank(value)) {
-            return List.of();
-        }
+        if (isBlank(value)) return List.of();
         return List.of(value.split(","));
     }
 
@@ -649,9 +677,7 @@ public class SupplierProcurementRepository {
     }
 
     private String truncate(String value, int max) {
-        if (value == null) {
-            return null;
-        }
+        if (value == null) return null;
         return value.length() <= max ? value : value.substring(0, max);
     }
 
@@ -663,8 +689,54 @@ public class SupplierProcurementRepository {
         return value == null || value.isBlank();
     }
 
-    private Instant toInstant(Timestamp timestamp) {
-        return timestamp == null ? null : timestamp.toInstant();
+    private Instant toInstant(Object value) {
+        if (value == null) return null;
+        if (value instanceof Instant i) return i;
+        if (value instanceof Timestamp ts) return ts.toInstant();
+        if (value instanceof java.time.OffsetDateTime odt) return odt.toInstant();
+        return null;
+    }
+
+    private long singleLong(String sql, Object... params) {
+        Query q = em.createNativeQuery(sql);
+        for (int i = 0; i < params.length; i++) q.setParameter(i + 1, params[i]);
+        Object c = q.getSingleResult();
+        return c == null ? 0L : ((Number) c).longValue();
+    }
+
+    private int singleInt(String sql, Object... params) {
+        Query q = em.createNativeQuery(sql);
+        for (int i = 0; i < params.length; i++) q.setParameter(i + 1, params[i]);
+        Object c = q.getSingleResult();
+        return c == null ? 0 : ((Number) c).intValue();
+    }
+
+    @SuppressWarnings("unchecked")
+    private Tuple singleTuple(String sql, Object... params) {
+        Query q = em.createNativeQuery(sql, Tuple.class);
+        for (int i = 0; i < params.length; i++) q.setParameter(i + 1, params[i]);
+        List<Tuple> rows = q.getResultList();
+        return rows.isEmpty() ? null : rows.get(0);
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<Tuple> queryTuples(String sql, Object... params) {
+        Query q = em.createNativeQuery(sql, Tuple.class);
+        for (int i = 0; i < params.length; i++) q.setParameter(i + 1, params[i]);
+        return q.getResultList();
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<UUID> queryUuids(String sql, Object... params) {
+        Query q = em.createNativeQuery(sql);
+        for (int i = 0; i < params.length; i++) q.setParameter(i + 1, params[i]);
+        List<Object> rows = q.getResultList();
+        List<UUID> result = new ArrayList<>();
+        for (Object o : rows) {
+            if (o instanceof UUID u) result.add(u);
+            else if (o instanceof Object[] arr && arr.length > 0 && arr[0] instanceof UUID u) result.add(u);
+        }
+        return result;
     }
 
     private record ItemPlan(UUID id, ItemRequest request, BigDecimal lineTotal) {
@@ -673,26 +745,4 @@ public class SupplierProcurementRepository {
     private record ReceiptRow(UUID id, String receiptReference, UUID purchaseOrderId, String idempotencyKey,
                               String status, String failureReason, UUID receivedBy, Instant receivedAt, String notes) {
     }
-
-    
-
-    
-
-    
-
-    
-
-    
-
-    
-
-    
-
-    
-
-    
-
-    
-
-    
 }

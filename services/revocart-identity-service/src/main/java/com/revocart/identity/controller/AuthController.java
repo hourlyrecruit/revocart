@@ -99,7 +99,8 @@ public class AuthController {
     public ResponseEntity<Void> logout(@AuthenticationPrincipal Jwt jwt,
                                        @RequestBody(required = false) LogoutRequest request) {
         UUID userId = UUID.fromString(jwt.getSubject());
-        authService.logout(userId, request);
+        String jti = jwt.getId();
+        authService.logout(userId, jti, jwt.getExpiresAt(), request);
         return ResponseEntity.noContent().build();
     }
 }

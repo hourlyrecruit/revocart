@@ -2,9 +2,9 @@ package com.revocart.pricingcheckout.mapper;
 
 import com.revocart.pricingcheckout.dto.response.CartItemResponse;
 
+import jakarta.persistence.Tuple;
 import java.math.BigDecimal;
-import java.sql.ResultSet;
-import java.sql.SQLException;
+import java.math.RoundingMode;
 import java.util.UUID;
 
 public final class CartMapper {
@@ -12,21 +12,21 @@ public final class CartMapper {
     private CartMapper() {
     }
 
-    public static CartItemResponse mapCartItem(ResultSet rs) throws SQLException {
-        BigDecimal unitPrice = rs.getBigDecimal("unit_price");
-        int quantity = rs.getInt("quantity");
+    public static CartItemResponse mapCartItem(Tuple t) {
+        BigDecimal unitPrice = t.get("unit_price", BigDecimal.class);
+        int quantity = ((Number) t.get("quantity")).intValue();
         return new CartItemResponse(
-                rs.getObject("id", UUID.class),
-                rs.getObject("product_id", UUID.class),
-                rs.getString("sku"),
-                rs.getString("name"),
-                rs.getString("brand"),
-                rs.getString("image_url"),
-                rs.getString("product_type"),
+                t.get("id", UUID.class),
+                t.get("product_id", UUID.class),
+                t.get("sku", String.class),
+                t.get("name", String.class),
+                t.get("brand", String.class),
+                t.get("image_url", String.class),
+                t.get("product_type", String.class),
                 unitPrice,
-                rs.getString("currency"),
+                t.get("currency", String.class),
                 quantity,
-                unitPrice.multiply(BigDecimal.valueOf(quantity)).setScale(2, java.math.RoundingMode.HALF_UP)
+                unitPrice.multiply(BigDecimal.valueOf(quantity)).setScale(2, RoundingMode.HALF_UP)
         );
     }
 }

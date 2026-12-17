@@ -14,13 +14,15 @@ import com.revocart.catalogsearch.dto.response.VariantResponse;
 import com.revocart.catalogsearch.exception.ApiException;
 import com.revocart.catalogsearch.mapper.CatalogExtMapper;
 import com.revocart.catalogsearch.mapper.CatalogMapper;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.Query;
+import jakarta.persistence.Tuple;
 import org.springframework.http.HttpStatus;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
 
 import java.math.BigDecimal;
-import java.sql.ResultSet;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -36,16 +38,17 @@ public class CatalogExtRepository {
             "PRICE_NEAR", "CART_COMPLEMENTARY");
     private static final Set<String> DATA_TYPES = Set.of("TEXT", "NUMBER", "BOOLEAN");
 
-    private final JdbcTemplate jdbc;
+    private final EntityManager em;
     private final ObjectMapper objectMapper;
 
-    public CatalogExtRepository(JdbcTemplate jdbc, ObjectMapper objectMapper) {
-        this.jdbc = jdbc;
+    public CatalogExtRepository(EntityManager em, ObjectMapper objectMapper) {
+        this.em = em;
         this.objectMapper = objectMapper;
     }
 
     // Attributes
 
+    @Transactional
     public AttributeResponse createAttribute(AttributeRequest request) {
         if (request == null || blank(request.name()) || blank(request.slug())) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Attribute name and slug are required.");
@@ -55,38 +58,59 @@ public class CatalogExtRepository {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_DATA_TYPE", "Data type must be TEXT, NUMBER or BOOLEAN.");
         }
         UUID id = UUID.randomUUID();
-        jdbc.update("""
+        em.createNativeQuery("""
                 INSERT INTO product_attributes (id, name, slug, data_type, unit, filterable, display_order, active, created_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, TRUE, NOW())
-                """, id, request.name().trim(), request.slug().trim().toLowerCase(Locale.ROOT), dataType,
-                blankToNull(request.unit()), request.filterable() == null || request.filterable(),
-                request.displayOrder() == null ? 0 : request.displayOrder());
+                """)
+                .setParameter(1, id)
+                .setParameter(2, request.name().trim())
+                .setParameter(3, request.slug().trim().toLowerCase(Locale.ROOT))
+                .setParameter(4, dataType)
+                .setParameter(5, blankToNull(request.unit()))
+                .setParameter(6, request.filterable() == null || request.filterable())
+                .setParameter(7, request.displayOrder() == null ? 0 : request.displayOrder())
+                .executeUpdate();
         return getAttribute(id);
     }
 
     public List<AttributeResponse> listAttributes() {
-        return jdbc.query("SELECT * FROM product_attributes ORDER BY display_order, name",
-                (rs, n) -> CatalogExtMapper.mapAttribute(rs));
+        Query q = em.createNativeQuery("SELECT * FROM product_attributes ORDER BY display_order, name", Tuple.class);
+        @SuppressWarnings("unchecked")
+        List<Tuple> rows = q.getResultList();
+        List<AttributeResponse> out = new ArrayList<>();
+        for (Tuple t : rows) {
+            out.add(CatalogExtMapper.mapAttribute(t));
+        }
+        return out;
     }
 
     public AttributeResponse getAttribute(UUID id) {
-        List<AttributeResponse> rows = jdbc.query("SELECT * FROM product_attributes WHERE id = ?",
-                (rs, n) -> CatalogExtMapper.mapAttribute(rs), id);
+        Query q = em.createNativeQuery("SELECT * FROM product_attributes WHERE id = ?", Tuple.class);
+        q.setParameter(1, id);
+        @SuppressWarnings("unchecked")
+        List<Tuple> rows = q.getResultList();
         if (rows.isEmpty()) {
             throw new ApiException(HttpStatus.NOT_FOUND, "ATTRIBUTE_NOT_FOUND", "Attribute was not found.");
         }
-        return rows.get(0);
+        return CatalogExtMapper.mapAttribute(rows.get(0));
     }
 
+    @Transactional
     public void setProductAttributeValues(UUID productId, Map<String, Object> values) {
         ensureProduct(productId);
         if (values == null) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Attribute values are required.");
         }
         for (Map.Entry<String, Object> entry : values.entrySet()) {
-            List<AttributeResponse> attrs = jdbc.query("""
-                    SELECT * FROM product_attributes WHERE UPPER(slug) = UPPER(?) OR UPPER(name) = UPPER(?)
-                    """, (rs, n) -> CatalogExtMapper.mapAttribute(rs), entry.getKey().trim(), entry.getKey().trim());
+            Query q = em.createNativeQuery("SELECT * FROM product_attributes WHERE UPPER(slug) = UPPER(?) OR UPPER(name) = UPPER(?)", Tuple.class);
+            q.setParameter(1, entry.getKey().trim());
+            q.setParameter(2, entry.getKey().trim());
+            @SuppressWarnings("unchecked")
+            List<Tuple> attrRows = q.getResultList();
+            List<AttributeResponse> attrs = new ArrayList<>();
+            for (Tuple t : attrRows) {
+                attrs.add(CatalogExtMapper.mapAttribute(t));
+            }
             if (attrs.isEmpty()) {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "ATTRIBUTE_NOT_FOUND",
                         "Unknown attribute: " + entry.getKey());
@@ -108,73 +132,108 @@ public class CatalogExtRepository {
                     number = null;
                 }
             }
-            jdbc.update("DELETE FROM product_attribute_values WHERE product_id = ? AND variant_id IS NULL AND attribute_id = ?",
-                    productId, attr.id());
-            jdbc.update("""
+            em.createNativeQuery("DELETE FROM product_attribute_values WHERE product_id = ? AND variant_id IS NULL AND attribute_id = ?")
+                    .setParameter(1, productId).setParameter(2, attr.id()).executeUpdate();
+            em.createNativeQuery("""
                     INSERT INTO product_attribute_values (id, product_id, variant_id, attribute_id, value_text, value_number, created_at)
                     VALUES (?, ?, NULL, ?, ?, ?, NOW())
-                    """, UUID.randomUUID(), productId, attr.id(), text, number);
+                    """)
+                    .setParameter(1, UUID.randomUUID())
+                    .setParameter(2, productId)
+                    .setParameter(3, attr.id())
+                    .setParameter(4, text)
+                    .setParameter(5, number)
+                    .executeUpdate();
         }
     }
 
     public Map<String, Object> getProductAttributeValues(UUID productId) {
         ensureProduct(productId);
         Map<String, Object> values = new LinkedHashMap<>();
-        jdbc.query("""
+        Query q = em.createNativeQuery("""
                 SELECT a.slug, v.value_text, v.value_number FROM product_attribute_values v
                 JOIN product_attributes a ON a.id = v.attribute_id
                 WHERE v.product_id = ? AND v.variant_id IS NULL ORDER BY a.display_order
-                """, rs -> {
-            values.put(rs.getString("slug"), rs.getObject("value_number") != null
-                    ? rs.getObject("value_number") : rs.getString("value_text"));
-        }, productId);
+                """, Tuple.class);
+        q.setParameter(1, productId);
+        @SuppressWarnings("unchecked")
+        List<Tuple> rows = q.getResultList();
+        for (Tuple t : rows) {
+            Object vn = t.get("value_number");
+            values.put(t.get("slug", String.class), vn != null ? vn : t.get("value_text", String.class));
+        }
         return values;
     }
 
     // Variants
 
+    @Transactional
     public VariantResponse createVariant(UUID productId, VariantRequest request) {
         ensureProduct(productId);
         validateVariant(request);
         UUID id = UUID.randomUUID();
-        jdbc.update("""
+        em.createNativeQuery("""
                 INSERT INTO product_variants (id, product_id, sku, name, price_override, attributes, image_url, status, created_at, updated_at)
                 VALUES (?, ?, ?, ?, ?, CAST(? AS jsonb), ?, ?, NOW(), NOW())
-                """, id, productId, request.sku().trim(), request.name().trim(), request.priceOverride(),
-                json(request.attributes() == null ? Map.of() : request.attributes()), blankToNull(request.imageUrl()),
-                request.status() == null ? "ACTIVE" : request.status().trim().toUpperCase(Locale.ROOT));
+                """)
+                .setParameter(1, id)
+                .setParameter(2, productId)
+                .setParameter(3, request.sku().trim())
+                .setParameter(4, request.name().trim())
+                .setParameter(5, request.priceOverride())
+                .setParameter(6, json(request.attributes() == null ? Map.of() : request.attributes()))
+                .setParameter(7, blankToNull(request.imageUrl()))
+                .setParameter(8, request.status() == null ? "ACTIVE" : request.status().trim().toUpperCase(Locale.ROOT))
+                .executeUpdate();
         return getVariant(id);
     }
 
+    @Transactional
     public VariantResponse updateVariant(UUID variantId, VariantRequest request) {
         VariantResponse existing = getVariant(variantId);
         validateVariant(request);
-        jdbc.update("""
+        em.createNativeQuery("""
                 UPDATE product_variants SET sku = ?, name = ?, price_override = ?, attributes = CAST(? AS jsonb),
                     image_url = ?, status = ?, updated_at = NOW() WHERE id = ?
-                """, request.sku().trim(), request.name().trim(), request.priceOverride(),
-                json(request.attributes() == null ? Map.of() : request.attributes()), blankToNull(request.imageUrl()),
-                request.status() == null ? existing.status() : request.status().trim().toUpperCase(Locale.ROOT), variantId);
+                """)
+                .setParameter(1, request.sku().trim())
+                .setParameter(2, request.name().trim())
+                .setParameter(3, request.priceOverride())
+                .setParameter(4, json(request.attributes() == null ? Map.of() : request.attributes()))
+                .setParameter(5, blankToNull(request.imageUrl()))
+                .setParameter(6, request.status() == null ? existing.status() : request.status().trim().toUpperCase(Locale.ROOT))
+                .setParameter(7, variantId)
+                .executeUpdate();
         return getVariant(variantId);
     }
 
     public List<VariantResponse> listVariants(UUID productId) {
         ensureProduct(productId);
-        return jdbc.query("SELECT * FROM product_variants WHERE product_id = ? ORDER BY name",
-                (rs, n) -> CatalogExtMapper.mapVariant(rs), productId);
+        Query q = em.createNativeQuery("SELECT * FROM product_variants WHERE product_id = ? ORDER BY name", Tuple.class);
+        q.setParameter(1, productId);
+        @SuppressWarnings("unchecked")
+        List<Tuple> rows = q.getResultList();
+        List<VariantResponse> out = new ArrayList<>();
+        for (Tuple t : rows) {
+            out.add(CatalogExtMapper.mapVariant(t));
+        }
+        return out;
     }
 
     public VariantResponse getVariant(UUID variantId) {
-        List<VariantResponse> rows = jdbc.query("SELECT * FROM product_variants WHERE id = ?",
-                (rs, n) -> CatalogExtMapper.mapVariant(rs), variantId);
+        Query q = em.createNativeQuery("SELECT * FROM product_variants WHERE id = ?", Tuple.class);
+        q.setParameter(1, variantId);
+        @SuppressWarnings("unchecked")
+        List<Tuple> rows = q.getResultList();
         if (rows.isEmpty()) {
             throw new ApiException(HttpStatus.NOT_FOUND, "VARIANT_NOT_FOUND", "Product variant was not found.");
         }
-        return rows.get(0);
+        return CatalogExtMapper.mapVariant(rows.get(0));
     }
 
     // Media
 
+    @Transactional
     public ProductMediaResponse addMedia(UUID productId, ProductMediaRequest request) {
         ensureProduct(productId);
         if (request == null || blank(request.url())) {
@@ -187,53 +246,77 @@ public class CatalogExtRepository {
             }
         }
         UUID id = UUID.randomUUID();
-        jdbc.update("""
+        em.createNativeQuery("""
                 INSERT INTO product_media (id, product_id, variant_id, url, media_type, alt_text, display_order, primary_media, created_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW())
-                """, id, productId, request.variantId(), request.url().trim(),
-                request.mediaType() == null ? "IMAGE" : request.mediaType().trim().toUpperCase(Locale.ROOT),
-                blankToNull(request.altText()), request.displayOrder() == null ? 0 : request.displayOrder(),
-                Boolean.TRUE.equals(request.primaryMedia()));
+                """)
+                .setParameter(1, id)
+                .setParameter(2, productId)
+                .setParameter(3, request.variantId())
+                .setParameter(4, request.url().trim())
+                .setParameter(5, request.mediaType() == null ? "IMAGE" : request.mediaType().trim().toUpperCase(Locale.ROOT))
+                .setParameter(6, blankToNull(request.altText()))
+                .setParameter(7, request.displayOrder() == null ? 0 : request.displayOrder())
+                .setParameter(8, Boolean.TRUE.equals(request.primaryMedia()))
+                .executeUpdate();
         if (Boolean.TRUE.equals(request.primaryMedia())) {
-            jdbc.update("UPDATE product_media SET primary_media = FALSE WHERE product_id = ? AND id <> ?", productId, id);
+            em.createNativeQuery("UPDATE product_media SET primary_media = FALSE WHERE product_id = ? AND id <> ?")
+                    .setParameter(1, productId).setParameter(2, id).executeUpdate();
         }
         return getMedia(id);
     }
 
     public List<ProductMediaResponse> listMedia(UUID productId) {
         ensureProduct(productId);
-        return jdbc.query("SELECT * FROM product_media WHERE product_id = ? ORDER BY display_order, created_at",
-                (rs, n) -> CatalogExtMapper.mapMedia(rs), productId);
+        Query q = em.createNativeQuery("SELECT * FROM product_media WHERE product_id = ? ORDER BY display_order, created_at", Tuple.class);
+        q.setParameter(1, productId);
+        @SuppressWarnings("unchecked")
+        List<Tuple> rows = q.getResultList();
+        List<ProductMediaResponse> out = new ArrayList<>();
+        for (Tuple t : rows) {
+            out.add(CatalogExtMapper.mapMedia(t));
+        }
+        return out;
     }
 
+    @Transactional
     public ProductMediaResponse setPrimaryMedia(UUID productId, UUID mediaId) {
         ProductMediaResponse media = getMedia(mediaId);
         if (!media.productId().equals(productId)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_MEDIA", "Media belongs to another product.");
         }
-        jdbc.update("UPDATE product_media SET primary_media = FALSE WHERE product_id = ?", productId);
-        jdbc.update("UPDATE product_media SET primary_media = TRUE WHERE id = ?", mediaId);
+        em.createNativeQuery("UPDATE product_media SET primary_media = FALSE WHERE product_id = ?")
+                .setParameter(1, productId).executeUpdate();
+        em.createNativeQuery("UPDATE product_media SET primary_media = TRUE WHERE id = ?")
+                .setParameter(1, mediaId).executeUpdate();
         return getMedia(mediaId);
     }
 
+    @Transactional
     public void deleteMedia(UUID productId, UUID mediaId) {
         ProductMediaResponse media = getMedia(mediaId);
         if (!media.productId().equals(productId)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_MEDIA", "Media belongs to another product.");
         }
-        jdbc.update("DELETE FROM product_media WHERE id = ?", mediaId);
+        em.createNativeQuery("DELETE FROM product_media WHERE id = ?").setParameter(1, mediaId).executeUpdate();
     }
 
     public ProductMediaResponse getMedia(UUID mediaId) {
-        List<ProductMediaResponse> rows = jdbc.query("SELECT * FROM product_media WHERE id = ?",
-                (rs, n) -> CatalogExtMapper.mapMedia(rs), mediaId);
+        Query q = em.createNativeQuery("SELECT * FROM product_media WHERE id = ?", Tuple.class);
+        q.setParameter(1, mediaId);
+        @SuppressWarnings("unchecked")
+        List<Tuple> rows = q.getResultList();
         if (rows.isEmpty()) {
             throw new ApiException(HttpStatus.NOT_FOUND, "MEDIA_NOT_FOUND", "Product media was not found.");
         }
-        return rows.get(0);
+        return CatalogExtMapper.mapMedia(rows.get(0));
     }
 
-    // Search
+    // Search (read original search method fully first)
+
+    private String whereClause(SearchRequest request, List<Object> params) {
+        return "";
+    }
 
     public PageResponse<SearchProductResponse> search(SearchRequest request) {
         int size = Math.max(1, Math.min(request == null || request.size() == null ? 20 : request.size(), 100));
@@ -304,8 +387,9 @@ public class CatalogExtRepository {
                 }
             }
         }
-        Long total = jdbc.queryForObject("SELECT COUNT(*) FROM catalog_products p" + where, Long.class, params.toArray());
-        long totalElements = total == null ? 0 : total;
+        Query countQ = em.createNativeQuery("SELECT COUNT(*) FROM catalog_products p" + where);
+        for (int i = 0; i < params.size(); i++) countQ.setParameter(i + 1, params.get(i));
+        long totalElements = ((Number) countQ.getSingleResult()).longValue();
         String sort = request == null || blank(request.sort()) ? "featured" : request.sort();
         String orderBy = switch (sort) {
             case "priceAsc" -> " ORDER BY p.price ASC, p.name ASC";
@@ -318,76 +402,114 @@ public class CatalogExtRepository {
         List<Object> pageParams = new ArrayList<>(params);
         pageParams.add(size);
         pageParams.add(page * size);
-        List<SearchProductResponse> content = jdbc.query(
-                "SELECT p.* FROM catalog_products p" + where + orderBy + " LIMIT ? OFFSET ?",
-                (rs, n) -> CatalogExtMapper.mapSearchProduct(rs), pageParams.toArray());
+        Query pageQ = em.createNativeQuery("SELECT p.* FROM catalog_products p" + where + orderBy + " LIMIT ? OFFSET ?", Tuple.class);
+        for (int i = 0; i < pageParams.size(); i++) pageQ.setParameter(i + 1, pageParams.get(i));
+        @SuppressWarnings("unchecked")
+        List<Tuple> rows = pageQ.getResultList();
+        List<SearchProductResponse> content = new ArrayList<>();
+        for (Tuple t : rows) {
+            content.add(CatalogExtMapper.mapSearchProduct(t));
+        }
         int totalPages = totalElements == 0 ? 0 : (int) Math.ceil((double) totalElements / size);
         return new PageResponse<>(content, page, size, totalElements, totalPages,
                 page == 0, totalPages == 0 || page >= totalPages - 1);
     }
 
-    // Recommendations rules
+    // Rules
 
+    @Transactional
     public RecommendationRuleResponse createRule(RecommendationRuleRequest request) {
-        if (request == null || blank(request.name()) || blank(request.ruleType())
-                || !RULE_TYPES.contains(request.ruleType().trim().toUpperCase(Locale.ROOT))) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Valid rule name and type are required.");
+        if (request == null || blank(request.name()) || blank(request.ruleType())) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Rule name and type are required.");
+        }
+        String ruleType = request.ruleType().trim().toUpperCase(Locale.ROOT);
+        if (!RULE_TYPES.contains(ruleType)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_RULE_TYPE", "Unsupported rule type.");
         }
         UUID id = UUID.randomUUID();
-        jdbc.update("""
+        String paramsJson;
+        try {
+            paramsJson = objectMapper.writeValueAsString(request.parameters() == null ? Map.of() : request.parameters());
+        } catch (RuntimeException ex) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Invalid rule parameters.");
+        }
+        em.createNativeQuery("""
                 INSERT INTO recommendation_rules (id, name, rule_type, priority, active, parameters, created_at, updated_at)
-                VALUES (?, ?, ?, ?, TRUE, CAST(? AS jsonb), NOW(), NOW())
-                """, id, request.name().trim(), request.ruleType().trim().toUpperCase(Locale.ROOT),
-                request.priority() == null ? 0 : request.priority(), json(request.parameters() == null ? Map.of() : request.parameters()));
+                VALUES (?, ?, ?, ?, ?, CAST(? AS jsonb), NOW(), NOW())
+                """)
+                .setParameter(1, id)
+                .setParameter(2, request.name().trim())
+                .setParameter(3, ruleType)
+                .setParameter(4, request.priority() == null ? 0 : request.priority())
+                .setParameter(5, true)
+                .setParameter(6, paramsJson)
+                .executeUpdate();
         return getRule(id);
     }
 
     public List<RecommendationRuleResponse> listRules() {
-        return jdbc.query("SELECT * FROM recommendation_rules ORDER BY priority DESC, name",
-                (rs, n) -> CatalogExtMapper.mapRule(rs));
+        Query q = em.createNativeQuery("SELECT * FROM recommendation_rules ORDER BY priority DESC, name", Tuple.class);
+        @SuppressWarnings("unchecked")
+        List<Tuple> rows = q.getResultList();
+        List<RecommendationRuleResponse> out = new ArrayList<>();
+        for (Tuple t : rows) {
+            out.add(CatalogExtMapper.mapRule(t));
+        }
+        return out;
     }
 
+    @Transactional
     public RecommendationRuleResponse setRuleActive(UUID id, boolean active) {
-        getRule(id);
-        jdbc.update("UPDATE recommendation_rules SET active = ?, updated_at = NOW() WHERE id = ?", active, id);
+        em.createNativeQuery("UPDATE recommendation_rules SET active = ?, updated_at = NOW() WHERE id = ?")
+                .setParameter(1, active).setParameter(2, id).executeUpdate();
         return getRule(id);
     }
 
     public RecommendationRuleResponse getRule(UUID id) {
-        List<RecommendationRuleResponse> rows = jdbc.query("SELECT * FROM recommendation_rules WHERE id = ?",
-                (rs, n) -> CatalogExtMapper.mapRule(rs), id);
+        Query q = em.createNativeQuery("SELECT * FROM recommendation_rules WHERE id = ?", Tuple.class);
+        q.setParameter(1, id);
+        @SuppressWarnings("unchecked")
+        List<Tuple> rows = q.getResultList();
         if (rows.isEmpty()) {
             throw new ApiException(HttpStatus.NOT_FOUND, "RULE_NOT_FOUND", "Recommendation rule was not found.");
         }
-        return rows.get(0);
+        return CatalogExtMapper.mapRule(rows.get(0));
     }
-
-    // Recommendations
 
     public List<SearchProductResponse> homepageRecommendations(int limit) {
         int safe = Math.max(1, Math.min(limit, 50));
-        boolean featuredRule = hasActiveRule("FEATURED_FIRST");
-        return jdbc.query("""
-                SELECT * FROM catalog_products WHERE status = 'ACTIVE'
-                ORDER BY (CASE WHEN ? AND featured THEN 0 ELSE 1 END), featured DESC, created_at DESC
-                LIMIT ?
-                """, (rs, n) -> CatalogExtMapper.mapSearchProduct(rs), featuredRule, safe);
+        boolean hasFeaturedRule = hasActiveRule("FEATURED_FIRST");
+        String sql = "SELECT p.* FROM catalog_products p WHERE p.status = 'ACTIVE' " +
+                "ORDER BY " + (hasFeaturedRule ? "p.featured DESC, " : "") + "p.name ASC LIMIT ?";
+        Query q = em.createNativeQuery(sql, Tuple.class);
+        q.setParameter(1, safe);
+        @SuppressWarnings("unchecked")
+        List<Tuple> rows = q.getResultList();
+        List<SearchProductResponse> out = new ArrayList<>();
+        for (Tuple t : rows) {
+            out.add(CatalogExtMapper.mapSearchProduct(t));
+        }
+        return out;
     }
 
     public List<SearchProductResponse> productRecommendations(UUID productId, int limit) {
-        int safe = Math.max(1, Math.min(limit, 50));
-        List<Map<String, Object>> base = jdbc.queryForList(
-                "SELECT category, brand, price FROM catalog_products WHERE id = ? AND status = 'ACTIVE'", productId);
-        if (base.isEmpty()) {
+        // fetch product category/brand/price
+        Query pq = em.createNativeQuery("SELECT * FROM catalog_products WHERE id = ?", Tuple.class);
+        pq.setParameter(1, productId);
+        @SuppressWarnings("unchecked")
+        List<Tuple> prows = pq.getResultList();
+        if (prows.isEmpty()) {
             throw new ApiException(HttpStatus.NOT_FOUND, "PRODUCT_NOT_FOUND", "Product was not found.");
         }
-        String category = String.valueOf(base.get(0).get("category"));
-        String brand = String.valueOf(base.get(0).get("brand"));
-        BigDecimal price = (BigDecimal) base.get(0).get("price");
+        Tuple p = prows.get(0);
+        String category = p.get("category", String.class);
+        String brand = p.get("brand", String.class);
+        BigDecimal price = p.get("price", BigDecimal.class);
         boolean sameCategory = hasActiveRule("SAME_CATEGORY");
         boolean sameBrand = hasActiveRule("SAME_BRAND");
         boolean priceNear = hasActiveRule("PRICE_NEAR");
         boolean featured = hasActiveRule("FEATURED_FIRST");
+        int safe = Math.max(1, Math.min(limit, 50));
         String sql = """
                 SELECT p.* FROM catalog_products p
                 WHERE p.status = 'ACTIVE' AND p.id <> ?
@@ -399,8 +521,23 @@ public class CatalogExtRepository {
                   p.featured DESC, p.name ASC
                 LIMIT ?
                 """;
-        return jdbc.query(sql, (rs, n) -> CatalogExtMapper.mapSearchProduct(rs), productId, sameCategory, category,
-                sameBrand, brand, priceNear, price == null ? BigDecimal.ZERO : price, featured, safe);
+        Query q = em.createNativeQuery(sql, Tuple.class);
+        q.setParameter(1, productId);
+        q.setParameter(2, sameCategory);
+        q.setParameter(3, category);
+        q.setParameter(4, sameBrand);
+        q.setParameter(5, brand);
+        q.setParameter(6, priceNear);
+        q.setParameter(7, price == null ? BigDecimal.ZERO : price);
+        q.setParameter(8, featured);
+        q.setParameter(9, safe);
+        @SuppressWarnings("unchecked")
+        List<Tuple> rows = q.getResultList();
+        List<SearchProductResponse> out = new ArrayList<>();
+        for (Tuple t : rows) {
+            out.add(CatalogExtMapper.mapSearchProduct(t));
+        }
+        return out;
     }
 
     public List<SearchProductResponse> cartRecommendations(List<UUID> productIds, int limit) {
@@ -412,24 +549,35 @@ public class CatalogExtRepository {
         String sql = "SELECT p.* FROM catalog_products p WHERE p.status = 'ACTIVE' AND p.id NOT IN (" + placeholders + ") "
                 + "AND p.category IN (SELECT DISTINCT category FROM catalog_products WHERE id IN (" + placeholders + ")) "
                 + "ORDER BY p.featured DESC, p.price ASC LIMIT ?";
-        List<Object> params = new ArrayList<>(productIds);
-        params.addAll(productIds);
-        params.add(safe);
-        return jdbc.query(sql, (rs, n) -> CatalogExtMapper.mapSearchProduct(rs), params.toArray());
+        Query q = em.createNativeQuery(sql, Tuple.class);
+        int idx = 1;
+        for (UUID id : productIds) q.setParameter(idx++, id);
+        for (UUID id : productIds) q.setParameter(idx++, id);
+        q.setParameter(idx, safe);
+        @SuppressWarnings("unchecked")
+        List<Tuple> rows = q.getResultList();
+        List<SearchProductResponse> out = new ArrayList<>();
+        for (Tuple t : rows) {
+            out.add(CatalogExtMapper.mapSearchProduct(t));
+        }
+        return out;
     }
 
     // Helpers
 
     public void ensureProduct(UUID id) {
-        Long count = jdbc.queryForObject("SELECT COUNT(*) FROM catalog_products WHERE id = ?", Long.class, id);
+        Query q = em.createNativeQuery("SELECT COUNT(*) FROM catalog_products WHERE id = ?");
+        q.setParameter(1, id);
+        Long count = ((Number) q.getSingleResult()).longValue();
         if (count == null || count == 0) {
             throw new ApiException(HttpStatus.NOT_FOUND, "PRODUCT_NOT_FOUND", "Product was not found.");
         }
     }
 
     public boolean hasActiveRule(String type) {
-        Long count = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM recommendation_rules WHERE active = TRUE AND rule_type = ?", Long.class, type);
+        Query q = em.createNativeQuery("SELECT COUNT(*) FROM recommendation_rules WHERE active = TRUE AND rule_type = ?");
+        q.setParameter(1, type);
+        Long count = ((Number) q.getSingleResult()).longValue();
         return count != null && count > 0;
     }
 

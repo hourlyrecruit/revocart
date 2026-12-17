@@ -4,7 +4,6 @@ import com.revocart.operations.dto.request.CollectRequest;
 import com.revocart.operations.dto.request.CompleteInspectionRequest;
 import com.revocart.operations.dto.request.MessageRequest;
 import com.revocart.operations.dto.request.NotesRequest;
-import com.revocart.operations.dto.request.OfferRequest;
 import com.revocart.operations.dto.request.RecordPaymentRequest;
 import com.revocart.operations.dto.request.ScheduleRequest;
 import com.revocart.operations.dto.request.StartInspectionRequest;
@@ -14,7 +13,6 @@ import com.revocart.operations.dto.response.AdminSummary;
 import com.revocart.operations.dto.response.AttachmentDownload;
 import com.revocart.operations.dto.response.AttachmentResponse;
 import com.revocart.operations.dto.response.PageResponse;
-
 import com.revocart.operations.service.AcquisitionReportService;
 import com.revocart.operations.service.SellingRequestService;
 import org.springframework.http.ContentDisposition;
@@ -35,7 +33,6 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
-
 import java.time.LocalDate;
 import java.util.UUID;
 

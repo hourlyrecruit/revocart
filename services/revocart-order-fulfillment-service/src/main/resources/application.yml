@@ -40,6 +40,17 @@ revocart:
     inventory-url: ${REVOCART_INVENTORY_URL:http://localhost:8084}
     payment-url: ${REVOCART_PAYMENT_URL:http://localhost:8087}
     pricing-url: ${REVOCART_PRICING_URL:http://localhost:8085}
+  orderfulfillment:
+    outbox:
+      relay-enabled: ${REVOCART_OUTBOX_RELAY_ENABLED:true}
+      poll-interval-ms: ${REVOCART_OUTBOX_POLL_INTERVAL_MS:5000}
+      batch-size: ${REVOCART_OUTBOX_BATCH_SIZE:50}
+      initial-retry-delay-ms: ${REVOCART_OUTBOX_INITIAL_RETRY_DELAY_MS:5000}
+      backoff-multiplier: ${REVOCART_OUTBOX_BACKOFF_MULTIPLIER:2.0}
+      max-retry-delay-ms: ${REVOCART_OUTBOX_MAX_RETRY_DELAY_MS:300000}
+      retry-jitter: ${REVOCART_OUTBOX_RETRY_JITTER:0.2}
+      max-attempts: ${REVOCART_OUTBOX_MAX_ATTEMPTS:5}
+      claim-timeout-ms: ${REVOCART_OUTBOX_CLAIM_TIMEOUT_MS:300000}
   http:
     connect-timeout-ms: ${REVOCART_HTTP_CONNECT_TIMEOUT_MS:3000}
     read-timeout-ms: ${REVOCART_HTTP_READ_TIMEOUT_MS:8000}

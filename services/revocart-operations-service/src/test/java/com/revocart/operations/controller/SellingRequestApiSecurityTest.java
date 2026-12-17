@@ -1,7 +1,9 @@
 package com.revocart.operations.controller;
 
+import com.revocart.operations.dto.response.PageResponse;
 import com.revocart.operations.exception.GlobalExceptionHandler;
 import com.revocart.operations.security.SecurityConfig;
+import com.revocart.operations.service.AcquisitionReportService;
 import com.revocart.operations.service.SellingRequestService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -42,6 +44,9 @@ class SellingRequestApiSecurityTest {
     private SellingRequestService sellingRequestService;
 
     @MockitoBean
+    private AcquisitionReportService acquisitionReportService;
+
+    @MockitoBean
     private JwtDecoder jwtDecoder;
 
     @Test
@@ -68,7 +73,7 @@ class SellingRequestApiSecurityTest {
     void buyerListsOnlyOwnSellingRequests() throws Exception {
         UUID buyerId = UUID.randomUUID();
         when(sellingRequestService.listOwn(eq(buyerId), any(), any(), anyInt(), anyInt()))
-                .thenReturn(new SellingRequestService.PageResponse<>(
+                .thenReturn(new PageResponse<>(
                         List.of(), 0, 10, 0, 0, true, true));
 
         mockMvc.perform(get("/api/v1/selling-requests")
@@ -80,7 +85,7 @@ class SellingRequestApiSecurityTest {
     @Test
     void adminCanListAcquisitionRequests() throws Exception {
         when(sellingRequestService.listAdmin(any(), any(), any(), any(), any(), anyInt(), anyInt()))
-                .thenReturn(new SellingRequestService.PageResponse<>(
+                .thenReturn(new PageResponse<>(
                         List.of(), 0, 20, 0, 0, true, true));
 
         mockMvc.perform(get("/api/v1/admin/selling-requests")

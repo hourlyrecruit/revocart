@@ -35,6 +35,11 @@ spring:
       port: ${REDIS_PORT:6379}
 
 revocart:
+  services:
+    notification-url: ${REVOCART_SUPPORT_URL:http://localhost:8089}
+  http:
+    connect-timeout-ms: ${REVOCART_HTTP_CONNECT_TIMEOUT_MS:3000}
+    read-timeout-ms: ${REVOCART_HTTP_READ_TIMEOUT_MS:8000}
   identity:
     jwt:
       issuer: ${REVOCART_JWT_ISSUER:https://auth.local.revocart.internal}

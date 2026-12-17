@@ -11,13 +11,13 @@ import com.revocart.supportnotification.dto.response.TicketSummary;
 import com.revocart.supportnotification.service.NotificationService;
 
 import com.revocart.supportnotification.exception.ApiException;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.Query;
+import jakarta.persistence.Tuple;
 import org.springframework.http.HttpStatus;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.sql.ResultSet;
-import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -37,11 +37,11 @@ public class SupportRepository {
     private static final Set<String> STATUSES = Set.of("OPEN", "IN_PROGRESS", "RESOLVED", "CLOSED");
     private static final Set<String> CATEGORIES = Set.of("ORDER", "PAYMENT", "SELLING", "ACCOUNT", "PRODUCT", "OTHER");
 
-    private final JdbcTemplate jdbc;
+    private final EntityManager em;
     private final NotificationService notificationService;
 
-    public SupportRepository(JdbcTemplate jdbc, NotificationService notificationService) {
-        this.jdbc = jdbc;
+    public SupportRepository(EntityManager em, NotificationService notificationService) {
+        this.em = em;
         this.notificationService = notificationService;
     }
 
@@ -62,15 +62,20 @@ public class SupportRepository {
         UUID id = UUID.randomUUID();
         String reference = "RC-SUP-" + LocalDate.now().format(DATE_FMT) + "-"
                 + UUID.randomUUID().toString().substring(0, 6).toUpperCase(Locale.ROOT);
-        jdbc.update("""
+        em.createNativeQuery("""
                 INSERT INTO support_tickets (id, ticket_reference, user_id, subject, category, description,
                     status, created_at, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, 'OPEN', NOW(), NOW())
-                """, id, reference, userId, request.subject().trim(), category, request.description().trim());
-        jdbc.update("""
+                """)
+                .setParameter(1, id).setParameter(2, reference).setParameter(3, userId)
+                .setParameter(4, request.subject().trim()).setParameter(5, category)
+                .setParameter(6, request.description().trim()).executeUpdate();
+        em.createNativeQuery("""
                 INSERT INTO support_ticket_messages (id, ticket_id, author_id, author_role, message, internal, created_at)
                 VALUES (?, ?, ?, 'BUYER', ?, FALSE, NOW())
-                """, UUID.randomUUID(), id, userId, request.description().trim());
+                """)
+                .setParameter(1, UUID.randomUUID()).setParameter(2, id).setParameter(3, userId)
+                .setParameter(4, request.description().trim()).executeUpdate();
         return getOwn(userId, id);
     }
 
@@ -101,7 +106,8 @@ public class SupportRepository {
             throw new ApiException(HttpStatus.CONFLICT, "TICKET_CLOSED", "This ticket is already resolved or closed.");
         }
         insertMessage(id, userId, "BUYER", message.trim(), false);
-        jdbc.update("UPDATE support_tickets SET updated_at = NOW(), status = CASE WHEN status = 'OPEN' THEN 'OPEN' ELSE status END WHERE id = ?", id);
+        em.createNativeQuery("UPDATE support_tickets SET updated_at = NOW(), status = CASE WHEN status = 'OPEN' THEN 'OPEN' ELSE status END WHERE id = ?")
+                .setParameter(1, id).executeUpdate();
         return loadDetail(loadRow(id), false);
     }
 
@@ -127,11 +133,12 @@ public class SupportRepository {
             throw new ApiException(HttpStatus.CONFLICT, "INVALID_TICKET_TRANSITION",
                     "Move the ticket to IN_PROGRESS or RESOLVED before closing it.");
         }
-        jdbc.update("""
+        em.createNativeQuery("""
                 UPDATE support_tickets SET status = ?, updated_at = NOW(),
                     resolved_at = CASE WHEN ? IN ('RESOLVED', 'CLOSED') THEN COALESCE(resolved_at, NOW()) ELSE NULL END
                 WHERE id = ?
-                """, target, target, id);
+                """)
+                .setParameter(1, target).setParameter(2, target).setParameter(3, id).executeUpdate();
         if (note != null && !note.isBlank()) {
             insertMessage(id, actorId, "ADMIN", note.trim(), target.equals("CLOSED") || target.equals("RESOLVED"));
         }
@@ -152,9 +159,11 @@ public class SupportRepository {
         }
         insertMessage(id, actorId, "ADMIN", message.trim(), internal);
         if (!internal && "OPEN".equals(row.status())) {
-            jdbc.update("UPDATE support_tickets SET status = 'IN_PROGRESS', updated_at = NOW() WHERE id = ?", id);
+            em.createNativeQuery("UPDATE support_tickets SET status = 'IN_PROGRESS', updated_at = NOW() WHERE id = ?")
+                    .setParameter(1, id).executeUpdate();
         } else {
-            jdbc.update("UPDATE support_tickets SET updated_at = NOW() WHERE id = ?", id);
+            em.createNativeQuery("UPDATE support_tickets SET updated_at = NOW() WHERE id = ?")
+                    .setParameter(1, id).executeUpdate();
         }
         if (!internal) {
             notificationService.createInternal(new CreateNotificationRequest(
@@ -166,9 +175,9 @@ public class SupportRepository {
 
     @Transactional(readOnly = true)
     public Map<String, Object> stats() {
-        Long total = jdbc.queryForObject("SELECT COUNT(*) FROM support_tickets", Long.class);
-        Long open = jdbc.queryForObject("SELECT COUNT(*) FROM support_tickets WHERE status IN ('OPEN', 'IN_PROGRESS')", Long.class);
-        Long resolved = jdbc.queryForObject("SELECT COUNT(*) FROM support_tickets WHERE status IN ('RESOLVED', 'CLOSED')", Long.class);
+        Long total = singleLong("SELECT COUNT(*) FROM support_tickets");
+        Long open = singleLong("SELECT COUNT(*) FROM support_tickets WHERE status IN ('OPEN', 'IN_PROGRESS')");
+        Long resolved = singleLong("SELECT COUNT(*) FROM support_tickets WHERE status IN ('RESOLVED', 'CLOSED')");
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("totalTickets", total == null ? 0 : total);
         result.put("openTickets", open == null ? 0 : open);
@@ -196,20 +205,23 @@ public class SupportRepository {
             params.add(like);
             params.add(like);
         }
-        Long total = jdbc.queryForObject("SELECT COUNT(*) FROM support_tickets" + where, Long.class, params.toArray());
+        Long total = singleLong("SELECT COUNT(*) FROM support_tickets" + where, params.toArray());
         long totalElements = total == null ? 0 : total;
         List<Object> pageParams = new ArrayList<>(params);
         pageParams.add(safeSize);
         pageParams.add(safePage * safeSize);
-        List<TicketSummary> content = jdbc.query(
+        List<Tuple> rows = queryTuples(
                 "SELECT * FROM support_tickets" + where + " ORDER BY created_at DESC LIMIT ? OFFSET ?",
-                (rs, n) -> new TicketSummary(
-                        rs.getObject("id", UUID.class), rs.getString("ticket_reference"),
-                        rs.getObject("user_id", UUID.class), rs.getString("subject"),
-                        rs.getString("category"), rs.getString("description"), rs.getString("status"),
-                        toInstant(rs.getTimestamp("created_at")), toInstant(rs.getTimestamp("updated_at")),
-                        toInstant(rs.getTimestamp("resolved_at"))),
                 pageParams.toArray());
+        List<TicketSummary> content = new ArrayList<>();
+        for (Tuple t : rows) {
+            content.add(new TicketSummary(
+                    t.get("id", UUID.class), t.get("ticket_reference", String.class),
+                    t.get("user_id", UUID.class), t.get("subject", String.class),
+                    t.get("category", String.class), t.get("description", String.class),
+                    t.get("status", String.class), toInstant(t.get("created_at")),
+                    toInstant(t.get("updated_at")), toInstant(t.get("resolved_at"))));
+        }
         int totalPages = totalElements == 0 ? 0 : (int) Math.ceil((double) totalElements / safeSize);
         return new PageResponse<>(content, safePage, safeSize, totalElements, totalPages,
                 safePage == 0, totalPages == 0 || safePage >= totalPages - 1);
@@ -218,41 +230,61 @@ public class SupportRepository {
     private TicketDetail loadDetail(TicketRow row, boolean includeInternal) {
         String sql = "SELECT * FROM support_ticket_messages WHERE ticket_id = ?"
                 + (includeInternal ? "" : " AND internal = FALSE") + " ORDER BY created_at ASC";
-        List<MessageResponse> messages = jdbc.query(sql, (rs, n) -> new MessageResponse(
-                rs.getObject("id", UUID.class), rs.getObject("author_id", UUID.class),
-                rs.getString("author_role"), rs.getString("message"), rs.getBoolean("internal"),
-                toInstant(rs.getTimestamp("created_at"))), row.id());
+        List<Tuple> rows = queryTuples(sql, row.id());
+        List<MessageResponse> messages = new ArrayList<>();
+        for (Tuple t : rows) {
+            messages.add(new MessageResponse(
+                    t.get("id", UUID.class), t.get("author_id", UUID.class),
+                    t.get("author_role", String.class), t.get("message", String.class),
+                    Boolean.TRUE.equals(t.get("internal")), toInstant(t.get("created_at"))));
+        }
         return new TicketDetail(row.id(), row.ticketReference(), row.userId(), row.subject(), row.category(),
                 row.description(), row.status(), row.createdAt(), row.updatedAt(), row.resolvedAt(), messages);
     }
 
     private TicketRow loadRow(UUID id) {
-        List<TicketRow> rows = jdbc.query("SELECT * FROM support_tickets WHERE id = ?",
-                (rs, n) -> new TicketRow(
-                        rs.getObject("id", UUID.class), rs.getString("ticket_reference"),
-                        rs.getObject("user_id", UUID.class), rs.getString("subject"),
-                        rs.getString("category"), rs.getString("description"), rs.getString("status"),
-                        toInstant(rs.getTimestamp("created_at")), toInstant(rs.getTimestamp("updated_at")),
-                        toInstant(rs.getTimestamp("resolved_at"))), id);
+        List<Tuple> rows = queryTuples("SELECT * FROM support_tickets WHERE id = ?", id);
         if (rows.isEmpty()) {
             throw new ApiException(HttpStatus.NOT_FOUND, "TICKET_NOT_FOUND", "Support ticket was not found.");
         }
-        return rows.get(0);
+        Tuple t = rows.get(0);
+        return new TicketRow(
+                t.get("id", UUID.class), t.get("ticket_reference", String.class),
+                t.get("user_id", UUID.class), t.get("subject", String.class),
+                t.get("category", String.class), t.get("description", String.class),
+                t.get("status", String.class), toInstant(t.get("created_at")),
+                toInstant(t.get("updated_at")), toInstant(t.get("resolved_at")));
     }
 
     private void insertMessage(UUID ticketId, UUID authorId, String role, String message, boolean internal) {
-        jdbc.update("""
+        em.createNativeQuery("""
                 INSERT INTO support_ticket_messages (id, ticket_id, author_id, author_role, message, internal, created_at)
                 VALUES (?, ?, ?, ?, ?, ?, NOW())
-                """, UUID.randomUUID(), ticketId, authorId, role, message, internal);
+                """)
+                .setParameter(1, UUID.randomUUID()).setParameter(2, ticketId).setParameter(3, authorId)
+                .setParameter(4, role).setParameter(5, message).setParameter(6, internal).executeUpdate();
     }
 
-    private Instant toInstant(Timestamp timestamp) {
-        return timestamp == null ? null : timestamp.toInstant();
+    private Instant toInstant(Object value) {
+        if (value == null) return null;
+        if (value instanceof Instant i) return i;
+        if (value instanceof Timestamp ts) return ts.toInstant();
+        if (value instanceof java.time.OffsetDateTime odt) return odt.toInstant();
+        return null;
     }
 
-    private String blankToNull(String value) {
-        return value == null || value.isBlank() ? null : value.trim();
+    private long singleLong(String sql, Object... params) {
+        Query q = em.createNativeQuery(sql);
+        for (int i = 0; i < params.length; i++) q.setParameter(i + 1, params[i]);
+        Object c = q.getSingleResult();
+        return c == null ? 0L : ((Number) c).longValue();
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<Tuple> queryTuples(String sql, Object... params) {
+        Query q = em.createNativeQuery(sql, Tuple.class);
+        for (int i = 0; i < params.length; i++) q.setParameter(i + 1, params[i]);
+        return q.getResultList();
     }
 
     private record TicketRow(UUID id, String ticketReference, UUID userId, String subject, String category,

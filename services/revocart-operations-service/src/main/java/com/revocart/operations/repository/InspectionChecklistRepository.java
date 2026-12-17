@@ -6,21 +6,18 @@ import com.revocart.operations.dto.response.ChecklistItemResponse;
 import com.revocart.operations.dto.response.ChecklistResponse;
 import com.revocart.operations.dto.response.InspectionResponse;
 import com.revocart.operations.dto.response.InspectionSubmission;
-
-
 import com.revocart.operations.exception.ApiException;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.Query;
+import jakarta.persistence.Tuple;
 import org.springframework.http.HttpStatus;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
 
-import java.sql.ResultSet;
-import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -33,12 +30,15 @@ public class InspectionChecklistRepository {
     private static final Set<String> RESPONSE_TYPES = Set.of("BOOLEAN", "TEXT", "NUMBER", "SELECT");
     private static final Set<String> OUTCOMES = Set.of("PASSED", "FAILED", "NEEDS_FURTHER_REVIEW");
 
-    private final JdbcTemplate jdbc;
+    private final EntityManager em;
     private final ObjectMapper objectMapper;
+    private final SellingRequestJpaRepository sellingRequestRepository;
 
-    public InspectionChecklistRepository(JdbcTemplate jdbc, ObjectMapper objectMapper) {
-        this.jdbc = jdbc;
+    public InspectionChecklistRepository(EntityManager em, ObjectMapper objectMapper,
+                                        SellingRequestJpaRepository sellingRequestRepository) {
+        this.em = em;
         this.objectMapper = objectMapper;
+        this.sellingRequestRepository = sellingRequestRepository;
     }
 
     @Transactional
@@ -48,15 +48,16 @@ public class InspectionChecklistRepository {
             throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED",
                     "Category, checklist name and at least one item are required.");
         }
-        Integer current = jdbc.queryForObject(
-                "SELECT COALESCE(MAX(version), 0) FROM inspection_checklists WHERE category_id = ?",
-                Integer.class, request.categoryId());
+        Integer current = singleInt("SELECT COALESCE(MAX(version), 0) FROM inspection_checklists WHERE category_id = ?",
+                request.categoryId());
         int version = (current == null ? 0 : current) + 1;
         UUID id = UUID.randomUUID();
-        jdbc.update("""
+        em.createNativeQuery("""
                 INSERT INTO inspection_checklists (id, category_id, version, name, active, created_by, created_at)
                 VALUES (?, ?, ?, ?, TRUE, ?, NOW())
-                """, id, request.categoryId(), version, request.name().trim(), actorId);
+                """)
+                .setParameter(1, id).setParameter(2, request.categoryId()).setParameter(3, version)
+                .setParameter(4, request.name().trim()).setParameter(5, actorId).executeUpdate();
         Set<String> keys = new java.util.HashSet<>();
         int order = 0;
         for (ChecklistItemRequest item : request.items()) {
@@ -79,13 +80,17 @@ public class InspectionChecklistRepository {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED",
                         "SELECT checklist items require options.");
             }
-            jdbc.update("""
+            em.createNativeQuery("""
                     INSERT INTO inspection_checklist_items (id, checklist_id, item_key, label, description,
                         response_type, options, required, display_order)
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """, UUID.randomUUID(), id, key, item.label().trim(), blankToNull(item.description()),
-                    type, item.options() == null ? null : toJson(item.options()),
-                    item.required() == null || item.required(), item.displayOrder() == null ? order : item.displayOrder());
+                    """)
+                    .setParameter(1, UUID.randomUUID()).setParameter(2, id).setParameter(3, key)
+                    .setParameter(4, item.label().trim()).setParameter(5, blankToNull(item.description()))
+                    .setParameter(6, type).setParameter(7, item.options() == null ? null : toJson(item.options()))
+                    .setParameter(8, item.required() == null || item.required())
+                    .setParameter(9, item.displayOrder() == null ? order : item.displayOrder())
+                    .executeUpdate();
             order++;
         }
         return getChecklist(id);
@@ -94,42 +99,47 @@ public class InspectionChecklistRepository {
     @Transactional
     public ChecklistResponse setChecklistActive(UUID actorId, UUID checklistId, boolean active) {
         getChecklist(checklistId);
-        jdbc.update("UPDATE inspection_checklists SET active = ? WHERE id = ?", active, checklistId);
+        em.createNativeQuery("UPDATE inspection_checklists SET active = ? WHERE id = ?")
+                .setParameter(1, active).setParameter(2, checklistId).executeUpdate();
         return getChecklist(checklistId);
     }
 
     @Transactional(readOnly = true)
     public List<ChecklistResponse> listChecklists(UUID categoryId) {
+        List<Tuple> rows;
         if (categoryId != null) {
-            return jdbc.query("""
-                    SELECT * FROM inspection_checklists WHERE category_id = ? ORDER BY version DESC
-                    """, (rs, n) -> mapChecklist(rs), categoryId).stream().map(this::withItems).toList();
+            rows = queryTuples("SELECT * FROM inspection_checklists WHERE category_id = ? ORDER BY version DESC", categoryId);
+        } else {
+            rows = queryTuples("SELECT * FROM inspection_checklists ORDER BY category_id, version DESC");
         }
-        return jdbc.query("SELECT * FROM inspection_checklists ORDER BY category_id, version DESC",
-                (rs, n) -> mapChecklist(rs)).stream().map(this::withItems).toList();
+        List<ChecklistResponse> result = new ArrayList<>();
+        for (Tuple t : rows) {
+            ChecklistResponse base = mapChecklist(t);
+            result.add(withItems(base));
+        }
+        return result;
     }
 
     @Transactional(readOnly = true)
     public ChecklistResponse getChecklist(UUID checklistId) {
-        List<ChecklistResponse> rows = jdbc.query("SELECT * FROM inspection_checklists WHERE id = ?",
-                (rs, n) -> mapChecklist(rs), checklistId);
+        List<Tuple> rows = queryTuples("SELECT * FROM inspection_checklists WHERE id = ?", checklistId);
         if (rows.isEmpty()) {
             throw new ApiException(HttpStatus.NOT_FOUND, "CHECKLIST_NOT_FOUND", "Inspection checklist was not found.");
         }
-        return withItems(rows.get(0));
+        return withItems(mapChecklist(rows.get(0)));
     }
 
     @Transactional(readOnly = true)
     public ChecklistResponse getActiveChecklist(UUID categoryId) {
-        List<ChecklistResponse> rows = jdbc.query("""
+        List<Tuple> rows = queryTuples("""
                 SELECT * FROM inspection_checklists WHERE category_id = ? AND active = TRUE
                 ORDER BY version DESC LIMIT 1
-                """, (rs, n) -> mapChecklist(rs), categoryId);
+                """, categoryId);
         if (rows.isEmpty()) {
             throw new ApiException(HttpStatus.NOT_FOUND, "CHECKLIST_NOT_FOUND",
                     "No active inspection checklist exists for this category.");
         }
-        return withItems(rows.get(0));
+        return withItems(mapChecklist(rows.get(0)));
     }
 
     @Transactional
@@ -138,9 +148,7 @@ public class InspectionChecklistRepository {
             throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED",
                     "Checklist and inspection outcome are required.");
         }
-        Long requestExists = jdbc.queryForObject("SELECT COUNT(*) FROM selling_requests WHERE id = ?",
-                Long.class, sellingRequestId);
-        if (requestExists == null || requestExists == 0) {
+        if (!sellingRequestRepository.existsById(sellingRequestId)) {
             throw new ApiException(HttpStatus.NOT_FOUND, "SELLING_REQUEST_NOT_FOUND", "Selling request was not found.");
         }
         String outcome = request.outcome().trim().toUpperCase(Locale.ROOT);
@@ -178,61 +186,72 @@ public class InspectionChecklistRepository {
         }
         UUID id = UUID.randomUUID();
         String responsesJson = toJson(responses);
-        jdbc.update("""
+        em.createNativeQuery("""
                 INSERT INTO acquisition_inspections (id, selling_request_id, checklist_id, checklist_version,
                     outcome, findings, responses, inspector_id, created_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW())
-                """, id, sellingRequestId, checklist.id(), checklist.version(), outcome,
-                blankToNull(request.findings()), responsesJson, actorId);
-        jdbc.update("""
+                """)
+                .setParameter(1, id).setParameter(2, sellingRequestId).setParameter(3, checklist.id())
+                .setParameter(4, checklist.version()).setParameter(5, outcome)
+                .setParameter(6, blankToNull(request.findings())).setParameter(7, responsesJson)
+                .setParameter(8, actorId).executeUpdate();
+        em.createNativeQuery("""
                 UPDATE selling_requests SET inspection_result = ?, inspection_findings = ?,
                     inspection_completed_at = COALESCE(inspection_completed_at, NOW()),
                     inspected_by = COALESCE(inspected_by, ?), updated_at = NOW()
                 WHERE id = ?
-                """, outcome, blankToNull(request.findings()), actorId, sellingRequestId);
+                """)
+                .setParameter(1, outcome).setParameter(2, blankToNull(request.findings()))
+                .setParameter(3, actorId).setParameter(4, sellingRequestId).executeUpdate();
         return getInspection(id);
     }
 
     @Transactional(readOnly = true)
     public List<InspectionResponse> listInspections(UUID sellingRequestId) {
-        return jdbc.query("""
-                SELECT * FROM acquisition_inspections WHERE selling_request_id = ? ORDER BY created_at DESC
-                """, (rs, n) -> mapInspection(rs), sellingRequestId);
+        List<Tuple> rows = queryTuples("SELECT * FROM acquisition_inspections WHERE selling_request_id = ? ORDER BY created_at DESC",
+                sellingRequestId);
+        List<InspectionResponse> result = new ArrayList<>();
+        for (Tuple t : rows) result.add(mapInspection(t));
+        return result;
     }
 
     @Transactional(readOnly = true)
     public InspectionResponse getInspection(UUID id) {
-        List<InspectionResponse> rows = jdbc.query("SELECT * FROM acquisition_inspections WHERE id = ?",
-                (rs, n) -> mapInspection(rs), id);
+        List<Tuple> rows = queryTuples("SELECT * FROM acquisition_inspections WHERE id = ?", id);
         if (rows.isEmpty()) {
             throw new ApiException(HttpStatus.NOT_FOUND, "INSPECTION_NOT_FOUND", "Acquisition inspection was not found.");
         }
-        return rows.get(0);
+        return mapInspection(rows.get(0));
     }
 
     private ChecklistResponse withItems(ChecklistResponse checklist) {
-        List<ChecklistItemResponse> items = jdbc.query("""
-                SELECT * FROM inspection_checklist_items WHERE checklist_id = ? ORDER BY display_order, label
-                """, (rs, n) -> new ChecklistItemResponse(rs.getObject("id", UUID.class),
-                rs.getString("item_key"), rs.getString("label"), rs.getString("description"),
-                rs.getString("response_type"), parseStringList(rs.getString("options")),
-                rs.getBoolean("required"), rs.getInt("display_order")), checklist.id());
+        List<Tuple> rows = queryTuples("SELECT * FROM inspection_checklist_items WHERE checklist_id = ? ORDER BY display_order, label",
+                checklist.id());
+        List<ChecklistItemResponse> items = new ArrayList<>();
+        for (Tuple t : rows) {
+            items.add(new ChecklistItemResponse(
+                    t.get("id", UUID.class), t.get("item_key", String.class),
+                    t.get("label", String.class), t.get("description", String.class),
+                    t.get("response_type", String.class), parseStringList(t.get("options", String.class)),
+                    Boolean.TRUE.equals(t.get("required")), ((Number) t.get("display_order")).intValue()));
+        }
         return new ChecklistResponse(checklist.id(), checklist.categoryId(), checklist.version(), checklist.name(),
                 checklist.active(), checklist.createdBy(), checklist.createdAt(), items);
     }
 
-    private ChecklistResponse mapChecklist(ResultSet rs) throws SQLException {
-        return new ChecklistResponse(rs.getObject("id", UUID.class), rs.getObject("category_id", UUID.class),
-                rs.getInt("version"), rs.getString("name"), rs.getBoolean("active"),
-                rs.getObject("created_by", UUID.class), toInstant(rs.getTimestamp("created_at")), List.of());
+    private ChecklistResponse mapChecklist(Tuple t) {
+        return new ChecklistResponse(t.get("id", UUID.class), t.get("category_id", UUID.class),
+                ((Number) t.get("version")).intValue(), t.get("name", String.class),
+                Boolean.TRUE.equals(t.get("active")), t.get("created_by", UUID.class),
+                toInstant(t.get("created_at")), List.of());
     }
 
-    private InspectionResponse mapInspection(ResultSet rs) throws SQLException {
-        return new InspectionResponse(rs.getObject("id", UUID.class),
-                rs.getObject("selling_request_id", UUID.class), rs.getObject("checklist_id", UUID.class),
-                rs.getInt("checklist_version"), rs.getString("outcome"), rs.getString("findings"),
-                parseMap(rs.getString("responses")), rs.getObject("inspector_id", UUID.class),
-                toInstant(rs.getTimestamp("created_at")));
+    private InspectionResponse mapInspection(Tuple t) {
+        return new InspectionResponse(t.get("id", UUID.class),
+                t.get("selling_request_id", UUID.class), t.get("checklist_id", UUID.class),
+                ((Number) t.get("checklist_version")).intValue(), t.get("outcome", String.class),
+                t.get("findings", String.class), parseMap(t.get("responses", String.class)),
+                t.get("inspector_id", UUID.class), toInstant(t.get("created_at")));
     }
 
     @SuppressWarnings("unchecked")
@@ -269,8 +288,12 @@ public class InspectionChecklistRepository {
         }
     }
 
-    private Instant toInstant(Timestamp timestamp) {
-        return timestamp == null ? null : timestamp.toInstant();
+    private Instant toInstant(Object value) {
+        if (value == null) return null;
+        if (value instanceof Instant i) return i;
+        if (value instanceof Timestamp ts) return ts.toInstant();
+        if (value instanceof java.time.OffsetDateTime odt) return odt.toInstant();
+        return null;
     }
 
     private String blankToNull(String value) {
@@ -281,15 +304,17 @@ public class InspectionChecklistRepository {
         return value == null || value.isBlank();
     }
 
-    
+    private int singleInt(String sql, Object... params) {
+        Query q = em.createNativeQuery(sql);
+        for (int i = 0; i < params.length; i++) q.setParameter(i + 1, params[i]);
+        Object c = q.getSingleResult();
+        return c == null ? 0 : ((Number) c).intValue();
+    }
 
-    
-
-    
-
-    
-
-    
-
-    
+    @SuppressWarnings("unchecked")
+    private List<Tuple> queryTuples(String sql, Object... params) {
+        Query q = em.createNativeQuery(sql, Tuple.class);
+        for (int i = 0; i < params.length; i++) q.setParameter(i + 1, params[i]);
+        return q.getResultList();
+    }
 }

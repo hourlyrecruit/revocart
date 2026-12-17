@@ -118,7 +118,8 @@ class AuthServiceImplTest {
                 permissionGroupService,
                 passwordHistoryRepository,
                 passwordBreachService,
-                mfaService
+                mfaService,
+                null
         );
 
         when(userAccountRepository.save(any(UserAccount.class))).thenAnswer(invocation -> {
@@ -338,7 +339,7 @@ class AuthServiceImplTest {
     void logoutCanRevokeEverySessionOfTheUser() {
         UUID userId = UUID.randomUUID();
 
-        authService.logout(userId, new LogoutRequest(null, true));
+        authService.logout(userId, null, null, new LogoutRequest(null, true));
 
         verify(refreshSessionRepository).revokeAllForUser(eq(userId), any(Instant.class));
         ArgumentCaptor<IdentityAuditLog> auditCaptor = ArgumentCaptor.forClass(IdentityAuditLog.class);

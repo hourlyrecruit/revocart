@@ -22,6 +22,7 @@ import com.revocart.identity.repository.UserAccountRepository;
 import com.revocart.identity.repository.UserMfaSecretRepository;
 import com.revocart.identity.service.MfaManagementService;
 import com.revocart.identity.service.MfaService;
+import com.revocart.identity.client.NotificationInternalClient;
 import com.revocart.identity.service.PasswordBreachService;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -51,6 +52,7 @@ public class MfaManagementServiceImpl implements MfaManagementService {
 
     private final PasswordBreachService passwordBreachService;
     private final boolean exposeCode;
+    private final NotificationInternalClient notificationClient;
 
     public MfaManagementServiceImpl(UserAccountRepository userAccountRepository,
                                     UserMfaSecretRepository userMfaSecretRepository,
@@ -60,6 +62,7 @@ public class MfaManagementServiceImpl implements MfaManagementService {
                                     MfaService mfaService,
                                     PasswordEncoder passwordEncoder,
                                     PasswordBreachService passwordBreachService,
+                                    NotificationInternalClient notificationClient,
                                     @org.springframework.beans.factory.annotation.Value(
                                             "${revocart.otp.expose-code:false}") boolean exposeCode) {
         this.userAccountRepository = userAccountRepository;
@@ -70,6 +73,7 @@ public class MfaManagementServiceImpl implements MfaManagementService {
         this.mfaService = mfaService;
         this.passwordEncoder = passwordEncoder;
         this.passwordBreachService = passwordBreachService;
+        this.notificationClient = notificationClient;
         this.exposeCode = exposeCode;
     }
 
@@ -197,9 +201,10 @@ public class MfaManagementServiceImpl implements MfaManagementService {
         challenge.setExpiresAt(expiresAt);
         otpChallengeRepository.save(challenge);
 
-        // Production delivery is pending (OD-12). Only expose the code in dev mode.
+        // Deliver the OTP via the notification adapter (email). Degrades gracefully if unavailable.
+        notificationClient.sendPasswordResetOtp(user.getId(), target, rawOtp);
         if (exposeCode) {
-            log.info("Password reset OTP for {} (dev only): {}", target, rawOtp);
+            log.debug("Password reset OTP for {} (dev only): {}", target, rawOtp);
         }
     }
 

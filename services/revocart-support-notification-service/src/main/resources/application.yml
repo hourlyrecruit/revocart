@@ -52,6 +52,21 @@ revocart:
   services:
     order-url: ${REVOCART_ORDER_URL:http://localhost:8086}
     payment-url: ${REVOCART_PAYMENT_URL:http://localhost:8087}
+  supportnotification:
+    topics:
+      notifications: ${REVOCART_NOTIFICATIONS_TOPIC:revocart.notifications.v1}
+    kafka:
+      consumer-enabled: ${REVOCART_KAFKA_CONSUMER_ENABLED:true}
+      consumer:
+        concurrency: ${REVOCART_KAFKA_CONSUMER_CONCURRENCY:1}
+      retry:
+        max-attempts: ${REVOCART_KAFKA_RETRY_MAX_ATTEMPTS:3}
+        initial-interval-ms: ${REVOCART_KAFKA_RETRY_INITIAL_INTERVAL_MS:1000}
+        multiplier: ${REVOCART_KAFKA_RETRY_MULTIPLIER:2.0}
+        max-interval-ms: ${REVOCART_KAFKA_RETRY_MAX_INTERVAL_MS:10000}
+        jitter-ms: ${REVOCART_KAFKA_RETRY_JITTER_MS:250}
+      dlt-topic: ${REVOCART_KAFKA_DLT_TOPIC:revocart.notifications.DLT}
+      dlt-publish-timeout-ms: ${REVOCART_KAFKA_DLT_PUBLISH_TIMEOUT_MS:5000}
   http:
     connect-timeout-ms: ${REVOCART_HTTP_CONNECT_TIMEOUT_MS:3000}
     read-timeout-ms: ${REVOCART_HTTP_READ_TIMEOUT_MS:8000}

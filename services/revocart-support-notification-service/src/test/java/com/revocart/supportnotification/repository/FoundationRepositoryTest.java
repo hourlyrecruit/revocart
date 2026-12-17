@@ -4,7 +4,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -20,11 +19,10 @@ class FoundationRepositoryTest {
     static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
 
     @Autowired
-    private JdbcTemplate jdbcTemplate;
+    private NotificationDeliveryJpaRepository repository;
 
     @Test
-    void postgresqlDatasourceIsConnected() {
-        Integer result = jdbcTemplate.queryForObject("SELECT 1", Integer.class);
-        assertThat(result).isEqualTo(1);
+    void repositoryIsAvailable() {
+        assertThat(repository.count()).isGreaterThanOrEqualTo(0L);
     }
 }

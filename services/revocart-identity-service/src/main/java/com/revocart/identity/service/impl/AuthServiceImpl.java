@@ -33,6 +33,7 @@ import com.revocart.identity.repository.UserPermissionRepository;
 import com.revocart.identity.repository.PasswordHistoryRepository;
 import com.revocart.identity.repository.UserRoleRepository;
 import com.revocart.identity.security.JwtTokenProvider;
+import com.revocart.identity.security.TokenRevocationService;
 import com.revocart.identity.security.PublicRole;
 import com.revocart.identity.service.AuthService;
 import com.revocart.identity.service.MfaService;
@@ -71,6 +72,7 @@ public class AuthServiceImpl implements AuthService {
     private final PasswordHistoryRepository passwordHistoryRepository;
     private final PasswordBreachService passwordBreachService;
     private final MfaService mfaService;
+    private final TokenRevocationService tokenRevocationService;
 
     public AuthServiceImpl(UserAccountRepository userAccountRepository,
                            RoleRepository roleRepository,
@@ -87,7 +89,8 @@ public class AuthServiceImpl implements AuthService {
                            PermissionGroupService permissionGroupService,
                            PasswordHistoryRepository passwordHistoryRepository,
                            PasswordBreachService passwordBreachService,
-                           MfaService mfaService) {
+                           MfaService mfaService,
+                           TokenRevocationService tokenRevocationService) {
         this.userAccountRepository = userAccountRepository;
         this.roleRepository = roleRepository;
         this.userRoleRepository = userRoleRepository;
@@ -104,6 +107,7 @@ public class AuthServiceImpl implements AuthService {
         this.passwordHistoryRepository = passwordHistoryRepository;
         this.passwordBreachService = passwordBreachService;
         this.mfaService = mfaService;
+        this.tokenRevocationService = tokenRevocationService;
     }
 
     @Override
@@ -362,8 +366,14 @@ public class AuthServiceImpl implements AuthService {
 
     @Override
     @Transactional
-    public void logout(UUID userId, LogoutRequest request) {
+    public void logout(UUID userId, String accessTokenJti, Instant accessTokenExpiresAt, LogoutRequest request) {
         Instant now = Instant.now();
+        if (accessTokenJti != null && !accessTokenJti.isBlank() && accessTokenExpiresAt != null) {
+            long ttlSeconds = java.time.Duration.between(now, accessTokenExpiresAt).getSeconds();
+            if (tokenRevocationService != null) {
+                tokenRevocationService.revokeJti(accessTokenJti, ttlSeconds);
+            }
+        }
         if (request != null && request.revokeAllSessions()) {
             refreshSessionRepository.revokeAllForUser(userId, now);
             recordAudit(userId, userId, "LOGOUT_ALL_SESSIONS", Map.of());
@@ -428,6 +438,10 @@ public class AuthServiceImpl implements AuthService {
         refreshSession.setDeviceInfo(deviceInfo);
         refreshSession.setExpiresAt(Instant.now().plus(properties.getJwt().getRefreshTokenTtl()));
         refreshSessionRepository.save(refreshSession);
+
+        if (tokenRevocationService != null) {
+            tokenRevocationService.publishTokenVersion(user.getId(), user.getTokenVersion());
+        }
 
         return new AuthTokenResponse(
                 accessToken,

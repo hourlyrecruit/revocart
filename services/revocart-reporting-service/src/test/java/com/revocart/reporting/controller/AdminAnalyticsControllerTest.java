@@ -1,5 +1,7 @@
 package com.revocart.reporting.controller;
 
+import com.revocart.reporting.dto.response.Overview;
+import com.revocart.reporting.dto.response.Section;
 import com.revocart.reporting.exception.GlobalExceptionHandler;
 import com.revocart.reporting.security.SecurityConfig;
 import com.revocart.reporting.service.ReportingService;
@@ -55,9 +57,9 @@ class AdminAnalyticsControllerTest {
 
     @Test
     void adminCanReadAggregatedOverview() throws Exception {
-        ReportingService.Section customers = new ReportingService.Section(
+        Section customers = new Section(
                 "identity-service", "customers", true, Map.of("buyers", 4), null, null);
-        when(reportingService.overview()).thenReturn(new ReportingService.Overview(
+        when(reportingService.overview()).thenReturn(new Overview(
                 Instant.parse("2026-01-01T00:00:00Z"), false, Map.of("customers", customers)));
 
         mockMvc.perform(get("/api/v1/admin/analytics/overview")

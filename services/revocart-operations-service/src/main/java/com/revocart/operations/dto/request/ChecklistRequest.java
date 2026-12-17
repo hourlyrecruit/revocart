@@ -1,24 +1,7 @@
 package com.revocart.operations.dto.request;
 
 import com.revocart.operations.dto.request.ChecklistItemRequest;
-import com.revocart.operations.dto.request.ChecklistRequest;
-
-import com.revocart.operations.exception.ApiException;
-import org.springframework.http.HttpStatus;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-import tools.jackson.databind.ObjectMapper;
-import java.sql.ResultSet;
-import java.sql.SQLException;
-import java.sql.Timestamp;
-import java.time.Instant;
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 
 public record ChecklistRequest(UUID categoryId, String name, List<ChecklistItemRequest> items) {

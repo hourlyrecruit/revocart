@@ -51,7 +51,7 @@ class FlywayUpgradeIT {
         assertThat(count("test", "SELECT COUNT(*) FROM user_accounts")).isEqualTo(usersBefore);
         assertThat(count("test", "SELECT COUNT(*) FROM user_roles")).isEqualTo(userRolesBefore);
         assertThat(count("test", "SELECT COUNT(*) FROM user_permissions")).isEqualTo(userPermissionsBefore);
-        assertThat(count("test", "SELECT COUNT(*) FROM role_permissions")).isEqualTo(rolePermissionsBefore + 6);
+        assertThat(count("test", "SELECT COUNT(*) FROM role_permissions")).isEqualTo(rolePermissionsBefore + 41);
 
         assertThat(count("test",
                 "SELECT COUNT(*) FROM permissions WHERE code = 'IDENTITY_ROLE_PERM_READ'")).isEqualTo(1);
@@ -59,13 +59,48 @@ class FlywayUpgradeIT {
                 "SELECT COUNT(*) FROM permissions WHERE code = 'IDENTITY_ROLE_PERM_MANAGE'")).isEqualTo(1);
 
         assertThat(adminRolePermissions()).containsExactly(
+                "ANALYTICS_FINANCE_READ",
+                "ANALYTICS_INVENTORY_READ",
+                "ANALYTICS_REPAIR_READ",
+                "ANALYTICS_SALES_READ",
+                "ANALYTICS_SUPPORT_READ",
+                "CATALOG_PUBLISH",
+                "CATALOG_WRITE",
                 "IDENTITY_OUTBOX_READ",
                 "IDENTITY_OUTBOX_REPLAY",
                 "IDENTITY_PERM_MANAGE",
                 "IDENTITY_ROLE_PERM_MANAGE",
                 "IDENTITY_ROLE_PERM_READ",
                 "IDENTITY_STAFF_CREATE",
-                "IDENTITY_USER_STATUS"
+                "IDENTITY_USER_STATUS",
+                "INVENTORY_ADJUST",
+                "INVENTORY_TRANSFER",
+                "ORDER_CANCEL",
+                "ORDER_READ",
+                "PARTNER_APPROVE",
+                "PAYMENT_READ",
+                "PAYMENT_RECONCILE",
+                "PAYMENT_REFUND",
+                "PAYOUT_EXECUTE",
+                "PRICING_WRITE",
+                "PROCUREMENT_CREATE",
+                "PROMO_WRITE",
+                "QUALITY_APPROVE",
+                "REFURB_INTAKE",
+                "REFURB_TECH",
+                "REPAIR_ASSIGN",
+                "REPAIR_DIAGNOSE",
+                "REPAIR_QC",
+                "REPORT_EXPORT",
+                "REPORT_READ",
+                "RETURN_APPROVE",
+                "SEARCH_ADMIN",
+                "STORE_MANAGE",
+                "SUPPORT_ESCALATE",
+                "SUPPORT_READ",
+                "WAREHOUSE_RECEIVE",
+                "WORKFORCE_MANAGE",
+                "WORKFORCE_SCHEDULE"
         );
 
         assertThat(rolePermissions("BUYER")).containsExactly("ORDER_READ");
@@ -141,7 +176,7 @@ class FlywayUpgradeIT {
                 FROM role_permissions rp
                 JOIN roles r ON r.id = rp.role_id
                 WHERE r.code = 'ADMIN'
-                """)).isEqualTo(7);
+                """)).isEqualTo(42);
     }
 
     private void seedPreV5Data() throws Exception {

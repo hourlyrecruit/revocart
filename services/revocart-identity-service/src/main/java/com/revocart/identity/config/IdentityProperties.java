@@ -53,6 +53,7 @@ public class IdentityProperties {
         private String keyId = "revocart-identity-key-1";
         private String privateKeyPem;
         private String publicKeyPem;
+        private boolean requireConfiguredKeys = false;
 
         public String getIssuer() {
             return issuer;
@@ -100,6 +101,14 @@ public class IdentityProperties {
 
         public void setPublicKeyPem(String publicKeyPem) {
             this.publicKeyPem = publicKeyPem;
+        }
+
+        public boolean isRequireConfiguredKeys() {
+            return requireConfiguredKeys;
+        }
+
+        public void setRequireConfiguredKeys(boolean requireConfiguredKeys) {
+            this.requireConfiguredKeys = requireConfiguredKeys;
         }
     }
 

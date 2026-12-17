@@ -8,7 +8,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.revocart.reporting.entity.ReportSnapshot;
+import com.revocart.reporting.repository.ReportSnapshotRepository;
 import org.springframework.stereotype.Repository;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
@@ -36,7 +37,7 @@ public class BusinessReportRepository {
             "refunds", "shipping", "warranty", "profit-loss", "gst", "supplier-payments");
     private static final DateTimeFormatter TS_FMT = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss");
 
-    private final JdbcTemplate jdbc;
+    private final ReportSnapshotRepository reportSnapshotRepository;
     private final ObjectMapper objectMapper;
     private final ReportExportService exportService;
     private final RestClient orderClient;
@@ -46,7 +47,7 @@ public class BusinessReportRepository {
     private final RestClient pricingClient;
 
     public BusinessReportRepository(
-            JdbcTemplate jdbc,
+            ReportSnapshotRepository reportSnapshotRepository,
             ObjectMapper objectMapper,
             ReportExportService exportService,
             @Value("${revocart.internal.token:revocart-local-internal-token}") String internalToken,
@@ -55,7 +56,7 @@ public class BusinessReportRepository {
             @Value("${revocart.services.operations-url:http://localhost:8088}") String operationsUrl,
             @Value("${revocart.services.support-url:http://localhost:8089}") String supportUrl,
             @Value("${revocart.services.pricing-url:http://localhost:8085}") String pricingUrl) {
-        this.jdbc = jdbc;
+        this.reportSnapshotRepository = reportSnapshotRepository;
         this.objectMapper = objectMapper;
         this.exportService = exportService;
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
@@ -126,10 +127,13 @@ public class BusinessReportRepository {
         UUID id = UUID.randomUUID();
         String payload = objectMapper.writeValueAsString(report);
         String filters = objectMapper.writeValueAsString(report.get("filters"));
-        jdbc.update("""
-                INSERT INTO report_snapshots (id, report_type, filters, payload, generated_at)
-                VALUES (?, ?, ?, ?, NOW())
-                """, id, reportType.toLowerCase(Locale.ROOT), filters, payload);
+        ReportSnapshot snapshot = new ReportSnapshot();
+        snapshot.setId(id);
+        snapshot.setReportType(reportType.toLowerCase(Locale.ROOT));
+        snapshot.setFilters(filters);
+        snapshot.setPayload(payload);
+        snapshot.setGeneratedAt(java.time.Instant.now());
+        reportSnapshotRepository.save(snapshot);
         Map<String, Object> response = new LinkedHashMap<>(report);
         response.put("snapshotId", id);
         return response;
@@ -138,30 +142,25 @@ public class BusinessReportRepository {
     public List<Map<String, Object>> history(String reportType, int page, int size) {
         int safeSize = Math.max(1, Math.min(size, 100));
         int safePage = Math.max(0, page);
+        org.springframework.data.domain.PageRequest pageable =
+                org.springframework.data.domain.PageRequest.of(safePage, safeSize);
+        List<ReportSnapshot> snapshots;
         if (reportType != null && !reportType.isBlank()) {
-            return jdbc.query("""
-                    SELECT id, report_type, filters, generated_at FROM report_snapshots
-                    WHERE report_type = ? ORDER BY generated_at DESC LIMIT ? OFFSET ?
-                    """, (rs, n) -> {
-                Map<String, Object> row = new LinkedHashMap<>();
-                row.put("id", rs.getObject("id", UUID.class));
-                row.put("reportType", rs.getString("report_type"));
-                row.put("filters", rs.getString("filters"));
-                row.put("generatedAt", rs.getTimestamp("generated_at").toInstant());
-                return row;
-            }, reportType.trim().toLowerCase(Locale.ROOT), safeSize, safePage * safeSize);
+            snapshots = reportSnapshotRepository.findByReportTypeOrderByGeneratedAtDesc(
+                    reportType.trim().toLowerCase(Locale.ROOT), pageable);
+        } else {
+            snapshots = reportSnapshotRepository.findAllByOrderByGeneratedAtDesc(pageable);
         }
-        return jdbc.query("""
-                SELECT id, report_type, filters, generated_at FROM report_snapshots
-                ORDER BY generated_at DESC LIMIT ? OFFSET ?
-                """, (rs, n) -> {
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (ReportSnapshot s : snapshots) {
             Map<String, Object> row = new LinkedHashMap<>();
-            row.put("id", rs.getObject("id", UUID.class));
-            row.put("reportType", rs.getString("report_type"));
-            row.put("filters", rs.getString("filters"));
-            row.put("generatedAt", rs.getTimestamp("generated_at").toInstant());
-            return row;
-        }, safeSize, safePage * safeSize);
+            row.put("id", s.getId());
+            row.put("reportType", s.getReportType());
+            row.put("filters", s.getFilters());
+            row.put("generatedAt", s.getGeneratedAt());
+            rows.add(row);
+        }
+        return rows;
     }
 
     public ExportFile export(String reportType, String format, String from, String to, UUID categoryId, UUID storeId) {
@@ -176,12 +175,13 @@ public class BusinessReportRepository {
                 + LocalDateTime.now().format(TS_FMT) + "." + fmt;
         String contentType = "pdf".equals(fmt) ? "application/pdf"
                 : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-        jdbc.update("""
-                INSERT INTO report_snapshots (id, report_type, filters, payload, generated_at)
-                VALUES (?, ?, ?, ?, NOW())
-                """, UUID.randomUUID(), reportType.toLowerCase(Locale.ROOT),
-                objectMapper.writeValueAsString(report.get("filters")),
-                objectMapper.writeValueAsString(report));
+        ReportSnapshot exportSnapshot = new ReportSnapshot();
+        exportSnapshot.setId(UUID.randomUUID());
+        exportSnapshot.setReportType(reportType.toLowerCase(Locale.ROOT));
+        exportSnapshot.setFilters(objectMapper.writeValueAsString(report.get("filters")));
+        exportSnapshot.setPayload(objectMapper.writeValueAsString(report));
+        exportSnapshot.setGeneratedAt(java.time.Instant.now());
+        reportSnapshotRepository.save(exportSnapshot);
         return new ExportFile(filename, contentType, bytes);
     }
 
