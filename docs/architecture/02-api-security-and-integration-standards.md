@@ -78,7 +78,7 @@
 | RS256 JWT, refresh rotation/reuse handling, JWKS, logout revocation | `PARTIALLY IMPLEMENTED` | Implemented as above; access-token revocation is not propagated to gateway/other services until TTL; ephemeral key fallback when PEM unset |
 | Super Admin as an `ADMIN` privilege flag | `PLANNED` / `OPEN BUSINESS DECISION` (OD-04) | No flag/claim/column; only `is_internal_staff` and flat identity permissions exist |
 | Granular permission groups with Redis caching | `PLANNED` / `OPEN BUSINESS DECISION` (OD-05) | Flat `permissions`/`role_permissions`/`user_permissions`; only identity admin endpoints check authority codes; no groups, no Redis permission cache; other services check `hasRole('ADMIN')` only |
-| MFA/TOTP | `PLANNED` / `OPEN BUSINESS DECISION` (OD-06) | No MFA enrollment/challenge/secret/recovery columns or endpoints |
+| MFA/TOTP | `REMOVED` | MFA/TOTP endpoints, secrets, recovery codes, and database columns/tables were removed; `V12__remove_mfa.sql` drops the MFA schema |
 | Strong password policy/complexity/breach checks | `PARTIALLY IMPLEMENTED` / `OPEN BUSINESS DECISION` (OD-06) | BCrypt hashing; `@Size(min=8,max=128)` only on registration/staff creation; no complexity/breach/password history |
 | Failed-login lockout and account unlock path | `PLANNED` / `OPEN BUSINESS DECISION` (OD-06) | No lockout counters/columns; fixed-window auth rate limiting (Redis with local fallback) exists but is not account lockout |
 | Permanent/tamper-evident audit logs | `PARTIALLY IMPLEMENTED` | `identity_audit_logs` is append-only via DB trigger (`V4`); other services keep domain audit rows without DB-enforced immutability; no unified audit store/export |
@@ -193,7 +193,7 @@ Identity admin endpoints require seeded identity permission authorities: `IDENTI
 |---|---|---|---|
 | SEC-01 | Super Admin privilege flag not implemented | `PLANNED` / `OPEN BUSINESS DECISION` | OD-04 |
 | SEC-02 | Permission groups + Redis permission cache + cross-service authorization not implemented | `PARTIALLY IMPLEMENTED` / `OPEN BUSINESS DECISION` | OD-05 |
-| SEC-03 | MFA/TOTP, complexity policy, lockout/unlock absent | `PLANNED` / `OPEN BUSINESS DECISION` | OD-06 |
+| SEC-03 | Complexity policy, lockout/unlock absent | `PLANNED` / `OPEN BUSINESS DECISION` | OD-06 |
 | SEC-04 | Access tokens not revoked gateway-wide after logout; other services only check JWT signature/issuer | `PARTIALLY IMPLEMENTED` | `01`, `04`, audit SECURITY_AUDIT |
 | SEC-05 | Ephemeral RSA keys generated when PEM env not set; production key management/rotation unspecified | `PARTIALLY IMPLEMENTED` / `OPEN BUSINESS DECISION` | protected `docs/development/JWT-KEY-MANAGEMENT.md`, OD-12/13 |
 | SEC-06 | Static shared `X-Internal-Token` for service-to-service auth; no rotation/mTLS/workload identity | `PARTIALLY IMPLEMENTED` / `OPEN BUSINESS DECISION` | D-05, OD-05 |
@@ -273,6 +273,6 @@ All items below are documented only; no source behavior was changed by this docu
 | OD-01 | Online offer/accept/decline conflict in acquisition | Decide removal/disable vs exception; handle existing offer columns/statuses. |
 | OD-04 | Super Admin privilege flag | Define representation, grant/bootstrap, relation to identity permissions. |
 | OD-05 | Permission groups/caching/cross-service permissions | Define model, Redis key/TTL/invalidation, cross-service enforcement, legacy seeds. |
-| OD-06 | MFA/password/lockout | Define MFA coverage/recovery, password complexity/breach, lockout thresholds/unlock. |
+| OD-06 | Password/lockout | Define password complexity/breach and lockout thresholds/unlock. |
 | OD-07 | Payment gateway/webhooks/refunds/COD | COD, Razorpay verification/webhooks, refunds, reconciliation, immutable audit and payment/refund idempotency are implemented in source. Remaining decisions: production Razorpay credentials/merchant flow, automatic refunds on paid-order cancellation, settlement/reconciliation policy, COD eligibility/limits, payout provider/KYC/tax. |
 | OD-13 | API contracts, testing/CI/observability | Decide success envelope/error contract/validation/idempotency; Failsafe cross-service tests; CI/branch protection/format; observability stack. |

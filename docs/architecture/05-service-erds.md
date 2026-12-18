@@ -15,7 +15,7 @@
 
 | Database | Service | Migrations | Table count | Table names |
 |---|---|---|---:|---|
-| `revocart_identity` | M01 | V1–V11 (11) | 18 | `group_permissions`, `identity_audit_logs`, `otp_challenges`, `outbox_events`, `outbox_replay_audit`, `password_history`, `permission_groups`, `permissions`, `processed_events`, `recovery_codes`, `refresh_sessions`, `role_permissions`, `roles`, `user_accounts`, `user_mfa_secrets`, `user_permission_groups`, `user_permissions`, `user_roles` |
+| `revocart_identity` | M01 | V1–V12 (12) | 16 | `group_permissions`, `identity_audit_logs`, `otp_challenges`, `outbox_events`, `outbox_replay_audit`, `password_history`, `permission_groups`, `permissions`, `processed_events`, `refresh_sessions`, `role_permissions`, `roles`, `user_accounts`, `user_permission_groups`, `user_permissions`, `user_roles` |
 | `revocart_catalog_search` | M03 | V1–V5 (5) | 7 | `catalog_products`, `product_attribute_values`, `product_attributes`, `product_media`, `product_variants`, `recommendation_rules`, `wishlist_items` |
 | `revocart_inventory_refurb` | M04 | V1–V4 (4) | 12 | `warehouses`, `supplier_stock_receipts`, `inventory_devices`, `inventory_quality_checks`, `inventory_refurbishment_tasks`, `inventory_movements`, `inventory_product_configs`, `inventory_stock_items`, `inventory_stock_movements`, `inventory_stock_transfers`, `inventory_reservations`, `inventory_reservation_items` |
 | `revocart_pricing_checkout` | M05 | V1–V3 (3) | 10 | `cart_items`, `carts`, `checkout_idempotency`, `coupon_redemptions`, `coupons`, `gst_registration`, `promotion_rules`, `shipping_rates`, `shipping_zones`, `tax_configurations` |
@@ -25,7 +25,7 @@
 | `revocart_support_notification` | M09 | V1–V5 (5) | 20 | `notification_admin_recipients`, `notification_deliveries`, `notification_preferences`, `notification_template_audit`, `notification_template_versions`, `notification_templates`, `notifications`, `processed_events`, `return_inspections`, `return_items`, `return_policies`, `return_refunds`, `returns`, `support_ticket_messages`, `support_tickets`, `warranty_appointments`, `warranty_claim_events`, `warranty_claims`, `warranty_entitlements`, `warranty_policies` |
 | `revocart_reporting` | M10 | V1–V2 (2) | 1 | `report_snapshots` |
 
-`V1__initial_schema.sql` in M03–M10 contains only `SELECT 1;` (baseline, no tables); actual tables start in V2. Identity V1–V11 add schema/data. Migrations are append-only and must not be edited; `V8__consolidate_public_roles.sql` removes legacy `PARTNER` role assignments/role and constrains roles to `ADMIN`/`BUYER`; V9–V11 add permission groups/overrides, MFA/password lockout, and admin permission seeding.
+`V1__initial_schema.sql` in M03–M10 contains only `SELECT 1;` (baseline, no tables); actual tables start in V2. Identity V1–V12 add schema/data. Migrations are append-only and must not be edited; `V8__consolidate_public_roles.sql` removes legacy `PARTNER` role assignments/role and constrains roles to `ADMIN`/`BUYER`; V9–V12 add permission groups/overrides, password lockout/history and admin permission seeding, and remove MFA tables/columns (`V12__remove_mfa.sql`).
 
 ---
 
@@ -151,7 +151,7 @@ erDiagram
 ```
 
 **Notes:**
-- `user_accounts`: CHECK contact present (`email` or `phone`); email/phone unique nullable. No Super Admin flag, MFA columns, lockout columns, or password history columns (`PLANNED`, OD-04/OD-06).
+- `user_accounts`: CHECK contact present (`email` or `phone`); email/phone unique nullable. No Super Admin flag (`PLANNED`, OD-04). MFA columns were removed by `V12__remove_mfa.sql`; lockout and password-history columns exist from `V10`.
 - `roles`: V1 CHECK allowed `ADMIN/BUYER/PARTNER`; V8 migrates `PARTNER` assignments to `BUYER` and replaces CHECK with `code IN ('ADMIN','BUYER')`. V3 legacy seed rows for retired-module permissions remain in `permissions` (append-only history).
 - `user_permissions`: partial unique indexes `(user_id, permission_id)` where `location_scope IS NULL` and `(user_id, permission_id, location_scope)` where not null; flat permission codes only, no permission-group table or Redis cache (`PLANNED`, OD-05).
 - `identity_audit_logs` is append-only enforced by trigger `trg_identity_audit_logs_append_only` (V4) rejecting UPDATE/DELETE. Other services' audit/history tables lack such triggers.

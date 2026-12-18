@@ -2,7 +2,7 @@
 
 **Service:** `services/revocart-identity-service` (`revocart-identity-service`, port `8081`)
 **Database:** `revocart_identity`
-**Status:** `PARTIALLY IMPLEMENTED` — implemented finalized-model source baseline (uncommitted) reconciled against the expanded approved identity/security scope. Baseline auth/JWT/roles/permissions/outbox exist; Super Admin flag, permission groups + Redis cache, MFA, password complexity, lockout and unified audit are `PLANNED`/`OPEN BUSINESS DECISION`.
+**Status:** `PARTIALLY IMPLEMENTED` — implemented finalized-model source baseline (uncommitted) reconciled against the expanded approved identity/security scope. Baseline auth/JWT/roles/permissions/outbox exist; Super Admin flag, permission groups + Redis cache, password complexity, lockout and unified audit are `PLANNED`/`OPEN BUSINESS DECISION`. MFA/TOTP was removed and is not supported.
 **Verification:** static read-only review 2026-12-15; execution/build/tests **`NOT VERIFIED`** in this pass (prior audit evidence is historical).
 
 **Related:** [Requirements Traceability](../traceability/REQUIREMENTS_TRACEABILITY.md) · [Identity ERD](../architecture/05-service-erds.md#1-m01-identity--revocart_identity) · [Auth Sequence](../architecture/06-critical-workflow-sequence-diagrams.md#1-authentication-otp-login-refreshlogout-and-jwt-validation) · [Security Standards](../architecture/02-api-security-and-integration-standards.md)
@@ -19,7 +19,9 @@
 - Transactional outbox retry/replay administration and Kafka consumer reliability infrastructure (`IMPLEMENTED` in identity only; no domain event rollout across other services).
 - Internal identity stats for reporting (`IMPLEMENTED` baseline; prior audit token-error response defect).
 
-**Expanded scope not implemented in this module:** Super Admin privilege flag (`PLANNED`), permission groups with Redis caching (`PLANNED`), MFA/TOTP (`PLANNED`), failed-login lockout/unlock (`PLANNED`), password complexity/breach/password-reset flow (`PLANNED`), email/SMS OTP delivery (`PLANNED`), cross-service permission enforcement (`PARTIALLY IMPLEMENTED`/`PLANNED`), unified tamper-evident audit (`PARTIALLY IMPLEMENTED`).
+**Expanded scope not implemented in this module:** Super Admin privilege flag (`PLANNED`), permission groups with Redis caching (`PLANNED`), failed-login lockout/unlock (`PLANNED`), password complexity/breach/password-reset flow (`PLANNED`), email/SMS OTP delivery (`PLANNED`), cross-service permission enforcement (`PARTIALLY IMPLEMENTED`/`PLANNED`), unified tamper-evident audit (`PARTIALLY IMPLEMENTED`).
+
+**Removed feature:** MFA/TOTP is not supported. Migration `V12__remove_mfa.sql` drops the MFA columns and tables.
 
 ---
 
@@ -89,7 +91,7 @@ All are documented as `OPEN BUSINESS DECISION`/`PLANNED`; no source or schema wa
 
 - **OD-04 (`OPEN BUSINESS DECISION`):** Super Admin as `ADMIN` privilege flag — representation, assignment/revocation, bootstrap, interaction with identity permissions.
 - **OD-05 (`OPEN BUSINESS DECISION`):** Permission groups vs flat codes, Redis permission cache design/keys/TTL/eviction/invalidation, cross-service permission enforcement (non-identity services currently check role only), handling legacy retired-module permission seeds.
-- **OD-06 (`OPEN BUSINESS DECISION`):** MFA/TOTP scope/recovery, password complexity/breach policy, failed-login lockout threshold/duration/unlock path.
+- **OD-06 (`OPEN BUSINESS DECISION`):** password complexity/breach policy, failed-login lockout threshold/duration/unlock path.
 - **OD-12 (`OPEN BUSINESS DECISION`):** Production OTP/email/SMS delivery adapter (`PLANNED`; local profile exposes `devCode` only); production JWT key rotation/secrets management (see protected `docs/development/JWT-KEY-MANAGEMENT.md`; ephemeral keypair generated if PEM unset); Config Server backend (`PLANNED`, no config-server module).
 - **OD-13 (`OPEN BUSINESS DECISION`):** unified cross-service audit immutability/export; identity internal stats error contract; API error contract consistency; testing/CI/observability (no CI workflow, no JaCoCo, no Java formatter).
 - **D-05 (`OPEN BUSINESS DECISION`):** shared static `X-Internal-Token` remains local-dev mechanism; production service-to-service auth/rotation/mTLS/workload identity undefined.

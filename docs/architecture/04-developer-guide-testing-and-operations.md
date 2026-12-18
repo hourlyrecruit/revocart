@@ -53,7 +53,7 @@ The retired `services/revocart-partner-procurement-service` directory was remove
 - Each service is a stateless OAuth2 resource server using JWKS from identity (default `http://localhost:8081/api/v1/auth/.well-known/jwks.json`, override `REVOCART_JWT_PUBLIC_KEY_JWK_URI`) and a `RevocartJwtAuthenticationConverter` mapping `roles`/`permissions` claims to `ROLE_*` and permission authorities. **Identity service** validates tokens against its local public key and additionally applies `AccountStateTokenValidator` (DB lookup: account must be `ACTIVE` and token `tokenVersion` must match) — other services and gateway validate signature/issuer/JWKS only.
 - Security configs permit health/docs, public catalog/store/availability GETs where applicable, `OPTIONS`, and `/internal/**` at filter level (token check is in controllers), guard `/api/v1/admin/**` with `ADMIN`, and require authentication otherwise. Method-level `@PreAuthorize` enforces `ADMIN`/`BUYER`/ownership boundaries.
 - Gateway WebFlux security validates JWKS lazily, denies `/api/v1/internal/**`, groups buyer/admin routes broadly, and strips/re-injects identity headers (see `02` §4).
-- Expanded security requirements (Super Admin flag, permission groups + Redis cache/cross-service enforcement, MFA, lockout, password complexity, unified audit) are `PLANNED`/`PARTIALLY IMPLEMENTED`; decisions OD-04..OD-06, OD-13.
+- Expanded security requirements (Super Admin flag, permission groups + Redis cache/cross-service enforcement, lockout, password complexity, unified audit) are `PLANNED`/`PARTIALLY IMPLEMENTED`; decisions OD-04..OD-06, OD-13.
 
 ---
 
@@ -265,7 +265,7 @@ All items are `OPEN BUSINESS DECISION` / `PLANNED` and were not resolved by sour
 | ID | Area | Decision / gap |
 |---|---|---|
 | OD-04 | Super Admin privilege | Define flag/grant rules/bootstrap semantics. |
-| OD-06 | MFA/password/lockout | Define coverage, recovery, complexity, lockout/unlock, and operational support. |
+| OD-06 | Password/lockout | Define complexity, lockout/unlock, and operational support. |
 | OD-12 | Config Server / secrets / Kafka / ES / reporting | Choose config backend and secret rotation; Kafka domain rollout; ES disposition; reporting architecture/resilience (startup wiring repaired at source level). |
 | OD-13 | API/testing/CI/observability | Define error contract/validation/idempotency; Failsafe/Testcontainers rollout across services; GitHub Actions/branch protection/format; Prometheus/Grafana/OTel/JSON logging stack; packaging/CI-CD topology. |
 | D-04 | Reporting startup defect (missing `RestClient.Builder`) | Phase C added an explicit builder bean; runtime `NOT VERIFIED`; architecture/resilience remain OD-12/OD-13. |

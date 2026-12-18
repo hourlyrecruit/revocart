@@ -188,8 +188,8 @@ docker compose -f docker/docker-compose.yml down
 - **Expanded security requirements status:**
   - `IMPLEMENTED` baseline: `ADMIN`/`BUYER` roles, JWT/refresh/logout, identity append-only audit logs trigger, identity endpoint fine-grained permissions, auth rate limiting.
   - `PARTIALLY IMPLEMENTED`: password policy is BCrypt with length `8–128` only; granular permission checks are enforced only on identity admin endpoints, are not cached in Redis, and other services check role only; permanent audit logs exist only for `identity_audit_logs` at database level.
-  - `PLANNED`: MFA/TOTP, failed-login lockout (rate limiting is not account lockout), password complexity/breach policy, Super Admin privilege flag, permission groups with Redis caching, unified/cross-service audit guarantees.
-  - `OPEN BUSINESS DECISION`: semantics of Super Admin privilege, permission groups/enforcement/cache, MFA scope, password/lockout policy.
+  - `PLANNED`: failed-login lockout (rate limiting is not account lockout), password complexity/breach policy, Super Admin privilege flag, permission groups with Redis caching, unified/cross-service audit guarantees.
+  - `OPEN BUSINESS DECISION`: semantics of Super Admin privilege, permission groups/enforcement/cache, password/lockout policy.
 - **Acquisition uploads (approved scope: product photos only):** implementation validates `IMAGE` attachment type and JPEG/PNG/WebP content types, stores files on local filesystem (`REVOCART_UPLOAD_DIR`, default `./data/uploads/acquisition`) with authenticated download checks. `DOCUMENT`/PDF uploads are rejected. MinIO SDK is not in POMs; S3/private-bucket storage is `PLANNED` (OD-02).
 
 ---

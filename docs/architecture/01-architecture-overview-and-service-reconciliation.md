@@ -20,8 +20,8 @@ Exactly two public application roles exist in the implemented baseline:
 | `ADMIN` | `IMPLEMENTED` | Internal RevoCart operator. Manages customers, catalog, inventory, selling requests, appointments, orders, payments, support, and reporting. |
 | `BUYER` | `IMPLEMENTED` | Customer. Buys products and sells used mobiles through the **same account**. Tracks own orders, payments, selling requests, notifications, and support tickets. |
 
-- **Approved expanded scope:** Super Admin is an `ADMIN` **privilege flag**, not a separate role; granular Admin permission groups with Redis caching; MFA, password policy, and login lockout.
-- **Current implementation:** Only `ADMIN`/`BUYER` roles exist (DB constraint in `V8__consolidate_public_roles.sql`). Fine-grained permission codes, `role_permissions`/`user_permissions`, JWT `permissions` claim, and identity-endpoint `@PreAuthorize` checks exist, but there is no permission-group model, no Redis permission cache, no Super Admin flag, no MFA/TOTP, no failed-login lockout, and password validation is length-only (`8–128`). Non-identity services check `hasRole('ADMIN')` only. Status: `PARTIALLY IMPLEMENTED`; decisions are `OPEN BUSINESS DECISION`.
+- **Approved expanded scope:** Super Admin is an `ADMIN` **privilege flag**, not a separate role; granular Admin permission groups with Redis caching; password policy and login lockout. MFA/TOTP was removed and is not supported.
+- **Current implementation:** Only `ADMIN`/`BUYER` roles exist (DB constraint in `V8__consolidate_public_roles.sql`). Fine-grained permission codes, `role_permissions`/`user_permissions`, JWT `permissions` claim, and identity-endpoint `@PreAuthorize` checks exist, but there is no permission-group model, no Redis permission cache, no Super Admin flag, no failed-login lockout, and password validation is length-only (`8–128`). Non-identity services check `hasRole('ADMIN')` only. Status: `PARTIALLY IMPLEMENTED`; decisions are `OPEN BUSINESS DECISION`.
 - There is **no** `SELLER`, `PARTNER`, `AGENT`, warehouse, inspection, store-manager, delivery-partner, agent portal, seller portal, supplier portal, or partner procurement application. Internal workforce functions are not public roles.
 - Legacy permission seed rows from retired modules remain in historical migrations; new databases still end with exactly `ADMIN` and `BUYER` roles after V8.
 
@@ -34,7 +34,7 @@ Exactly two public application roles exist in the implemented baseline:
 5. **Roles are strictly `ADMIN` and `BUYER`.** The legacy `PARTNER` role was migrated to `BUYER` by identity migration `V8__consolidate_public_roles.sql`. Historical identity migrations V1/V3 retain legacy references for Flyway immutability.
 6. **Inventory is RevoCart-owned and gated:** individual devices are tracked in M04 by brand/model/variant/IMEI or serial/acquisition cost/inspection/condition/refurbishment status/location/status. Devices only become `AVAILABLE` after required inspection, quality, refurbishment, catalog link, and admin approval (`IMPLEMENTED` baseline).
 7. **Sellable product types are `NEW` and `REFURBISHED`.** `USED` is strictly an intake condition; it is never sold directly to buyers (`IMPLEMENTED`).
-8. **Authorization is enforced at gateway and service layers:** `BUYER` cannot create/modify inventory or access admin resources; customer ownership is derived from JWT subject (`IMPLEMENTED` baseline). Expanded Super Admin/MFA/permission-group model remains `PLANNED`/`OPEN BUSINESS DECISION`.
+8. **Authorization is enforced at gateway and service layers:** `BUYER` cannot create/modify inventory or access admin resources; customer ownership is derived from JWT subject (`IMPLEMENTED` baseline). Expanded Super Admin/permission-group model remains `PLANNED`/`OPEN BUSINESS DECISION`.
 9. **Uploads:** approved scope requires **product photos only** for acquisition submissions and private S3 storage. Current code accepts `IMAGE` and `DOCUMENT` attachment types and JPEG/PNG/WebP/PDF content types, and stores files on local filesystem (`OPEN BUSINESS DECISION` conflict; S3 `PLANNED`).
 10. **Conflicts are documented, not silently resolved:** conflicts are recorded as `OPEN BUSINESS DECISION` in the traceability matrix and Section 7.
 
@@ -209,7 +209,7 @@ External supplier delivery is received physically by the RevoCart team. An `ADMI
 - **Services:** stateless JWT resource servers; `/api/v1/admin/**` guarded by `ADMIN`; customer endpoints guarded by `BUYER`; notifications allow `BUYER`/`ADMIN` with per-user ownership; public catalog/store/availability GETs permitted. Only identity admin endpoints enforce fine-grained permission authorities; other services enforce role only (`PARTIALLY IMPLEMENTED`).
 - **Internal APIs:** `/internal/v1/**` are permitted at Spring Security filter level for service mesh/local calls but every internal controller validates the `X-Internal-Token` header in constant time (default local value `revocart-local-internal-token` via `REVOCART_INTERNAL_TOKEN`). Gateway denies external `/api/v1/internal/**` and has no route exposing `/internal/**`. Prior audit evidence: invalid/missing internal token returned 403 on catalog/inventory/orders/payments/operations/support but 500 on identity `/internal/v1/identity/stats` (`NOT VERIFIED` in this pass).
 - **Known route caveat (prior audit evidence):** gateway routing/security matchers include unimplemented prefixes (catalog search, pricing product routes, repairs/workforce, webhook paths); requests to these returned downstream 500 rather than 404. See `docs/audit/API_INVENTORY.md`.
-- **Security conflicts/decisions:** shared static internal token, ephemeral JWT key fallback when PEM unset, MFA/lockout/profile permission model, and token revocation behavior are tracked as gaps/`OPEN BUSINESS DECISION` in `02` and the traceability matrix.
+- **Security conflicts/decisions:** shared static internal token, ephemeral JWT key fallback when PEM unset, lockout/profile permission model, and token revocation behavior are tracked as gaps/`OPEN BUSINESS DECISION` in `02` and the traceability matrix.
 
 ---
 
@@ -226,7 +226,7 @@ External supplier delivery is received physically by the RevoCart team. An `ADMI
 | Customer acquisition | `PARTIALLY IMPLEMENTED` | Appointments/inspection/state machine/in-person payment recording/intake implemented; product-photos-only/private S3 conflict, online offer conflict, immutability partial |
 | CMS/media | `PLANNED` | Homepage/campaigns/media library absent; MinIO config unused |
 | Notifications | `PARTIALLY IMPLEMENTED` | In-app DB notifications; email/SMS/templates/logs/retries/escalation `PLANNED`; buyer inbox/read-unread implemented despite exclusion conflict |
-| Identity/security | `PARTIALLY IMPLEMENTED` | JWT/refresh/OTP/rate-limit/identity permissions/audit trigger exist; MFA, lockout, password complexity, Super Admin flag, permission groups + Redis caching `PLANNED` |
+| Identity/security | `PARTIALLY IMPLEMENTED` | JWT/refresh/OTP/rate-limit/identity permissions/audit trigger exist; lockout, password complexity, Super Admin flag, permission groups + Redis caching `PLANNED` |
 | Platform/API/observability/testing | `PARTIALLY IMPLEMENTED` / `PLANNED` | REST+Kafka partial (identity only); Config Server, idempotency keys for flows other than M07 payments (`Idempotency-Key` filter exists for payment create/refund), Prometheus registry/Grafana/OTel/JSON logs, CI/format `PLANNED`; execution `NOT VERIFIED` |
 
 Detailed API surface, schema, DTO, and security evidence per module is in `docs/modules/` and `docs/traceability/REQUIREMENTS_TRACEABILITY.md`. No frontend project exists in this repository.
@@ -259,7 +259,7 @@ OD-08's architecture direction was **approved on 2026-12-16** and implemented at
 | OD-03 | Notifications exclusion | Remove/deprecate buyer notification inbox/read/unread endpoints/columns, or approve an exception? Decide in-app vs email/SMS scope. |
 | OD-04 | Super Admin privilege | Define ADMIN privilege flag representation, grant/bootstrap rules, interaction with `IDENTITY_PERM_MANAGE`. |
 | OD-05 | Permissions & caching | Permission groups vs flat codes; cross-service permission enforcement and token refresh/invalidation; Redis key/TTL/eviction; legacy retired-module permission seeds. |
-| OD-06 | MFA/password/lockout | MFA scope (TOTP/WebAuthn/OTP), recovery; password complexity/breach policy; failed-login threshold/lock duration/unlock path. |
+| OD-06 | Password/lockout | Password complexity/breach policy; failed-login threshold/lock duration/unlock path. |
 | OD-07 | Payments/refunds/COD | Razorpay production flow/methods/webhooks/signatures; refunds and paid-cancellation handling; reconciliation; webhook/refund idempotency policy; COD eligibility/limits. |
 | OD-08 | Inventory/store/stock model | **Direction approved and implemented at source level; runtime `NOT VERIFIED`.** M04 is the single stock authority; catalog stock was removed; both serialized and quantity models, store-to-location mapping, reservations/expiry, quantity transfers and low-stock queries exist. Remaining configurable/pending details are listed in Section 7.1. |
 | OD-09 | Supplier data depth | Minimum offline supplier master/PO/payment/reconciliation data and approvals (no supplier portal). |

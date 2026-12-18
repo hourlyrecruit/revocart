@@ -81,7 +81,7 @@ sequenceDiagram
     GW->>GW: IdentityContextGlobalFilter strips spoofed X-User-*, X-Staff-Id, X-Internal-Token
     GW->>GW: resolve/inject X-Correlation-Id; inject verified X-User-Id/Roles/Permissions (+ X-Staff-Id only if JWT claim exists)
     GW->>ID: downstream lb:// route (or target service validates JWT directly via JWKS)
-    Note over ID: JwtTokenProvider claims: iss, sub, roles, permissions, isInternalStaff, tokenVersion.<br/>No staffId claim is issued; no Super Admin flag, MFA, lockout, or permission-group claims exist.<br/>Expanded IAM features are PLANNED / OPEN BUSINESS DECISION OD-04, OD-05, OD-06
+    Note over ID: JwtTokenProvider claims: iss, sub, roles, permissions, isInternalStaff, tokenVersion.<br/>No staffId claim is issued; no Super Admin flag, lockout, or permission-group claims exist; MFA/TOTP was removed.<br/>Expanded IAM features are PLANNED / OPEN BUSINESS DECISION OD-04, OD-05, OD-06
     end
 
     Note over ID: IMPLEMENTED identity-only outbox/Kafka consumer for StaffOffboarded (section 7).<br/>Password reset endpoint absent despite PASSWORD_RESET purpose enum.<br/>Prior audit (historical, NOT VERIFIED now): identity /internal/v1/identity/stats returned 500 on bad token.
