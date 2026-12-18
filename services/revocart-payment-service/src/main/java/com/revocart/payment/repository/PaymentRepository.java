@@ -1025,6 +1025,43 @@ public class PaymentRepository {
         return result;
     }
 
+    public Map<String, Object> getPaymentStatusByOrder(UUID orderId) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        String paymentStatus = null;
+        List<Tuple> paymentRows = queryTuples(
+                "SELECT status FROM purchase_payments WHERE order_id = ? ORDER BY created_at DESC LIMIT 1", orderId);
+        if (!paymentRows.isEmpty()) {
+            paymentStatus = paymentRows.get(0).get("status", String.class);
+        }
+        result.put("paymentStatus", paymentStatus);
+
+        String refundStatus = "NOT_REQUESTED";
+        List<Tuple> refundRows = queryTuples(
+                "SELECT status FROM payment_refunds WHERE order_id = ? ORDER BY created_at DESC", orderId);
+        if (!refundRows.isEmpty()) {
+            boolean pending = false;
+            boolean completed = false;
+            for (Tuple r : refundRows) {
+                String s = r.get("status", String.class);
+                if (s != null && (s.equalsIgnoreCase("PROCESSING") || s.equalsIgnoreCase("PENDING"))) {
+                    pending = true;
+                }
+                if (s != null && s.equalsIgnoreCase("COMPLETED")) {
+                    completed = true;
+                }
+            }
+            if (pending) {
+                refundStatus = "PENDING";
+            } else if (completed) {
+                refundStatus = "REFUNDED";
+            } else {
+                refundStatus = refundRows.get(0).get("status", String.class);
+            }
+        }
+        result.put("refundStatus", refundStatus);
+        return result;
+    }
+
     private PurchasePaymentResponse findPurchase(UUID id) {
         List<Tuple> rows = queryTuples("SELECT * FROM purchase_payments WHERE id = ?", id);
         if (rows.isEmpty()) {

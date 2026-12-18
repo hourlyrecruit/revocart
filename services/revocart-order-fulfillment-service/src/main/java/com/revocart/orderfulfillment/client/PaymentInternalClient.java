@@ -36,6 +36,22 @@ public class PaymentInternalClient {
                 .build();
     }
 
+    public Map<String, Object> getPaymentStatusByOrder(UUID orderId) {
+        try {
+            Map<String, Object> response = client.get()
+                    .uri(uriBuilder -> uriBuilder.path("/internal/v1/payments/order-status")
+                            .queryParam("orderId", orderId.toString()).build())
+                    .retrieve()
+                    .body(new ParameterizedTypeReference<>() {
+                    });
+            return response == null ? Map.of() : response;
+        } catch (RestClientResponseException ex) {
+            return Map.of();
+        } catch (ResourceAccessException ex) {
+            return Map.of();
+        }
+    }
+
     public Map<String, Object> createRefund(UUID orderId, BigDecimal amount, String reason,
                                             String idempotencyKey, UUID actorId) {
         Map<String, Object> body = new LinkedHashMap<>();

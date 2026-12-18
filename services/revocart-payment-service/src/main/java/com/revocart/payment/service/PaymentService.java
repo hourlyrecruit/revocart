@@ -55,4 +55,6 @@ public interface PaymentService {
     PageResponse<AdminPaymentRow> listAdminPayments(String type, String status, String query, int page, int size);
 
     Map<String, Object> stats();
+
+    Map<String, Object> getPaymentStatusByOrder(UUID orderId);
 }
