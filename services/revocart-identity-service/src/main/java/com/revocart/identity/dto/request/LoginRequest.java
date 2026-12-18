@@ -9,11 +9,6 @@ public record LoginRequest(
         @NotBlank(message = "Password is required")
         String password,
 
-        String deviceInfo,
-
-        String mfaCode
+        String deviceInfo
 ) {
-    public LoginRequest(String identifier, String password, String deviceInfo) {
-        this(identifier, password, deviceInfo, null);
-    }
 }

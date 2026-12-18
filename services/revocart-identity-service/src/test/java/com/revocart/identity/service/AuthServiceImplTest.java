@@ -30,7 +30,6 @@ import com.revocart.identity.repository.PasswordHistoryRepository;
 import com.revocart.identity.repository.UserRoleRepository;
 import com.revocart.identity.security.JwtTokenProvider;
 import com.revocart.identity.security.PublicRole;
-import com.revocart.identity.service.MfaService;
 import com.revocart.identity.service.PasswordBreachService;
 import com.revocart.identity.service.PermissionGroupService;
 import com.revocart.identity.service.impl.AuthServiceImpl;
@@ -95,8 +94,6 @@ class AuthServiceImplTest {
     private PasswordHistoryRepository passwordHistoryRepository;
     @Mock
     private PasswordBreachService passwordBreachService;
-    @Mock
-    private MfaService mfaService;
 
     private AuthServiceImpl authService;
 
@@ -118,7 +115,6 @@ class AuthServiceImplTest {
                 permissionGroupService,
                 passwordHistoryRepository,
                 passwordBreachService,
-                mfaService,
                 null,
                 null
         );

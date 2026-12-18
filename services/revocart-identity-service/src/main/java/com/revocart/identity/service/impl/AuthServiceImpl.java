@@ -37,7 +37,6 @@ import com.revocart.identity.security.JwtTokenProvider;
 import com.revocart.identity.security.TokenRevocationService;
 import com.revocart.identity.security.PublicRole;
 import com.revocart.identity.service.AuthService;
-import com.revocart.identity.service.MfaService;
 import com.revocart.identity.service.PasswordBreachService;
 import com.revocart.identity.service.PermissionGroupService;
 import com.revocart.identity.service.TokenHashUtil;
@@ -72,7 +71,6 @@ public class AuthServiceImpl implements AuthService {
     private final PermissionGroupService permissionGroupService;
     private final PasswordHistoryRepository passwordHistoryRepository;
     private final PasswordBreachService passwordBreachService;
-    private final MfaService mfaService;
     private final TokenRevocationService tokenRevocationService;
     private final NotificationInternalClient notificationClient;
 
@@ -91,7 +89,6 @@ public class AuthServiceImpl implements AuthService {
                            PermissionGroupService permissionGroupService,
                            PasswordHistoryRepository passwordHistoryRepository,
                            PasswordBreachService passwordBreachService,
-                           MfaService mfaService,
                            TokenRevocationService tokenRevocationService,
                            NotificationInternalClient notificationClient) {
         this.userAccountRepository = userAccountRepository;
@@ -109,7 +106,6 @@ public class AuthServiceImpl implements AuthService {
         this.permissionGroupService = permissionGroupService;
         this.passwordHistoryRepository = passwordHistoryRepository;
         this.passwordBreachService = passwordBreachService;
-        this.mfaService = mfaService;
         this.tokenRevocationService = tokenRevocationService;
         this.notificationClient = notificationClient;
     }
@@ -322,21 +318,6 @@ public class AuthServiceImpl implements AuthService {
         userAccountRepository.save(user);
 
         assertActiveForAuth(user);
-
-        if (user.isMfaEnabled()) {
-            String code = request.mfaCode();
-            if (code == null || code.isBlank()) {
-                recordAudit(user.getId(), user.getId(), "LOGIN_MFA_REQUIRED", Map.of());
-                throw new IdentityException(HttpStatus.UNAUTHORIZED, "AUTH_MFA_REQUIRED",
-                        "Authenticator code is required. Open your authenticator app and enter the 6-digit code.");
-            }
-            boolean valid = mfaService.verifyCode(user.getMfaSecret(), code);
-            if (!valid) {
-                recordAudit(user.getId(), user.getId(), "LOGIN_FAILED", Map.of("reason", "INVALID_MFA"));
-                throw new IdentityException(HttpStatus.UNAUTHORIZED, "AUTH_INVALID_MFA",
-                        "Invalid MFA code.");
-            }
-        }
 
         recordAudit(user.getId(), user.getId(), "USER_LOGIN", Map.of());
         return issueTokenBundle(user, UUID.randomUUID(), request.deviceInfo());
