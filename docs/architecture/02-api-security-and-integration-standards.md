@@ -31,9 +31,9 @@
 |---|---|---|
 | Standard success/response envelope and uniform error contract | `PARTIALLY IMPLEMENTED` / `OPEN BUSINESS DECISION` (OD-13) | Services return ad-hoc JSON maps/records; `ErrorResponse` exists but global exception handlers differ and framework errors return `500`; no validated contract test suite |
 | Consistent `400` for malformed/missing parameters and `404` for unknown routes | `PARTIALLY IMPLEMENTED` | Prior audit evidence (not re-verified): malformed `page=abc`, missing required query params, missing internal path IDs and gateway-routed unimplemented paths returned downstream `500` |
-| Idempotency keys for payment/checkout/order/acquisition mutations | `PLANNED` / `OPEN BUSINESS DECISION` (OD-07, OD-13) | No `Idempotency-Key` handling or table; only inventory acquired-device intake is idempotent by unique `selling_request_id` |
+| Idempotency keys for payment/checkout/order/acquisition mutations | `PARTIALLY IMPLEMENTED`; remaining contracts `OPEN BUSINESS DECISION` (OD-07, OD-13) | Shared `IdempotencyFilter` handles `Idempotency-Key` on mutating requests: keys over 120 characters return 400 `IDEMPOTENCY_KEY_TOO_LONG`; responses below 500 (2xx-4xx) are cached per key/path/user and replayed; 5xx responses are not cached so retries reach the handler. `POST /payments` stores `purchase_payments.idempotency_key` (max 120); a non-`FAILED` payment replays, and a retry after `FAILED` creates a new row with the same key (V4). Refunds store keys in `payment_refunds.idempotency_key`; inventory acquired-device intake is idempotent by unique `selling_request_id` |
 | API versioning and backward compatibility policy | `PARTIALLY IMPLEMENTED` / `OPEN BUSINESS DECISION` (OD-13) | Path uses `/api/v1`; no documented deprecation/versioning policy |
-| OpenAPI contract accuracy | `PARTIALLY IMPLEMENTED` | Springdoc scans controllers; prior audit noted OpenAPI/payment wording differences vs simulated implementation |
+| OpenAPI contract accuracy | `PARTIALLY IMPLEMENTED` | Springdoc scans controllers; payment docs now describe COD/Razorpay verification, refunds, webhooks, audit and V3/V4 idempotency behavior |
 | Acquisition photo uploads restricted to product photos only | `OPEN BUSINESS DECISION` (OD-02) | Approved scope is product photos only; current code accepts `IMAGE`/`DOCUMENT` attachment types and JPEG/PNG/WebP/PDF content types; local filesystem storage (`REVOCART_UPLOAD_DIR`) instead of private S3 |
 
 ### 1.3 Common Status Codes
@@ -48,7 +48,7 @@
 
 **Historical runtime deviations (prior audit, 2026-12-15; `NOT VERIFIED` in this pass):**
 - Malformed query parameters (catalog `page=abc`), missing required query params (inventory availability `productIds`), and missing internal path IDs returned `500` instead of `400`.
-- Gateway-routed unimplemented prefixes and webhook paths returned downstream `500` instead of `404`.
+- Gateway-routed unimplemented prefixes and webhook paths returned downstream `500` instead of `404`; payment Razorpay webhook now has a handler (`POST /api/v1/webhooks/payments/razorpay`), while other placeholder webhook prefixes remain unimplemented.
 - Identity `GET /internal/v1/identity/stats` with missing/wrong token returned `500 INTERNAL_ERROR` instead of `403` (the controller throws `ResponseStatusException(FORBIDDEN)`; the identity global handler does not translate it to 403 as observed). No data was leaked.
 
 ---
@@ -207,7 +207,7 @@ Identity admin endpoints require seeded identity permission authorities: `IDENTI
 ## 4. Gateway Security & Routing (`revocart-gateway`)
 
 - **JWT validation:** reactive resource server validates JWTs via identity JWKS (`REVOCART_JWT_PUBLIC_KEY_JWK_URI` default `http://localhost:8081/api/v1/auth/.well-known/jwks.json`). Lazy JWKS resolution avoids blocking gateway startup before identity is online. Gateway does not perform account-status/`tokenVersion` DB validation; identity service does when directly validating tokens it receives.
-- **Public exchange rules:** CORS preflight; actuator health/info; swagger; `/api/v1/auth/logout` authenticated; `/api/v1/auth/**` public; GET `/api/v1/categories/**`, `/api/v1/brands/**`, `/api/v1/products/**`, `/api/v1/search/**`, `/api/v1/pricing/products/**`, `/api/v1/stores/**`, `/api/v1/inventory/availability/**`; `/api/v1/webhooks/**` permitted. **Prior audit note:** several permitted prefixes (`/api/v1/search/**`, `/api/v1/pricing/products/**`, `/api/v1/webhooks/**`, repairs/workforce) have no handlers and returned downstream `500` rather than `404`.
+- **Public exchange rules:** CORS preflight; actuator health/info; swagger; `/api/v1/auth/logout` authenticated; `/api/v1/auth/**` public; GET `/api/v1/categories/**`, `/api/v1/brands/**`, `/api/v1/products/**`, `/api/v1/search/**`, `/api/v1/pricing/products/**`, `/api/v1/stores/**`, `/api/v1/inventory/availability/**`; `/api/v1/webhooks/**` permitted. Payment webhooks now have a handler: `POST /api/v1/webhooks/payments/razorpay` verifies `X-Razorpay-Signature` and de-duplicates by `(provider, event_id)`. Other permitted placeholder prefixes (for example fulfillment/notifications webhooks and repairs/workforce) had no handlers in the prior audit and returned downstream `500` rather than `404` (historical).
 - **Internal guard:** `/api/v1/internal/**` -> `denyAll`; gateway routes do not include `/internal/**`, so direct service ports remain reachable only on local network topology.
 - **Admin guard:** `/api/v1/admin/**` -> `hasRole('ADMIN')`.
 - **Buyer/operations group:** `/api/v1/selling-requests/**`, `/api/v1/selling-payments/**`, `/api/v1/carts/**`, `/api/v1/checkout/**`, `/api/v1/orders/**`, `/api/v1/payments/**`, `/api/v1/notifications/**`, `/api/v1/support/**` -> `hasAnyRole('ADMIN','BUYER')` at gateway with stricter `@PreAuthorize` downstream.
@@ -247,7 +247,7 @@ Identity admin endpoints require seeded identity permission authorities: `IDENTI
 | M03 Catalog | `GET /internal/v1/catalog/stats`; `GET /internal/v1/catalog/products/{id}` |
 | M04 Inventory | `GET /internal/v1/inventory/stats`; `GET /internal/v1/inventory/availability/{catalogProductId}?storeId=`; `GET /internal/v1/inventory/stock`; `POST /internal/v1/inventory/reservations`; `GET /internal/v1/inventory/reservations/{reference}`; `POST /internal/v1/inventory/reservations/{reference}/commit`; `POST /internal/v1/inventory/reservations/{reference}/release`; `POST /internal/v1/inventory/acquired-devices`; `GET /internal/v1/inventory/acquired-devices/{sellingRequestId}` |
 | M06 Orders | `POST /internal/v1/orders` (order creation for checkout with reservation reference); `GET /internal/v1/orders/{id}`; `POST /internal/v1/orders/{id}/payment-confirmed`; `GET /internal/v1/orders/stats` |
-| M07 Payments | `GET /internal/v1/payments/stats`; `POST /internal/v1/selling-payments`; `GET /internal/v1/selling-payments` |
+| M07 Payments | `GET /internal/v1/payments/stats`; `POST /internal/v1/selling-payments`; `GET /internal/v1/selling-payments`; `POST /internal/v1/payments/refunds` |
 | M08 Operations | `GET /internal/v1/selling-requests/stats`; `GET /internal/v1/selling-requests/{id}`; `POST /internal/v1/appointments`; `GET /internal/v1/appointments/by-request/{sellingRequestId}`; `GET /internal/v1/appointments/stats`; `GET /internal/v1/stores/{id}`; `GET /internal/v1/stores/{id}/slots` |
 | M09 Support/Notification | `POST /internal/v1/notifications`; `GET /internal/v1/support/stats`; `GET /internal/v1/notifications/stats` |
 | M05 Pricing/Checkout | No inbound internal endpoints; calls catalog/inventory/orders internal clients |
@@ -274,5 +274,5 @@ All items below are documented only; no source behavior was changed by this docu
 | OD-04 | Super Admin privilege flag | Define representation, grant/bootstrap, relation to identity permissions. |
 | OD-05 | Permission groups/caching/cross-service permissions | Define model, Redis key/TTL/invalidation, cross-service enforcement, legacy seeds. |
 | OD-06 | MFA/password/lockout | Define MFA coverage/recovery, password complexity/breach, lockout thresholds/unlock. |
-| OD-07 | Payment gateway/webhooks/refunds/COD | Define Razorpay flow/signatures/webhook handling, refunds on paid cancellation, idempotency, COD policy. |
+| OD-07 | Payment gateway/webhooks/refunds/COD | COD, Razorpay verification/webhooks, refunds, reconciliation, immutable audit and payment/refund idempotency are implemented in source. Remaining decisions: production Razorpay credentials/merchant flow, automatic refunds on paid-order cancellation, settlement/reconciliation policy, COD eligibility/limits, payout provider/KYC/tax. |
 | OD-13 | API contracts, testing/CI/observability | Decide success envelope/error contract/validation/idempotency; Failsafe cross-service tests; CI/branch protection/format; observability stack. |

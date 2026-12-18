@@ -2,7 +2,7 @@
 
 **Document Status (verified against repository 2026-12-15):** Implemented backend **source baseline** — 9 active business modules (M01, M03–M10) and 2 infrastructure applications. Expanded approved scope is `PARTIALLY IMPLEMENTED` / `PLANNED`; this document describes current setup/operations and flags gaps as `OPEN BUSINESS DECISION`. All work in the working tree is uncommitted; this documentation pass made no commits or pushes.
 
-**Execution status:** Static documentation verification only. No automated tests, Maven builds, Testcontainers, or microservices were run for this pass; execution status is **`NOT VERIFIED`**. Historical prior-audit results are labeled separately and must not be read as fresh evidence. **Prior audit runtime evidence (2026-12-15):** reporting failed startup (`RestClient.Builder` missing; Phase C added an explicit builder bean, runtime still `NOT VERIFIED`), catalog `/actuator/health` 503 DOWN, simulated/direct payments, API error-contract defects.
+**Execution status:** Static documentation verification only. No automated tests, Maven builds, Testcontainers, or microservices were run for this pass; execution status is **`NOT VERIFIED`**. Historical prior-audit results are labeled separately and must not be read as fresh evidence. **Prior audit runtime evidence (2026-12-15):** reporting failed startup (`RestClient.Builder` missing; Phase C added an explicit builder bean, runtime still `NOT VERIFIED`), catalog `/actuator/health` 503 DOWN, payments were simulated/direct-recorded at that time (M07 V3/V4 now implement COD, Razorpay verification/webhooks, refunds, audit and idempotency), API error-contract defects. **Fresh payment verification (2026-12-17):** 8 payment-service tests and 8 shared idempotency-filter tests passed; live COD retry flow passed through the gateway.
 
 **Companion documents:** `01` architecture/status; `02` API/security; `03` data/events; `05-service-erds.md`; `06-critical-workflow-sequence-diagrams.md`; `07-data-flow-and-external-integrations.md`; traceability matrix in `docs/traceability/REQUIREMENTS_TRACEABILITY.md`; prior audit in `docs/audit/`.
 
@@ -137,6 +137,8 @@ $env:JAVA_HOME = 'C:\Users\jiten\.jdks\temurin-25'
 | `revocart-support-notification-service` | 3 | 0 | 0 | 0 |
 | `revocart-reporting-service` | 8 | 0 | 0 | 0 |
 
+**Fresh payment-service verification (2026-12-17):** `revocart-common` `IdempotencyFilterTest` ran 8 tests and `revocart-payment-service` ran 8 tests (`CodPaymentIntegrationTest` 5, foundation tests 3), all 0 failures/errors; the rebuilt payment service passed health check and the live COD retry flow (first call 502 + FAILED row, retry 201 `PENDING_COD`, replay same id, order CONFIRMED, two rows with the same key). This does not verify live Razorpay calls because local gateway credentials are not configured.
+
 **Limits of that build evidence:** tests passing does not verify runtime wiring — reporting's 8 tests passed while real startup failed (`RestClient.Builder` bean missing; Phase C added an explicit bean, but no startup was run), eight non-identity `*ApplicationIT` classes are not executed, and no full end-to-end gateway smoke is in the automated build. A prior audit runtime smoke through gateway verified 10/11 services start, reporting returns 503/port closed, catalog `/actuator/health` returns 503, and malformed/missing-param/unknown-route requests returned 500. **For this pass, execution status is `NOT VERIFIED`; do not treat the historical build as a gate.**
 
 No commits/pushes are performed as part of development verification.
@@ -252,7 +254,7 @@ Use `.\mvnw.cmd -pl <module> spring-boot:run "-Dspring-boot.run.profiles=local"`
 | Local OTP not visible | Confirm `local` profile and `REVOCART_OTP_EXPOSE_CODE=true`; response `devCode` is development-only; no real email/SMS is sent. |
 | Redis unavailable | Gateway/identity rate limiters fall back to local in-process counters; behavior degrades per instance and logs warning. |
 | Partner procurement references | Should only appear in historical identity migrations V1/V3/V5 and tests verifying absence/migration; no active module/route/build/docker/config reference should exist. |
-| Payment appears successful without PSP | Current purchase payments are simulated (`SIM-...`); selling payouts are admin-recorded (`RC-SPAY-...`), not real transfers. Razorpay/refunds/webhooks `PLANNED` (OD-07). |
+| Online payment fails with gateway error | Online methods need `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET`; webhooks need `RAZORPAY_WEBHOOK_SECRET`. Missing config returns `PAYMENT_GATEWAY_NOT_CONFIGURED` or `PAYMENT_WEBHOOK_NOT_CONFIGURED` (503). COD does not need gateway keys. Selling payouts are still admin-recorded (`RC-SPAY-...`), not real transfers. |
 
 ---
 

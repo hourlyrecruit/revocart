@@ -640,9 +640,9 @@ public class PricingRepository {
     private PricingService.TaxRate findTaxRate(UUID productId, UUID categoryId) {
         List<Tuple> rows = queryTuples("""
                 SELECT hsn_sac, gst_rate FROM tax_configurations
-                WHERE active = TRUE AND ((product_id = ?) OR (category_id = ? AND ? IS NOT NULL))
+                WHERE active = TRUE AND ((product_id = ?) OR (CAST(? AS uuid) IS NOT NULL AND category_id = ?))
                 ORDER BY CASE WHEN product_id = ? THEN 0 ELSE 1 END LIMIT 1
-                """, productId, categoryId == null ? new UUID(0, 0) : categoryId, categoryId, productId);
+                """, productId, categoryId, categoryId, productId);
         if (rows.isEmpty()) return null;
         return PricingMapper.mapTaxRate(rows.get(0));
     }

@@ -156,6 +156,14 @@ public class StoreRepository {
         return get(id);
     }
 
+    @Transactional
+    public StoreResponse setActive(UUID id, boolean active) {
+        get(id);
+        em.createNativeQuery("UPDATE stores SET active = ?, updated_at = NOW() WHERE id = ?")
+                .setParameter(1, active).setParameter(2, id).executeUpdate();
+        return get(id);
+    }
+
     private void validate(StoreRequest request) {
         if (request == null) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Store details are required.");

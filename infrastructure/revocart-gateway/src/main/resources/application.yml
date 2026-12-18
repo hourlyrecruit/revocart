@@ -21,6 +21,7 @@ spring:
             response-timeout: 15s
           default-filters:
             - RemoveRequestHeader=Cookie
+            - DedupeResponseHeader=Access-Control-Allow-Origin Access-Control-Allow-Credentials, RETAIN_FIRST
           routes:
             - id: identity-service
               uri: ${REVOCART_IDENTITY_URI:lb://revocart-identity-service}
@@ -49,7 +50,7 @@ spring:
             - id: operations-service
               uri: ${REVOCART_OPERATIONS_URI:lb://revocart-operations-service}
               predicates:
-                - Path=/api/v1/stores/**,/api/v1/repairs/**,/api/v1/selling-requests/**,/api/v1/admin/selling-requests/**,/api/v1/admin/stores/**,/api/v1/admin/appointments/**,/api/v1/admin/workforce/**,/api/v1/homepage/**,/api/v1/media/**,/api/v1/admin/suppliers/**,/api/v1/admin/purchase-orders/**,/api/v1/admin/purchase-order-receipts/**,/api/v1/admin/supplier-payments/**,/api/v1/admin/procurement/**,/api/v1/admin/media/**,/api/v1/admin/homepage/**,/api/v1/admin/shipping/**,/api/v1/admin/inspection-checklists/**,/api/v1/webhooks/shipping/**
+                - Path=/api/v1/stores/**,/api/v1/repairs/**,/api/v1/selling-requests/**,/api/v1/admin/selling-requests/**,/api/v1/admin/stores/**,/api/v1/admin/appointments/**,/api/v1/admin/workforce/**,/api/v1/admin/marketplace/**,/api/v1/homepage/**,/api/v1/media/**,/api/v1/admin/suppliers/**,/api/v1/admin/purchase-orders/**,/api/v1/admin/purchase-order-receipts/**,/api/v1/admin/supplier-payments/**,/api/v1/admin/procurement/**,/api/v1/admin/media/**,/api/v1/admin/homepage/**,/api/v1/admin/shipping/**,/api/v1/admin/inspection-checklists/**,/api/v1/webhooks/shipping/**
             - id: support-notification-service
               uri: ${REVOCART_SUPPORT_URI:lb://revocart-support-notification-service}
               predicates:

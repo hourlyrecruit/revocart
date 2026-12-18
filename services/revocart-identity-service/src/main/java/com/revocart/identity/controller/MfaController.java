@@ -6,6 +6,7 @@ import com.revocart.identity.dto.request.PasswordResetConfirmRequest;
 import com.revocart.identity.dto.request.PasswordResetRequest;
 import com.revocart.identity.dto.request.RecoveryCodeUseRequest;
 import com.revocart.identity.dto.response.MfaSetupResponse;
+import com.revocart.identity.dto.response.OtpRequestResponse;
 import com.revocart.identity.exception.ErrorResponse;
 import com.revocart.identity.service.MfaManagementService;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -84,12 +85,11 @@ public class MfaController {
     }
 
     @ApiResponses({
-            @ApiResponse(responseCode = "204", description = "Password reset OTP sent (if email exists).")
+            @ApiResponse(responseCode = "200", description = "Password reset OTP sent (if email exists). Local development may return the code.")
     })
     @PostMapping("/auth/password-reset/request")
-    public ResponseEntity<Void> requestPasswordReset(@Valid @RequestBody PasswordResetRequest request) {
-        mfaManagementService.requestPasswordReset(request);
-        return ResponseEntity.noContent().build();
+    public ResponseEntity<OtpRequestResponse> requestPasswordReset(@Valid @RequestBody PasswordResetRequest request) {
+        return ResponseEntity.ok(mfaManagementService.requestPasswordReset(request));
     }
 
     @ApiResponses({

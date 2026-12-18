@@ -6,6 +6,7 @@ import com.revocart.identity.dto.request.PasswordResetConfirmRequest;
 import com.revocart.identity.dto.request.PasswordResetRequest;
 import com.revocart.identity.dto.request.RecoveryCodeUseRequest;
 import com.revocart.identity.dto.response.MfaSetupResponse;
+import com.revocart.identity.dto.response.OtpRequestResponse;
 import com.revocart.identity.entity.AccountStatus;
 import com.revocart.identity.entity.OtpChallenge;
 import com.revocart.identity.entity.OtpChannel;
@@ -64,7 +65,7 @@ public class MfaManagementServiceImpl implements MfaManagementService {
                                     PasswordBreachService passwordBreachService,
                                     NotificationInternalClient notificationClient,
                                     @org.springframework.beans.factory.annotation.Value(
-                                            "${revocart.otp.expose-code:false}") boolean exposeCode) {
+                                            "${revocart.identity.otp.expose-code:false}") boolean exposeCode) {
         this.userAccountRepository = userAccountRepository;
         this.userMfaSecretRepository = userMfaSecretRepository;
         this.recoveryCodeRepository = recoveryCodeRepository;
@@ -176,16 +177,16 @@ public class MfaManagementServiceImpl implements MfaManagementService {
 
     @Override
     @Transactional
-    public void requestPasswordReset(PasswordResetRequest request) {
+    public OtpRequestResponse requestPasswordReset(PasswordResetRequest request) {
         String target = request.email().trim();
         Optional<UserAccount> userOpt = userAccountRepository.findByEmailIgnoreCase(target);
         if (userOpt.isEmpty()) {
             // Don't leak whether email exists
-            return;
+            return new OtpRequestResponse(target, null, "If the account exists, a reset code was sent.", null);
         }
         UserAccount user = userOpt.get();
         if (user.getAccountStatus() == AccountStatus.SUSPENDED || user.getAccountStatus() == AccountStatus.DEACTIVATED) {
-            return;
+            return new OtpRequestResponse(target, null, "If the account exists, a reset code was sent.", null);
         }
 
         // Create OTP challenge for password reset
@@ -206,6 +207,12 @@ public class MfaManagementServiceImpl implements MfaManagementService {
         if (exposeCode) {
             log.debug("Password reset OTP for {} (dev only): {}", target, rawOtp);
         }
+        return new OtpRequestResponse(
+                target,
+                expiresAt,
+                "If the account exists, a reset code was sent.",
+                exposeCode ? rawOtp : null
+        );
     }
 
     @Override

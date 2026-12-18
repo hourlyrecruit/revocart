@@ -127,6 +127,7 @@ public class ReturnsRepository {
         return toPolicyResponse(policy);
     }
 
+    @Transactional
     public ReturnDetail createReturn(UUID userId, CreateReturnRequest request) {
         if (request == null || request.orderId() == null || request.reason() == null || request.reason().isBlank()
                 || request.items() == null || request.items().isEmpty()) {
@@ -172,7 +173,7 @@ public class ReturnsRepository {
         PolicyRow headerPolicy = null;
         List<ReturnItemPlan> plans = new ArrayList<>();
         for (ReturnItemRequest requested : request.items()) {
-            if (requested.orderItemId() == null || requested.categoryId() == null
+            if (requested.orderItemId() == null
                     || requested.quantity() == null || requested.quantity() < 1) {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Invalid return item.");
             }
@@ -195,12 +196,23 @@ public class ReturnsRepository {
                 throw new ApiException(HttpStatus.CONFLICT, "RETURN_QUANTITY_EXCEEDED",
                         "Return quantity exceeds the remaining returnable quantity.");
             }
-            PolicyRow policy = findPolicy(requested.categoryId(), orderDate);
+            UUID resolvedCategoryId = requested.categoryId();
+            Object categoryValue = orderItem.get("category");
+            if (resolvedCategoryId == null && categoryValue != null) {
+                String categoryName = String.valueOf(categoryValue);
+                if (!categoryName.isBlank() && !"null".equalsIgnoreCase(categoryName)) {
+                    resolvedCategoryId = UUID.nameUUIDFromBytes(categoryName.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                }
+            }
+            PolicyRow policy = findPolicy(resolvedCategoryId, orderDate);
+            if (policy == null && resolvedCategoryId != null) {
+                policy = findPolicy(null, orderDate);
+            }
             if (policy == null) {
                 throw new ApiException(HttpStatus.CONFLICT, "RETURN_POLICY_NOT_FOUND",
                         "No return policy was effective on the order date for the item category.");
             }
-            if (policy.effectiveFrom().plusDays(policy.returnWindowDays()).isBefore(LocalDate.now())) {
+            if (orderDate.plusDays(policy.returnWindowDays()).isBefore(LocalDate.now())) {
                 throw new ApiException(HttpStatus.CONFLICT, "RETURN_WINDOW_EXPIRED",
                         "The return window for this item has expired.");
             }
@@ -222,7 +234,7 @@ public class ReturnsRepository {
                 headerPolicy = policy;
             }
             plans.add(new ReturnItemPlan(UUID.randomUUID(), requested.orderItemId(),
-                    parseUuid(orderItem.get("productId")), requested.categoryId(), requested.quantity(),
+                    parseUuid(orderItem.get("productId")), policy.categoryId(), requested.quantity(),
                     orderedQty, lineTotal, policy.id(), policy.version(), refundAmount));
         }
         em.createNativeQuery("""
@@ -569,12 +581,22 @@ public class ReturnsRepository {
     }
 
     private PolicyRow findPolicy(UUID categoryId, LocalDate date) {
-        List<Tuple> rows = queryTuples("""
+        String sql = categoryId == null
+                ? """
+                SELECT * FROM return_policies
+                WHERE active = TRUE AND effective_from <= ?
+                  AND (effective_to IS NULL OR effective_to >= ?)
+                ORDER BY effective_from DESC, version DESC LIMIT 1
+                """
+                : """
                 SELECT * FROM return_policies
                 WHERE category_id = ? AND active = TRUE AND effective_from <= ?
                   AND (effective_to IS NULL OR effective_to >= ?)
                 ORDER BY effective_from DESC, version DESC LIMIT 1
-                """, categoryId, date, date);
+                """;
+        List<Tuple> rows = categoryId == null
+                ? queryTuples(sql, date, date)
+                : queryTuples(sql, categoryId, date, date);
         if (rows.isEmpty()) return null;
         return mapPolicyRow(rows.get(0));
     }

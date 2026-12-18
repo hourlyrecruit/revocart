@@ -1,6 +1,7 @@
 package com.revocart.identity.service.impl;
 
 import com.revocart.identity.config.CorrelationIdFilter;
+import com.revocart.identity.client.NotificationInternalClient;
 import com.revocart.identity.config.IdentityProperties;
 import com.revocart.identity.dto.request.LoginRequest;
 import com.revocart.identity.dto.request.LogoutRequest;
@@ -73,6 +74,7 @@ public class AuthServiceImpl implements AuthService {
     private final PasswordBreachService passwordBreachService;
     private final MfaService mfaService;
     private final TokenRevocationService tokenRevocationService;
+    private final NotificationInternalClient notificationClient;
 
     public AuthServiceImpl(UserAccountRepository userAccountRepository,
                            RoleRepository roleRepository,
@@ -90,7 +92,8 @@ public class AuthServiceImpl implements AuthService {
                            PasswordHistoryRepository passwordHistoryRepository,
                            PasswordBreachService passwordBreachService,
                            MfaService mfaService,
-                           TokenRevocationService tokenRevocationService) {
+                           TokenRevocationService tokenRevocationService,
+                           NotificationInternalClient notificationClient) {
         this.userAccountRepository = userAccountRepository;
         this.roleRepository = roleRepository;
         this.userRoleRepository = userRoleRepository;
@@ -108,6 +111,7 @@ public class AuthServiceImpl implements AuthService {
         this.passwordBreachService = passwordBreachService;
         this.mfaService = mfaService;
         this.tokenRevocationService = tokenRevocationService;
+        this.notificationClient = notificationClient;
     }
 
     @Override
@@ -218,6 +222,16 @@ public class AuthServiceImpl implements AuthService {
                             "purpose", request.purpose().name()
                     )
             );
+            if (notificationClient != null) {
+                notificationClient.sendOtp(
+                        userOpt.get().getId(),
+                        target,
+                        request.channel().name(),
+                        request.purpose().name(),
+                        otp.rawCode(),
+                        properties.getOtp().getTtl().toMinutes()
+                );
+            }
         }
 
         return new OtpRequestResponse(
@@ -282,12 +296,12 @@ public class AuthServiceImpl implements AuthService {
     public AuthTokenResponse login(LoginRequest request) {
         UserAccount user = findByIdentifier(request.identifier().trim())
                 .orElseThrow(() -> new IdentityException(HttpStatus.UNAUTHORIZED, "AUTH_INVALID_CREDENTIALS",
-                        "Invalid credentials."));
+                        "Email or password is incorrect."));
 
         if (user.getLockedUntil() != null && user.getLockedUntil().isAfter(Instant.now())) {
             recordAudit(null, user.getId(), "LOGIN_FAILED", Map.of("reason", "ACCOUNT_LOCKED"));
             throw new IdentityException(HttpStatus.LOCKED, "AUTH_ACCOUNT_LOCKED",
-                    "Account is temporarily locked. Try again later.");
+                    "Too many failed sign-in tries. Try again in 15 minutes or reset your password.");
         }
 
         if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
@@ -300,7 +314,7 @@ public class AuthServiceImpl implements AuthService {
             userAccountRepository.save(user);
             recordAudit(null, user.getId(), "LOGIN_FAILED", Map.of("reason", "INVALID_PASSWORD"));
             throw new IdentityException(HttpStatus.UNAUTHORIZED, "AUTH_INVALID_CREDENTIALS",
-                    "Invalid credentials.");
+                    "Email or password is incorrect.");
         }
 
         user.setFailedLoginCount(0);
@@ -314,7 +328,7 @@ public class AuthServiceImpl implements AuthService {
             if (code == null || code.isBlank()) {
                 recordAudit(user.getId(), user.getId(), "LOGIN_MFA_REQUIRED", Map.of());
                 throw new IdentityException(HttpStatus.UNAUTHORIZED, "AUTH_MFA_REQUIRED",
-                        "MFA code is required to complete login.");
+                        "Authenticator code is required. Open your authenticator app and enter the 6-digit code.");
             }
             boolean valid = mfaService.verifyCode(user.getMfaSecret(), code);
             if (!valid) {
@@ -486,7 +500,7 @@ public class AuthServiceImpl implements AuthService {
         }
         if (user.getAccountStatus() == AccountStatus.PENDING_VERIFICATION) {
             throw new IdentityException(HttpStatus.FORBIDDEN, "AUTH_ACCOUNT_NOT_VERIFIED",
-                    "Account verification is pending. Complete OTP verification first.");
+                    "Email verification is pending. Verify your email before signing in.");
         }
     }
 

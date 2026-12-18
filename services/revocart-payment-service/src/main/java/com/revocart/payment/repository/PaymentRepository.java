@@ -70,6 +70,7 @@ public class PaymentRepository {
         return createPurchasePayment(userId, request, null);
     }
 
+    @Transactional(noRollbackFor = ApiException.class)
     public PurchasePaymentResponse createPurchasePayment(UUID userId, CreatePaymentRequest request, String idempotencyKey) {
         if (request.orderId() == null) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Order is required.");
@@ -82,7 +83,8 @@ public class PaymentRepository {
         String key = normalizeIdempotencyKey(idempotencyKey);
         if (key != null) {
             List<Tuple> existingTuples = queryTuples(
-                    "SELECT * FROM purchase_payments WHERE user_id = ? AND idempotency_key = ?", userId, key);
+                    "SELECT * FROM purchase_payments WHERE user_id = ? AND idempotency_key = ? " +
+                            "ORDER BY created_at DESC, id DESC LIMIT 1", userId, key);
             List<PurchasePaymentResponse> existing = new ArrayList<>();
             for (Tuple t : existingTuples) {
                 existing.add(mapPurchase(t));
@@ -93,7 +95,10 @@ public class PaymentRepository {
                     throw new ApiException(HttpStatus.CONFLICT, "IDEMPOTENCY_KEY_REUSED",
                             "Idempotency key was already used for another order.");
                 }
-                return prior;
+                if (!"FAILED".equals(prior.status())) {
+                    return prior;
+                }
+                // A failed attempt may be retried with the same key; a new payment row is created.
             }
         }
         Map<String, Object> order = orderClient.getOrder(request.orderId());
@@ -196,6 +201,7 @@ public class PaymentRepository {
         return getPurchaseOwn(userId, paymentId);
     }
 
+    @Transactional
     public PurchasePaymentResponse verifyPurchasePayment(UUID userId, UUID paymentId, VerifyPaymentRequest request) {
         if (request == null || isBlank(request.razorpayPaymentId()) || isBlank(request.razorpaySignature())
                 || isBlank(request.razorpayOrderId())) {
@@ -243,6 +249,7 @@ public class PaymentRepository {
         return confirmVerifiedPayment(paymentId, userId, "Buyer checkout verification");
     }
 
+    @Transactional
     public Map<String, Object> handleRazorpayWebhook(String rawBody, String signature) {
         if (!razorpayClient.verifyWebhookSignature(rawBody, signature)) {
             throw new ApiException(HttpStatus.UNAUTHORIZED, "WEBHOOK_SIGNATURE_INVALID",
@@ -448,6 +455,7 @@ public class PaymentRepository {
         return findPurchase(payment.id());
     }
 
+    @Transactional
     public RefundResponse createRefund(UUID actorId, UUID paymentId, CreateRefundRequest request) {
         if (request.amount() == null || request.amount().compareTo(BigDecimal.ZERO) <= 0) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Refund amount must be greater than zero.");
@@ -561,6 +569,7 @@ public class PaymentRepository {
         return getRefundById(refundId);
     }
 
+    @Transactional
     public RefundResponse updateRefundStatus(UUID actorId, UUID refundId, UpdateRefundStatusRequest request) {
         if (request == null || request.status() == null) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Refund status is required.");
@@ -630,6 +639,7 @@ public class PaymentRepository {
         }
     }
 
+    @Transactional
     public RefundResponse createRefundInternal(InternalRefundRequest request) {
         if (request == null || request.amount() == null || request.amount().compareTo(BigDecimal.ZERO) <= 0) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Refund payment and amount are required.");

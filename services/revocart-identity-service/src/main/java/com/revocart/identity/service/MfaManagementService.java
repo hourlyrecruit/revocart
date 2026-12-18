@@ -19,7 +19,7 @@ public interface MfaManagementService {
 
     void useRecoveryCode(UUID userId, RecoveryCodeUseRequest request);
 
-    void requestPasswordReset(PasswordResetRequest request);
+    com.revocart.identity.dto.response.OtpRequestResponse requestPasswordReset(PasswordResetRequest request);
 
     void confirmPasswordReset(PasswordResetConfirmRequest request);
 

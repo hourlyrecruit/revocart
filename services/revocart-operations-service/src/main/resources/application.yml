@@ -38,6 +38,7 @@ revocart:
   services:
     inventory-url: ${REVOCART_INVENTORY_URL:http://localhost:8084}
     payment-url: ${REVOCART_PAYMENT_URL:http://localhost:8087}
+    pricing-url: ${REVOCART_PRICING_URL:http://localhost:8085}
     notification-url: ${REVOCART_SUPPORT_URL:http://localhost:8089}
     order-url: ${REVOCART_ORDER_URL:http://localhost:8086}
   operations:

@@ -1,8 +1,8 @@
 # 03 - Data Ownership, Events & Distributed Workflows
 
-**Document Status (verified against repository 2026-12-15, updated 2026-12-16 for OD-08):** Implemented backend **source baseline** reconciled against expanded approved scope. Nine PostgreSQL databases and 29 Flyway migrations define 44 tables across 8 service databases; reporting has only a V1 baseline with no business tables. No cross-service table access, foreign keys, or shared JPA entities. All baseline behavior is evidence-labeled; expanded gaps are `PLANNED`/`CONFIGURED ONLY`/`OPEN BUSINESS DECISION`.
+**Document Status (verified against repository 2026-12-17, including M07 V3/V4 and current 46-migration/113-table counts):** Implemented backend **source baseline** reconciled against expanded approved scope. Nine PostgreSQL databases and 46 Flyway migrations define 113 tables across 9 service databases; reporting owns `report_snapshots` (1 table). No cross-service table access, foreign keys, or shared JPA entities. All baseline behavior is evidence-labeled; expanded gaps are `PLANNED`/`CONFIGURED ONLY`/`OPEN BUSINESS DECISION`.
 
-**Execution status:** Static documentation verification only; **`NOT VERIFIED`** for runtime/build/tests. Prior audit results are historical evidence (2026-12-15): reporting fails startup (`RestClient.Builder` missing), payments simulated/direct-recorded, internal `RestClient` calls lack configured timeouts/retries/circuit breakers, and several error-contract defects exist.
+**Execution status:** Source verification plus fresh payment checks on 2026-12-17: 8 payment-service tests and 8 shared idempotency-filter tests passed, and the live COD retry flow passed. Other runtime areas remain **`NOT VERIFIED`**. Prior audit results are historical evidence (2026-12-15): reporting startup failure (`RestClient.Builder` missing), payments were simulated/direct-recorded at that time (M07 V3/V4 now add COD/Razorpay/refunds/webhooks/idempotency), internal `RestClient` calls lacked configured timeouts/retries/circuit breakers, and several error-contract defects existed.
 
 **Companion documents:** architecture overview/D-OD register `01`; API/security `02`; evidence matrix `docs/traceability/REQUIREMENTS_TRACEABILITY.md`; ERDs `05-service-erds.md`; sequence diagrams `06-critical-workflow-sequence-diagrams.md`; data/external flows `07-data-flow-and-external-integrations.md`.
 
@@ -14,15 +14,15 @@ Every service owns one PostgreSQL database created by `docker/postgres/init-data
 
 | Service | Database | Flyway migrations (implemented) | Tables owned (count) |
 |---|---|---|---|
-| M01 identity | `revocart_identity` | `V1__init_identity_tables.sql`; `V2__init_sessions_and_audit.sql`; `V3__seed_public_roles_and_base_permissions.sql` (legacy seed); `V4__enforce_immutable_audit_logs.sql`; `V5__seed_role_permissions_and_admin_defaults.sql`; `V6__add_outbox_retry_tracking.sql`; `V7__add_outbox_replay_audit_and_permissions.sql`; `V8__consolidate_public_roles.sql` | `user_accounts`, `roles`, `user_roles`, `permissions`, `role_permissions`, `user_permissions`, `refresh_sessions`, `otp_challenges`, `identity_audit_logs`, `outbox_events`, `processed_events`, `outbox_replay_audit` (12) |
-| M03 catalog | `revocart_catalog_search` | `V1__initial_schema.sql` (`SELECT 1`); `V2__catalog_products.sql`; `V3__remove_catalog_stock_authority.sql`; `V4__wishlist.sql` | `catalog_products` (seeded with 8 products; `stock_quantity` dropped in V3), `wishlist_items` (2) |
-| M04 inventory | `revocart_inventory_refurb` | `V1__initial_schema.sql` (`SELECT 1`); `V2__inventory_management.sql`; `V3__inventory_authority_and_reservations.sql`; `V4__inventory_integrity_constraints.sql` | `warehouses` (seeded `MAIN-WH`), `supplier_stock_receipts`, `inventory_devices`, `inventory_quality_checks`, `inventory_refurbishment_tasks`, `inventory_movements`, `inventory_product_configs`, `inventory_stock_items`, `inventory_stock_movements`, `inventory_stock_transfers`, `inventory_reservations`, `inventory_reservation_items` (12) |
-| M05 pricing/checkout | `revocart_pricing_checkout` | `V1__initial_schema.sql` (`SELECT 1`); `V2__cart_and_checkout.sql` | `carts`, `cart_items` (2). **No checkout records or snapshots tables exist** (earlier documentation claiming them was inaccurate). |
-| M06 orders | `revocart_order_fulfillment` | `V1__initial_schema.sql` (`SELECT 1`); `V2__orders.sql`; `V3__order_inventory_reservations.sql` | `orders`, `order_items`, `order_status_history` (3); V3 adds `orders.reservation_reference` |
-| M07 payments | `revocart_payments` | `V1__initial_schema.sql` (`SELECT 1`); `V2__payments.sql` | `purchase_payments`, `selling_payments` (2) |
-| M08 operations | `revocart_operations` | `V1__initial_schema.sql` (`SELECT 1`); `V2__store_and_appointments.sql`; `V3__appointment_visit_type_request.sql`; `V4__selling_requests.sql` | `stores` (3 seeded), `appointments`, `appointment_history`, `selling_requests`, `selling_request_status_history`, `selling_request_messages`, `selling_request_attachments`, `selling_request_audit_logs` (8) |
-| M09 support/notifications | `revocart_support_notification` | `V1__initial_schema.sql` (`SELECT 1`); `V2__notifications_and_support.sql` | `notifications`, `support_tickets`, `support_ticket_messages` (3) |
-| M10 reporting | `revocart_reporting` | `V1__initial_schema.sql` (`SELECT 1`) only | No business tables; stateless aggregation over internal stats endpoints |
+| M01 identity | `revocart_identity` | `V1__init_identity_tables.sql`; `V2__init_sessions_and_audit.sql`; `V3__seed_public_roles_and_base_permissions.sql`; `V4__enforce_immutable_audit_logs.sql`; `V5__seed_role_permissions_and_admin_defaults.sql`; `V6__add_outbox_retry_tracking.sql`; `V7__add_outbox_replay_audit_and_permissions.sql`; `V8__consolidate_public_roles.sql`; `V9__permission_groups_and_overrides.sql`; `V10__mfa_password_lockout.sql`; `V11__grant_admin_all_permissions.sql` | `user_accounts`, `roles`, `user_roles`, `permissions`, `role_permissions`, `user_permissions`, `permission_groups`, `user_permission_groups`, `group_permissions`, `refresh_sessions`, `otp_challenges`, `user_mfa_secrets`, `recovery_codes`, `password_history`, `identity_audit_logs`, `outbox_events`, `processed_events`, `outbox_replay_audit` (18) |
+| M03 catalog | `revocart_catalog_search` | `V1__initial_schema.sql` (`SELECT 1`); `V2__catalog_products.sql`; `V3__remove_catalog_stock_authority.sql`; `V4__wishlist.sql`; `V5__catalog_attributes_variants_media_recommendations.sql` | `catalog_products`, `product_attributes`, `product_attribute_values`, `product_variants`, `product_media`, `recommendation_rules`, `wishlist_items` (7) |
+| M04 inventory | `revocart_inventory_refurb` | `V1__initial_schema.sql` (`SELECT 1`); `V2__inventory_management.sql`; `V3__inventory_authority_and_reservations.sql`; `V4__inventory_integrity_constraints.sql` | `warehouses`, `supplier_stock_receipts`, `inventory_devices`, `inventory_quality_checks`, `inventory_refurbishment_tasks`, `inventory_movements`, `inventory_product_configs`, `inventory_stock_items`, `inventory_stock_movements`, `inventory_stock_transfers`, `inventory_reservations`, `inventory_reservation_items` (12) |
+| M05 pricing/checkout | `revocart_pricing_checkout` | `V1__initial_schema.sql` (`SELECT 1`); `V2__cart_and_checkout.sql`; `V3__pricing_coupons_shipping_gst.sql` | `carts`, `cart_items`, `checkout_idempotency`, `coupons`, `coupon_redemptions`, `promotion_rules`, `shipping_zones`, `shipping_rates`, `tax_configurations`, `gst_registration` (10) |
+| M06 orders | `revocart_order_fulfillment` | `V1__initial_schema.sql` (`SELECT 1`); `V2__orders.sql`; `V3__order_inventory_reservations.sql`; `V4__fulfillment_partial_cancel_gst_invoices.sql`; `V5__order_idempotency.sql`; `V6__outbox_events.sql` | `orders`, `order_items`, `order_status_history`, `order_idempotency`, `order_cancellations`, `order_cancellation_items`, `order_shipments`, `order_shipment_items`, `gst_invoices`, `gst_invoice_items`, `gst_credit_notes`, `gst_debit_notes`, `outbox_events` (13) |
+| M07 payments | `revocart_payments` | `V1__initial_schema.sql` (`SELECT 1`); `V2__payments.sql`; `V3__razorpay_refunds_and_audit.sql`; `V4__payment_idempotency_history.sql` | `purchase_payments`, `selling_payments`, `payment_refunds`, `payment_webhook_events`, `payment_audit_logs` (5) |
+| M08 operations | `revocart_operations` | `V1__initial_schema.sql` (`SELECT 1`); `V2__store_and_appointments.sql`; `V3__appointment_visit_type_request.sql`; `V4__selling_requests.sql`; `V5__procurement_content_shipping_checklists.sql`; `V6__outbox_events.sql` | `stores`, `appointments`, `appointment_history`, `selling_requests`, `selling_request_status_history`, `selling_request_messages`, `selling_request_attachments`, `selling_request_audit_logs`, `acquisition_inspections`, `acquisition_corrections`, `inspection_checklists`, `inspection_checklist_items`, `suppliers`, `supplier_payments`, `purchase_orders`, `purchase_order_items`, `purchase_order_receipts`, `purchase_order_receipt_items`, `courier_providers`, `courier_service_regions`, `courier_tracking_events`, `banners`, `campaigns`, `homepage_sections`, `homepage_section_items`, `media_assets`, `outbox_events` (27) |
+| M09 support/notifications | `revocart_support_notification` | `V1__initial_schema.sql` (`SELECT 1`); `V2__notifications_and_support.sql`; `V3__returns_warranty_notifications.sql`; `V4__drop_notification_inbox_columns.sql`; `V5__processed_events.sql` | `notifications`, `support_tickets`, `support_ticket_messages`, `processed_events`, `notification_templates`, `notification_template_versions`, `notification_template_audit`, `notification_preferences`, `notification_deliveries`, `notification_admin_recipients`, `returns`, `return_items`, `return_inspections`, `return_policies`, `return_refunds`, `warranty_policies`, `warranty_entitlements`, `warranty_claims`, `warranty_claim_events`, `warranty_appointments` (20) |
+| M10 reporting | `revocart_reporting` | `V1__initial_schema.sql` (`SELECT 1`); `V2__report_snapshots.sql` | `report_snapshots` (1) |
 
 ### 1.1 Role Data Migration Note
 
@@ -56,10 +56,15 @@ Identity V1/V3/V5 are historical migrations retained for Flyway immutability and
 - `appointment_history`: appointment FK, event, previous/new start/store, reason, actor id/role, occurred_at.
 - `stores`: code unique, contact/address, working days, open/close times, slot duration, max bookings/slot, optional lat/long, active flag.
 
-### 1.5 Payment Schema Highlights (M07 V2)
+### 1.5 Payment Schema Highlights (M07 V2–V4)
 
-- `purchase_payments`: unique `payment_reference`, `order_id`/`order_number`/`user_id` (logical references, no cross-service FK), amount/currency, method, `status CHECK IN ('PROCESSING','SUCCESS','FAILED','REFUNDED')` (code currently writes PROCESSING/SUCCESS/FAILED; no refund flow), `gateway_reference` (currently `SIM-...`), failure_reason, timestamps.
-- `selling_payments`: unique `payment_reference`, `selling_request_id`/reference, `customer_id`, amount/currency, method, `status CHECK IN ('COMPLETED','FAILED')`, `provider_reference` (currently admin-entered or `SIM-...`), failure_reason, `recorded_by`, timestamps.
+- `purchase_payments`: unique `payment_reference`, `order_id`/`order_number`/`user_id` (logical references, no cross-service FK), amount/currency, method, `status CHECK IN ('PROCESSING','PAID_PENDING_CONFIRMATION','SUCCESS','FAILED','PENDING_COD','PARTIALLY_REFUNDED','REFUNDED')`, `gateway_reference`, `gateway_order_id`, `gateway_payment_id`, `gateway_signature`, `idempotency_key VARCHAR(120)`, `paid_at`, failure_reason, timestamps.
+  - V3 added the gateway/COD/idempotency columns, the unique index `uq_purchase_payments_user_idempotency`, the immutable audit trigger, and the refund/webhook/audit tables.
+  - V4 `payment_idempotency_history.sql` drops `uq_purchase_payments_user_idempotency` and adds the non-unique partial index `idx_purchase_payments_user_idempotency` on `(user_id, idempotency_key, created_at DESC) WHERE idempotency_key IS NOT NULL`. This lets a retry after `FAILED` keep the old row and insert a new row with the same key. The repository lookup selects the latest row by `created_at DESC, id DESC`; a non-`FAILED` row is replayed.
+- `selling_payments`: unique `payment_reference`, `selling_request_id`/reference, `customer_id`, amount/currency, method, `status CHECK IN ('COMPLETED','FAILED')`, `provider_reference` (currently admin-entered or `SIM-...`), failure_reason, `recorded_by`, timestamps. No idempotency key.
+- `payment_refunds`: unique `refund_reference`, `payment_id` FK, `order_id`, `user_id`, amount/currency, reason, `status CHECK IN ('PROCESSING','COMPLETED','FAILED')`, `gateway_refund_id`, `idempotency_key` (unique per `payment_id`), `failure_reason`, `created_by`, timestamps.
+- `payment_webhook_events`: provider/event_id unique pair, event type, payload, signature flag, `processing_status CHECK IN ('PROCESSED','IGNORED','FAILED')`, failure reason, received/processed timestamps.
+- `payment_audit_logs`: payment/refund references, action, actor, details, timestamp; `trg_payment_audit_immutable` rejects UPDATE/DELETE.
 
 ### 1.6 Cart/Order/Schema Notes
 
@@ -176,13 +181,16 @@ Approval gating (verified in `InventoryService`):
 - Created by checkout via internal `POST /internal/v1/orders` as `PENDING_PAYMENT`.
 - Payment confirmation internal `POST /internal/v1/orders/{id}/payment-confirmed` transitions `PENDING_PAYMENT -> CONFIRMED`, commits the M04 reservation, and sends `ORDER_CONFIRMED` notification; idempotent if already `CONFIRMED`/`PACKED`/`SHIPPED`/`DELIVERED`.
 - Buyer cancel allowed in `PENDING_PAYMENT` or `CONFIRMED`; admin status transitions: `PENDING_PAYMENT -> CANCELLED`, `CONFIRMED -> PACKED | CANCELLED`, `PACKED -> SHIPPED`, `SHIPPED -> DELIVERED`; target set `{CONFIRMED, PACKED, SHIPPED, DELIVERED, CANCELLED}`. Cancellation releases the M04 reservation (active hold or committed sale) instead of restoring a catalog counter.
-- No returns/exchange/refund workflow; paid-order cancellation leaves purchase payment `SUCCESS` and does not call payment service (prior audit; `PLANNED`, OD-07/OD-10).
+- Paid-order cancellation does not call the payment service or create an automatic refund; payment remains `SUCCESS` unless an admin/internal refund is recorded. Automatic refund policy remains `OPEN BUSINESS DECISION` (OD-07).
 
 ### 2.4 Purchase & Selling Payment Models (M07) — `PARTIALLY IMPLEMENTED`
 
-- Purchase payment create (`BUYER`): validates order via internal lookup, requires order status `PENDING_PAYMENT`, checks existing SUCCESS payment, inserts `PROCESSING` with `SIM-...` gateway reference, then calls order payment-confirmed; marks `SUCCESS` on success or `FAILED` with reason on failure. No external PSP call, no webhook/signature verification, no refund flow (`SIMULATED PAYMENT`; OD-07).
-- Selling payment record internal: outcome `COMPLETED` or `FAILED`, method `BANK_TRANSFER`/`UPI`/`CASH`/`CHEQUE`, inserts `RC-SPAY...` reference and admin-entered/provider reference (or `SIM-...` when absent). Direct payment recording, not bank/UPI payout (`OD-07`).
-- Status values DB checks: purchase `PROCESSING/SUCCESS/FAILED/REFUNDED` (REFUNDED unused); selling `COMPLETED/FAILED`.
+- Purchase payment create (`BUYER`): validates order via internal lookup, requires order status `PENDING_PAYMENT`, rejects a duplicate active payment, stores the payment with its `Idempotency-Key`, then handles the method flow. COD inserts `PENDING_COD` and calls order payment-confirmed; online methods insert `PROCESSING`, call Razorpay `createOrder`, then the buyer calls `POST /payments/{id}/verify` with Razorpay checkout signature; verified payments move to `PAID_PENDING_CONFIRMATION`, call order payment-confirmed, then become `SUCCESS`. Failures mark the row `FAILED` with a reason and keep the key (V4).
+- Payment idempotency: shared `IdempotencyFilter` handles `Idempotency-Key` (max 120 chars; oversized returns 400), caches 2xx-4xx responses per key/path/user, and does not cache 5xx so retries reach the handler. A non-`FAILED` purchase payment with the same user+key replays; a `FAILED` payment allows a new row with the same key; key reuse for a different order returns `409 IDEMPOTENCY_KEY_REUSED`. Refunds use `payment_refunds.idempotency_key` unique per payment.
+- Webhooks and audit: `POST /api/v1/webhooks/payments/razorpay` verifies `X-Razorpay-Signature` HMAC, de-duplicates by `(provider, event_id)` in `payment_webhook_events`, and processes payment/refund events; `payment_audit_logs` is immutable by trigger.
+- Admin/internal APIs: admin list/refund/refund-status/audit/reconciliation endpoints require any of `PAYMENT_READ`, `PAYMENT_REFUND`, `PAYMENT_RECONCILE`, `PAYOUT_EXECUTE`; internal `POST /internal/v1/payments/refunds` creates a refund for a payment/order.
+- Selling payment record internal: outcome `COMPLETED` or `FAILED`, method `BANK_TRANSFER`/`UPI`/`CASH`/`CHEQUE`, inserts `RC-SPAY...` reference and admin-entered/provider reference (or `SIM-...` when absent). Direct payment recording, not bank/UPI payout; no selling-payment idempotency key (`OD-07`).
+- Status values DB checks: purchase `PROCESSING/PAID_PENDING_CONFIRMATION/SUCCESS/FAILED/PENDING_COD/PARTIALLY_REFUNDED/REFUNDED`; refund `PROCESSING/COMPLETED/FAILED`; selling `COMPLETED/FAILED`.
 
 ---
 
@@ -207,10 +215,10 @@ All internal calls are HTTP JSON via Spring `RestClient` with `X-Internal-Token`
 ### 3.1 Failure & Consistency Behavior
 
 - Internal token validation: constant-time check in controllers; prior audit exception: identity stats returns 500 for missing/wrong token.
-- Operations completion -> inventory intake is synchronous inside transaction: if inventory intake fails, completion rolls back (no completed acquisition without inventory device). Idempotency by unique `selling_request_id` handles retries after ambiguous response; if duplicate with mismatched payload, inventory rejects conflict. Payment notification calls during completion are not transactional/idempotent with the same guarantee (no idempotency keys for notifications/payment recording; `OPEN BUSINESS DECISION` OD-13 / D-06).
-- Payment create marks payment FAILED if order confirmation call fails after payment insert. Checkout creates an M04 reservation before order creation and releases it if order creation fails; payment confirmation commits the reservation and a failed commit rolls back the order confirmation. A late payment after expiry returns `409` (no re-reservation rule is invented).
+- Operations completion -> inventory intake is synchronous inside transaction: if inventory intake fails, completion rolls back (no completed acquisition without inventory device). Idempotency by unique `selling_request_id` handles retries after ambiguous response; if duplicate with mismatched payload, inventory rejects conflict. Payment notification calls during completion are not transactional/idempotent with the same guarantee (no idempotency keys for notifications or selling-payment recording; purchase-payment/refund idempotency is implemented in M07; `OPEN BUSINESS DECISION` OD-13 / D-06).
+- Purchase payment create marks the payment `FAILED` if COD order confirmation or gateway order creation fails after the payment insert. Online verification sets `PAID_PENDING_CONFIRMATION`; if order confirmation fails there, the payment stays `PAID_PENDING_CONFIRMATION` with an `ORDER_CONFIRMATION_PENDING` audit so verification can be retried. A retry after `FAILED` with the same `Idempotency-Key` creates a new row and keeps the failed row (V4). Checkout creates an M04 reservation before order creation and releases it if order creation fails; payment confirmation commits the reservation and a failed commit rolls back the order confirmation. A late payment after expiry returns `409` (no re-reservation rule is invented).
 - Reporting catches client errors/resource access errors per section; overview aggregates available sections. The missing `RestClient.Builder` wiring defect is repaired at source level (explicit bean); runtime is `NOT VERIFIED` and resilience/architecture decisions remain OD-12/OD-13.
-- No configured timeouts/retries/circuit breakers on internal clients; several calls execute inside `@Transactional` methods (dual-write/consistency and thread-blocking risk). Prior audit evidence in `docs/audit/INTER_SERVICE_COMMUNICATION.md`.
+- M07 `OrderInternalClient` and `RazorpayClient` use configured connect/read timeouts; no retry loop or circuit breaker is configured. Several internal calls execute inside `@Transactional` methods (dual-write/consistency and thread-blocking risk). Prior audit evidence in `docs/audit/INTER_SERVICE_COMMUNICATION.md`.
 
 ### 3.2 Database & Messaging Diagram
 
@@ -229,15 +237,15 @@ flowchart LR
   end
 
   subgraph DBs["PostgreSQL databases (:5433 local)"]
-    DB01[(revocart_identity<br/>12 tables)]
-    DB03[(revocart_catalog_search<br/>1 table)]
+    DB01[(revocart_identity<br/>18 tables)]
+    DB03[(revocart_catalog_search<br/>7 tables)]
     DB04[(revocart_inventory_refurb<br/>12 tables)]
-    DB05[(revocart_pricing_checkout<br/>2 tables)]
-    DB06[(revocart_order_fulfillment<br/>3 tables)]
-    DB07[(revocart_payments<br/>2 tables)]
-    DB08[(revocart_operations<br/>8 tables)]
-    DB09[(revocart_support_notification<br/>3 tables)]
-    DB10[(revocart_reporting<br/>0 business tables)]
+    DB05[(revocart_pricing_checkout<br/>10 tables)]
+    DB06[(revocart_order_fulfillment<br/>13 tables)]
+    DB07[(revocart_payments<br/>5 tables)]
+    DB08[(revocart_operations<br/>27 tables)]
+    DB09[(revocart_support_notification<br/>20 tables)]
+    DB10[(revocart_reporting<br/>1 table)]
   end
 
   M01 --- DB01
@@ -292,7 +300,7 @@ flowchart LR
 - Each service uses local PostgreSQL transactions via `JdbcTemplate`/repositories; no distributed transaction/XA.
 - Operations completion -> inventory intake: remote call inside local transaction gives rollback on failure but holds DB transaction open during HTTP I/O; remote success followed by local commit failure is possible (no formal compensation; retry idempotent for inventory).
 - Checkout: obtains M04 authoritative availability, creates a reservation with configurable expiry, creates the order with the reservation reference, and releases the reservation on order-create failure. M04 row locking prevents concurrent oversell. Payment confirmation commits; cancellation releases; abandoned checkouts expire. Exact TTL/payment-failure policy is pending/ configurable (OD-08 resolved direction; runtime `NOT VERIFIED`; remote calls remain in local transactions, OD-13).
-- Payments: local insert then remote order confirmation; marks FAILED on failure; no outbox/idempotency keys; paid-order cancellation does not refund (OD-07).
+- Payments: local insert then remote order confirmation; marks FAILED on failure; payment create accepts `Idempotency-Key` (max 120), non-`FAILED` payments replay, and a retry after `FAILED` creates a new row with the same key (V4); the shared filter caches 2xx-4xx responses and does not cache 5xx responses; no outbox; paid-order cancellation does not automatically refund (OD-07).
 - Reporting: read-only aggregation, no data duplication; section degradation only after startup works.
 - No cross-service foreign keys or shared database connections.
 
@@ -303,7 +311,7 @@ flowchart LR
 | ID | Decision conflict / gap | Required decision |
 |---|---|---|
 | D-06 | Acquisition completion uses synchronous REST with transaction rollback; no compensation/outbox | Decide retry/outbox/compensation and remote call transaction boundary (OD-13). |
-| OD-07 | Payment gateway simulated; selling payout direct-recorded; no refunds/webhooks | Razorpay integration/flow/signatures/webhooks; refunds on cancellation; reconciliation; idempotency; COD. |
+| OD-07 | Payment gateway, COD, refunds, webhooks and immutable audit schema/flows exist; selling payout is still direct-recorded | Production Razorpay credentials/flow, COD eligibility/limits, automatic refund on paid cancellation, reconciliation policy, webhook/refund idempotency contract. |
 | OD-08 | **Direction approved and source-implemented; runtime `NOT VERIFIED`.** M04 is the single stock authority; catalog stock removed; both serialized/quantity models, store mapping, reservations/expiry, transfers and low-stock queries exist. | Remaining configurable/pending: business TTL, payment-failure/late-payment rules, checkout store routing/serviceability, transfer approvals, low-stock notification channels (`01` §7.1). |
 | OD-09 | Supplier master/POs/payments/reconciliation absent | Minimum offline supplier data/approval process (no supplier portal). |
 | OD-12 | Kafka domain events only identity; Config Server absent; Elasticsearch unused; reporting live aggregation/startup | Event scope/topics/schemas/outbox rollout; Config Server backend; ES disposition; reporting architecture and startup fix. |

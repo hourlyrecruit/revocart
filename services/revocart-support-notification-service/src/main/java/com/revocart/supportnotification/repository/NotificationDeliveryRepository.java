@@ -109,6 +109,9 @@ public class NotificationDeliveryRepository {
                 body = render(template.bodyTemplate(), vars);
             }
             String recipient = resolveRecipient(request, channel, vars);
+            if (isBlank(recipient)) {
+                continue;
+            }
             String deliveryDedupe = dedupeKey == null ? null : dedupeKey + ":" + channel;
             UUID id = UUID.randomUUID();
             int maxRetries = Math.max(0, properties.getMaxRetries());

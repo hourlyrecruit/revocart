@@ -100,40 +100,41 @@ public class CartCheckoutRepository {
 
         BigDecimal price = toDecimal(product.get("price"));
         String currency = product.get("currency") == null ? "INR" : String.valueOf(product.get("currency"));
-        UUID categoryId = parseUuid(product.get("categoryId"));
+        String category = product.get("category") == null ? null : String.valueOf(product.get("category"));
         String hsnSac = product.get("hsnSac") == null ? null : String.valueOf(product.get("hsnSac"));
         if (existingItemId == null) {
             em.createNativeQuery("""
                     INSERT INTO cart_items
-                        (id, cart_id, product_id, category_id, hsn_sac, sku, name, brand, image_url, product_type,
+                        (id, cart_id, product_id, category_id, category, hsn_sac, sku, name, brand, image_url, product_type,
                          unit_price, currency, quantity, created_at, updated_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())
                     """)
                     .setParameter(1, UUID.randomUUID())
                     .setParameter(2, cartId)
                     .setParameter(3, productId)
-                    .setParameter(4, categoryId)
-                    .setParameter(5, hsnSac)
-                    .setParameter(6, String.valueOf(product.get("sku")))
-                    .setParameter(7, String.valueOf(product.get("name")))
-                    .setParameter(8, String.valueOf(product.get("brand")))
-                    .setParameter(9, product.get("imageUrl"))
-                    .setParameter(10, String.valueOf(product.get("productType")))
-                    .setParameter(11, price)
-                    .setParameter(12, currency)
-                    .setParameter(13, targetQuantity)
+                    .setParameter(4, null)
+                    .setParameter(5, category)
+                    .setParameter(6, hsnSac)
+                    .setParameter(7, String.valueOf(product.get("sku")))
+                    .setParameter(8, String.valueOf(product.get("name")))
+                    .setParameter(9, String.valueOf(product.get("brand")))
+                    .setParameter(10, product.get("imageUrl"))
+                    .setParameter(11, String.valueOf(product.get("productType")))
+                    .setParameter(12, price)
+                    .setParameter(13, currency)
+                    .setParameter(14, targetQuantity)
                     .executeUpdate();
         } else {
             em.createNativeQuery("""
                     UPDATE cart_items
-                    SET quantity = ?, unit_price = ?, currency = ?, category_id = COALESCE(?, category_id),
+                    SET quantity = ?, unit_price = ?, currency = ?, category = COALESCE(?, category),
                         updated_at = NOW()
                     WHERE id = ? AND cart_id = ?
                     """)
                     .setParameter(1, targetQuantity)
                     .setParameter(2, price)
                     .setParameter(3, currency)
-                    .setParameter(4, categoryId)
+                    .setParameter(4, category)
                     .setParameter(5, existingItemId)
                     .setParameter(6, cartId)
                     .executeUpdate();
@@ -225,12 +226,14 @@ public class CartCheckoutRepository {
         return placeOrder(customerId, request, null);
     }
 
+    @Transactional
     public Map<String, Object> placeOrder(UUID customerId, CheckoutRequest request, String idempotencyKey) {
         String key = normalizeIdempotencyKey(idempotencyKey);
         UUID idempotencyRowId = null;
         if (key != null) {
             List<Tuple> existingTuples = queryTuples(
-                    "SELECT id, status, order_id, response_payload FROM checkout_idempotency WHERE idempotency_key = ?", key);
+                    "SELECT id, status, order_id, response_payload FROM checkout_idempotency WHERE user_id = ? AND idempotency_key = ?",
+                    customerId, key);
             if (!existingTuples.isEmpty()) {
                 Tuple row = existingTuples.get(0);
                 String status = String.valueOf(row.get("status"));
@@ -256,9 +259,9 @@ public class CartCheckoutRepository {
             idempotencyRowId = UUID.randomUUID();
             String requestHash = requestHash(request);
             em.createNativeQuery("""
-                    INSERT INTO checkout_idempotency (id, idempotency_key, customer_id, request_hash, status, created_at, updated_at)
+                    INSERT INTO checkout_idempotency (id, idempotency_key, user_id, request_hash, status, created_at, updated_at)
                     VALUES (?, ?, ?, ?, 'IN_PROGRESS', NOW(), NOW())
-                    ON CONFLICT (idempotency_key) DO NOTHING
+                    ON CONFLICT (user_id, idempotency_key) DO NOTHING
                     """)
                     .setParameter(1, idempotencyRowId)
                     .setParameter(2, key)
@@ -281,13 +284,13 @@ public class CartCheckoutRepository {
             BigDecimal unitPrice = item.unitPrice().setScale(2, RoundingMode.HALF_UP);
             BigDecimal lineTotal = unitPrice.multiply(BigDecimal.valueOf(item.quantity()))
                     .setScale(2, RoundingMode.HALF_UP);
-            UUID categoryId = null;
-            List<Tuple> catTuples = queryTuples("SELECT category_id FROM cart_items WHERE id = ?", item.id());
+            String category = null;
+            List<Tuple> catTuples = queryTuples("SELECT category FROM cart_items WHERE id = ?", item.id());
             if (!catTuples.isEmpty()) {
-                categoryId = catTuples.get(0).get("category_id", UUID.class);
+                category = catTuples.get(0).get("category", String.class);
             }
-            orderLines.add(new OrderLine(item.productId(), categoryId, item.sku(), item.name(), item.imageUrl(),
-                    item.productType(), unitPrice, item.quantity(), lineTotal));
+            orderLines.add(new OrderLine(item.productId(), null, item.sku(), item.name(), item.imageUrl(),
+                    item.productType(), unitPrice, item.quantity(), lineTotal, category));
         }
         CheckoutRequest finalRequest = request;
         if ("PICKUP".equals(request.fulfillmentMode()) && request.shippingAddress() == null) {
@@ -364,6 +367,9 @@ public class CartCheckoutRepository {
             m.put("unitPrice", line.unitPrice());
             m.put("quantity", line.quantity());
             m.put("lineTotal", line.lineTotal());
+            if (line.category() != null) {
+                m.put("category", line.category());
+            }
             if (pricedLine != null) {
                 m.put("hsnSac", pricedLine.taxRate().hsnSac());
                 m.put("gstRate", pricedLine.taxRate().gstRate());
@@ -576,6 +582,11 @@ public class CartCheckoutRepository {
     }
 
     private record OrderLine(UUID productId, UUID categoryId, String sku, String name, String imageUrl,
-                             String productType, BigDecimal unitPrice, int quantity, BigDecimal lineTotal) {
+                             String productType, BigDecimal unitPrice, int quantity, BigDecimal lineTotal,
+                             String category) {
+        public OrderLine(UUID productId, UUID categoryId, String sku, String name, String imageUrl,
+                         String productType, BigDecimal unitPrice, int quantity, BigDecimal lineTotal) {
+            this(productId, categoryId, sku, name, imageUrl, productType, unitPrice, quantity, lineTotal, null);
+        }
     }
 }

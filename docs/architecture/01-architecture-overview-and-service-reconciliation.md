@@ -28,7 +28,7 @@ Exactly two public application roles exist in the implemented baseline:
 ### 1.2 Approved Non-Negotiable Rules and Conflicts
 
 1. **One customer account:** a `BUYER` can both purchase products and submit used-mobile selling requests (`IMPLEMENTED`).
-2. **Buying:** `BUYER -> catalog -> cart -> checkout -> order -> payment -> fulfillment` baseline exists; expanded scope adds dynamic catalog/attributes/variants, wishlist (CAT-07 source implemented), coupons/discounts, delivery/pickup/COD, returns/invoices/reviews/recommendations, Razorpay, and courier/shipping rules (`PARTIALLY IMPLEMENTED` / `PLANNED`).
+2. **Buying:** `BUYER -> catalog -> cart -> checkout -> order -> payment -> fulfillment` exists; COD and Razorpay source flow, refunds/webhooks/audit/payment idempotency are implemented in M07. Remaining expanded scope includes dynamic catalog/attributes/variants, coupons/discounts, delivery/pickup, returns/invoices/reviews/recommendations, production Razorpay policy, and courier/shipping rules (`PARTIALLY IMPLEMENTED` / `PLANNED`).
 3. **Customer acquisition stays inside RevoCart:** `BUYER` submits a selling request with **product photos only** → appointment → **mandatory physical inspection** → **face-to-face pricing** → **in-person payment recording** → collection → `COMPLETED` → inventory intake. Completed acquisition records must be immutable; there must be **no online offer/counter-offer workflow** (`OPEN BUSINESS DECISION` conflict: current code still implements online offer/accept/decline and statuses).
 4. **Supplier purchasing is offline/external:** `External Supplier -> RevoCart Team -> Physical Product Receipt -> Admin Inventory Entry -> Quality Approval -> Product Availability`. Suppliers never register, authenticate, or access APIs. Supplier master, POs, supplier payments, and reconciliation are `PLANNED`.
 5. **Roles are strictly `ADMIN` and `BUYER`.** The legacy `PARTNER` role was migrated to `BUYER` by identity migration `V8__consolidate_public_roles.sql`. Historical identity migrations V1/V3 retain legacy references for Flyway immutability.
@@ -46,7 +46,7 @@ Exactly two public application roles exist in the implemented baseline:
 | Customer (buyer and used-mobile seller) | Yes | `BUYER` | One account; owns orders, payments, selling requests, tickets, notifications |
 | External supplier | No | None | Offline procurement; recorded by ADMIN via supplier stock receipts only |
 | Internal staff | Optional staff account | No separate public role | Uses `ADMIN` role with identity permission codes; not an agent/seller/partner account; permission groups `PLANNED` |
-| Payment gateway / notification / storage / courier providers | No | None | External integration boundaries; Razorpay `SELECTED`, integration `PLANNED`; S3/email/SMS/courier `PLANNED` |
+| Payment gateway / notification / storage / courier providers | No | None | External integration boundaries; Razorpay client/checkout verification/webhooks/refunds implemented in source (production credentials/policy `OPEN BUSINESS DECISION`); S3/email/SMS/courier `PLANNED` |
 
 ---
 
@@ -55,9 +55,9 @@ Exactly two public application roles exist in the implemented baseline:
 - Maven multi-module monorepo rooted at `pom.xml`, Java 25, Spring Boot 4.1.3, Spring Cloud 2025.1.5, Springdoc 3.2.0.
 - **2 infrastructure applications:** `revocart-eureka` (`8761`), `revocart-gateway` (`8080`).
 - **9 business services:** M01, M03–M10. **M02 Partner Procurement Service was removed** from modules, routes, Docker/Postgres init, environment config, docs, and IDE Maven config.
-- Every service owns its PostgreSQL database and Flyway migrations. There are 30 migrations defining 44 tables across 8 service databases; reporting has only a V1 baseline with no business tables. No cross-service table access, foreign keys, or shared JPA entities.
+- Every service owns its PostgreSQL database and Flyway migrations. There are 46 migrations defining 113 tables across 9 service databases; reporting has `report_snapshots` (1 table). No cross-service table access, foreign keys, or shared JPA entities.
 - Gateway routes use Eureka discovery URIs (`lb://...`); public traffic enters through gateway port `8080`.
-- **Prior audit evidence (historical, not re-verified in this pass):** `BUILD SUCCESS`, 200 tests, 0 failures/errors/skipped; reporting service failed startup (`RestClient.Builder` bean missing), catalog actuator health was DOWN, payments were simulated/direct-recorded, and several client/route errors returned 500. See `docs/audit/PRODUCTION_READINESS.md`.
+- **Prior audit evidence (historical, not re-verified in this pass):** `BUILD SUCCESS`, 200 tests, 0 failures/errors/skipped; reporting service failed startup (`RestClient.Builder` bean missing), catalog actuator health was DOWN, payments were simulated/direct-recorded at that time (M07 V3/V4 now add COD/Razorpay/refunds/webhooks/idempotency), and several client/route errors returned 500. See `docs/audit/PRODUCTION_READINESS.md`.
 
 ### 2.1 Architecture Diagram (current implementation and target gaps)
 
@@ -125,7 +125,7 @@ flowchart LR
   end
 
   subgraph Planned[Planned / approved target integrations]
-    M07 -. Razorpay SELECTED; integration PLANNED .-> RAZ[(Razorpay)]
+    M07 -->|Razorpay client/verify/webhooks/refunds| RAZ[(Razorpay)]
     M09 -. email/SMS PLANNED .-> MSG[(Email/SMS providers)]
     M08 -. private S3 photos PLANNED .-> S3[(S3/MinIO)]
     M06 -. courier/shipment PLANNED .-> COURIER[(Courier providers)]
@@ -160,7 +160,7 @@ flowchart LR
 | M04 | `revocart-inventory-refurb-service` | 8084 | `revocart_inventory_refurb` | Authoritative stock (serialized + quantity), inventory locations/store mapping, supplier receipts, inspection/quality/refurbishment, availability, reservations/expiry, transfers, movement history, acquired-device intake | `PARTIALLY IMPLEMENTED` |
 | M05 | `revocart-pricing-checkout-service` | 8085 | `revocart_pricing_checkout` | Cart, checkout preview, order placement coordination | `PARTIALLY IMPLEMENTED` |
 | M06 | `revocart-order-fulfillment-service` | 8086 | `revocart_order_fulfillment` | Orders, buyer cancellation, admin status, internal order stats | `PARTIALLY IMPLEMENTED` |
-| M07 | `revocart-payment-service` | 8087 | `revocart_payments` | Purchase payments (simulated), selling payout recording, admin payment views | `PARTIALLY IMPLEMENTED` |
+| M07 | `revocart-payment-service` | 8087 | `revocart_payments` | Purchase payments (COD and Razorpay gateway), refunds, webhooks, reconciliation, immutable audit, selling payout recording, admin payment views | `PARTIALLY IMPLEMENTED` |
 | M08 | `revocart-operations-service` | 8088 | `revocart_operations` | Stores/appointments and customer used-mobile acquisition (selling requests, lifecycle, messages, attachments, history, customer communication) | `PARTIALLY IMPLEMENTED` |
 | M09 | `revocart-support-notification-service` | 8089 | `revocart_support_notification` | Support tickets, notifications (in-app), admin support handling, internal notification/stats | `PARTIALLY IMPLEMENTED` |
 | M10 | `revocart-reporting-service` | 8090 | `revocart_reporting` | Read-only admin analytics/reporting aggregation over owning-service stats | `PARTIALLY IMPLEMENTED` |
@@ -169,9 +169,9 @@ flowchart LR
 
 - **Operations (M08)** owns selling requests, acquisition lifecycle/state history, customer communication/messages, appointments/visit scheduling, collection records, and acquisition history. Offer fields/endpoints exist in current code but conflict with approved face-to-face pricing (`OPEN BUSINESS DECISION`).
 - **Inventory/Refurb (M04)** owns authoritative stock and availability: serialized devices, quantity stock, inventory locations, store-to-location mapping, reservations, receipts/adjustments/transfers, and movement/location history.
-- **Payment (M07)** owns payment records, payment statuses, and selling payout records. Purchase payments are simulated in current code.
+- **Payment (M07)** owns purchase payments, refunds, webhook events, immutable payment audit logs, reconciliation data, and selling payout records. Purchase payments support COD and Razorpay online checkout/verification/webhooks; selling payouts are direct records.
 - **Catalog (M03)** owns product master data and price fields only. `stock_quantity` and the catalog stock-adjustment API were removed; M04 is the single stock authority (OD-08 approved direction, source `IMPLEMENTED`, runtime `NOT VERIFIED`). M08 remains the store master; M04 maps locations to store IDs logically.
-- **Reporting (M10)** owns no business data; it reads internal stats endpoints and degrades individual sections if a service is unavailable. It currently has no business tables.
+- **Reporting (M10)** stores read-only report snapshots in `report_snapshots`; it reads internal stats endpoints and degrades individual sections if a service is unavailable.
 
 ---
 
@@ -179,9 +179,9 @@ flowchart LR
 
 ### 3.1 Buying (BUYER) — baseline
 
-`Browse catalog (M03) -> Cart (M05) -> Checkout preview (M05) -> Reserve availability (M04) -> Create order (M06, PENDING_PAYMENT, reservation reference) -> Pay (M07 simulated) -> Order payment-confirmed (M06 CONFIRMED, reservation committed) -> Admin fulfillment/status (M06)`. Customers view/cancel only their own orders and view/pay only their own payments. Cart is persisted in `carts`/`cart_items`; checkout obtains authoritative availability from M04 and holds a row-locked reservation with configurable expiry. Order-create failure releases the reservation; cancellation releases active or committed stock. Catalog stock is never decremented or restored (`IMPLEMENTED` source, runtime `NOT VERIFIED`).
+`Browse catalog (M03) -> Cart (M05) -> Checkout preview (M05) -> Reserve availability (M04) -> Create order (M06, PENDING_PAYMENT, reservation reference) -> Pay (M07 COD or Razorpay gateway) -> Order payment-confirmed (M06 CONFIRMED, reservation committed) -> Admin fulfillment/status (M06)`. Customers view/cancel only their own orders and view/pay only their own payments. Cart is persisted in `carts`/`cart_items`; checkout obtains authoritative availability from M04 and holds a row-locked reservation with configurable expiry. Order-create failure releases the reservation; cancellation releases active or committed stock. Catalog stock is never decremented or restored (`IMPLEMENTED` source, runtime `NOT VERIFIED`).
 
-**Expanded-scope gaps:** dynamic attributes/variants, wishlist, coupons/discounts, delivery/pickup/COD, shipping zones/rates/serviceability/subsidies, courier/shipments, invoices/GST, returns/refunds, reviews, recommendations, idempotency keys, Razorpay integration.
+**Expanded-scope gaps:** dynamic attributes/variants, wishlist, coupons/discounts, delivery/pickup, shipping zones/rates/serviceability/subsidies, courier/shipments, invoices/GST, returns, reviews, recommendations, idempotency-key coverage outside M07 payments, Razorpay production integration.
 
 ### 3.2 Used-Mobile Acquisition (BUYER + ADMIN, M08 -> M04/M07/M09) — current vs approved
 
@@ -215,19 +215,19 @@ External supplier delivery is received physically by the RevoCart team. An `ADMI
 
 ## 5. Implementation Status
 
-**Baseline:** 9 active business modules (M01, M03–M10) and 2 infrastructure applications (Eureka, Gateway) exist as the finalized-model backend source baseline; M02 Partner Procurement is retired. Prior audit evidence recorded a green 200-test build but runtime blockers (reporting startup failure, catalog actuator health DOWN, simulated payments, API error-contract defects). For this documentation verification, execution status is **`NOT VERIFIED`**.
+**Baseline:** 9 active business modules (M01, M03–M10) and 2 infrastructure applications (Eureka, Gateway) exist as the finalized-model backend source baseline; M02 Partner Procurement is retired. Prior audit evidence recorded a green 200-test build but runtime blockers (reporting startup failure, catalog actuator health DOWN, payments simulated/direct-recorded at that time, API error-contract defects). M07 now implements COD, Razorpay verification/webhooks, refunds, audit and idempotency; fresh 2026-12-17 payment checks passed (8 payment tests, 8 shared filter tests, live COD/retry). Other areas remain **`NOT VERIFIED`**.
 
 **Expanded approved scope status summary:**
 
 | Domain | Status | Key gaps/conflicts |
 |---|---|---|
-| Buyer ecommerce | `PARTIALLY IMPLEMENTED` | Catalog/cart/orders/payment baseline; variants/attributes, wishlist, coupons/discounts, reviews, recommendations, returns/invoices/GST, COD, pickup, courier/shipping rules `PLANNED`; Razorpay `SELECTED`/`PLANNED`; search SQL-only |
+| Buyer ecommerce | `PARTIALLY IMPLEMENTED` | Catalog/cart/orders/payments (COD and Razorpay source flow), refunds/webhooks/audit/idempotency; variants/attributes, wishlist, coupons/discounts, reviews, recommendations, returns/invoices/GST, pickup, courier/shipping rules remain `PLANNED` or partial; production Razorpay credentials/policy `OPEN BUSINESS DECISION`; search SQL-only |
 | Inventory & suppliers | `PARTIALLY IMPLEMENTED` | M04 is now the authoritative stock source for serialized devices and quantity stock; store-to-location mapping, reservations/expiry, quantity transfers, movement audit and low-stock queries are implemented at source level. Supplier master/POs/payments, low-stock notification channels and transfer approvals remain `PLANNED`/open (`NOT VERIFIED` runtime). |
 | Customer acquisition | `PARTIALLY IMPLEMENTED` | Appointments/inspection/state machine/in-person payment recording/intake implemented; product-photos-only/private S3 conflict, online offer conflict, immutability partial |
 | CMS/media | `PLANNED` | Homepage/campaigns/media library absent; MinIO config unused |
 | Notifications | `PARTIALLY IMPLEMENTED` | In-app DB notifications; email/SMS/templates/logs/retries/escalation `PLANNED`; buyer inbox/read-unread implemented despite exclusion conflict |
 | Identity/security | `PARTIALLY IMPLEMENTED` | JWT/refresh/OTP/rate-limit/identity permissions/audit trigger exist; MFA, lockout, password complexity, Super Admin flag, permission groups + Redis caching `PLANNED` |
-| Platform/API/observability/testing | `PARTIALLY IMPLEMENTED` / `PLANNED` | REST+Kafka partial (identity only); Config Server, idempotency keys, Prometheus registry/Grafana/OTel/JSON logs, CI/format `PLANNED`; execution `NOT VERIFIED` |
+| Platform/API/observability/testing | `PARTIALLY IMPLEMENTED` / `PLANNED` | REST+Kafka partial (identity only); Config Server, idempotency keys for flows other than M07 payments (`Idempotency-Key` filter exists for payment create/refund), Prometheus registry/Grafana/OTel/JSON logs, CI/format `PLANNED`; execution `NOT VERIFIED` |
 
 Detailed API surface, schema, DTO, and security evidence per module is in `docs/modules/` and `docs/traceability/REQUIREMENTS_TRACEABILITY.md`. No frontend project exists in this repository.
 
@@ -243,8 +243,8 @@ Detailed API surface, schema, DTO, and security evidence per module is in `docs/
 | D-04 | Reporting internals and startup | `PARTIALLY IMPLEMENTED`: M10 aggregates read-only snapshots via `RestClient` and degrades downstream sections; prior audit found a missing `RestClient.Builder` bean causing startup failure. Phase C added an explicit builder bean; runtime remains `NOT VERIFIED`. |
 | D-05 | Internal service auth | `PARTIALLY IMPLEMENTED` / `OPEN BUSINESS DECISION`: shared `X-Internal-Token` validated in constant time; stronger service-to-service auth pending decision. |
 | D-06 | Acquisition completion transaction | `PARTIALLY IMPLEMENTED`: operations calls inventory intake synchronously inside completion handling; failure rolls back request completion transaction. Retry/outbox compensation not implemented. |
-| D-07 | Payment gateway and payouts | `SELECTED` Razorpay; integration `PLANNED`. Current payments are simulated/direct-recorded; no webhooks/signature verification/refunds/reconciliation. |
-| D-08 | Identity/payment/email/SMS/Kafka/Config Server integrations | `PLANNED`: email/SMS delivery, notifications templates/logs/retries, Razorpay, S3, courier, Config Server, domain Kafka events beyond identity. |
+| D-07 | Payment gateway and payouts | `IMPLEMENTED` source: Razorpay client/verification, webhooks, refunds, COD, reconciliation, immutable audit, idempotency filter and V4 retry history; selling payouts are direct-recorded. Open decisions: production Razorpay credentials/flow, COD eligibility/limits, automatic refund on paid cancellation, settlement policy, real payout execution. |
+| D-08 | Identity/payment/email/SMS/Kafka/Config Server integrations | `PLANNED`: email/SMS delivery, notifications templates/logs/retries, production Razorpay credentials/webhooks, S3, courier, Config Server, domain Kafka events beyond identity. |
 
 ---
 
@@ -260,7 +260,7 @@ OD-08's architecture direction was **approved on 2026-12-16** and implemented at
 | OD-04 | Super Admin privilege | Define ADMIN privilege flag representation, grant/bootstrap rules, interaction with `IDENTITY_PERM_MANAGE`. |
 | OD-05 | Permissions & caching | Permission groups vs flat codes; cross-service permission enforcement and token refresh/invalidation; Redis key/TTL/eviction; legacy retired-module permission seeds. |
 | OD-06 | MFA/password/lockout | MFA scope (TOTP/WebAuthn/OTP), recovery; password complexity/breach policy; failed-login threshold/lock duration/unlock path. |
-| OD-07 | Payments/refunds/COD | Razorpay flow/methods/webhooks/signatures; refunds and paid-cancellation handling; reconciliation; idempotency key format/scope; COD eligibility/limits. |
+| OD-07 | Payments/refunds/COD | Razorpay production flow/methods/webhooks/signatures; refunds and paid-cancellation handling; reconciliation; webhook/refund idempotency policy; COD eligibility/limits. |
 | OD-08 | Inventory/store/stock model | **Direction approved and implemented at source level; runtime `NOT VERIFIED`.** M04 is the single stock authority; catalog stock was removed; both serialized and quantity models, store-to-location mapping, reservations/expiry, quantity transfers and low-stock queries exist. Remaining configurable/pending details are listed in Section 7.1. |
 | OD-09 | Supplier data depth | Minimum offline supplier master/PO/payment/reconciliation data and approvals (no supplier portal). |
 | OD-10 | Shipping/courier/returns/warranty/GST | Shipping zones/rates/subsidies/serviceability, courier providers and shipment tracking, pickup vs delivery, returns/refunds/warranty policy, GST rates/invoice numbering/reporting. |
@@ -295,7 +295,7 @@ Detailed requirement-level decisions and statuses are maintained in `docs/tracea
 | Payment not completed / abandoned | Reservation remains `ACTIVE` until the expiry job releases it (`EXPIRED`). Order remains `PENDING_PAYMENT`. |
 | Order creation fails after reservation | M05 calls M04 release; stock is returned to availability. |
 | Buyer/admin cancels order | M06 calls M04 release. A committed reservation is reversed (`RETURNED` for quantity, device returns to `AVAILABLE`); an active reservation is released/expired. |
-| Payment gateway failure | Current M07 marks `purchase_payments.FAILED`; order stays `PENDING_PAYMENT`. No automatic cancellation is implemented because the payment-failure business rule is not approved. |
+| Payment gateway failure | Current M07 marks `purchase_payments.FAILED`; order stays `PENDING_PAYMENT`. A retry with the same `Idempotency-Key` creates a new payment row and keeps the failed row (M07 V4). No automatic cancellation is implemented because the payment-failure business rule is not approved. |
 
 **Remaining configurable / unresolved details (not invented)**
 

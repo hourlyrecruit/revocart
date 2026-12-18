@@ -7,7 +7,7 @@
 **Legend / reading rules:**
 - Solid arrows are implemented synchronous calls in current source.
 - `Note over` blocks mark conflicts, gaps, or historical evidence.
-- Dashed/PLANNED subsections describe approved target behavior that **does not exist in current code** (no online offer, private S3 product-photo uploads, Razorpay, email/SMS, Kafka domain events, etc.).
+- Dashed/PLANNED subsections describe approved target behavior that **does not exist in current code** (for example no online offer, private S3 product-photo uploads, email/SMS delivery, Kafka domain events). Payment Razorpay/COD/refund/webhook/idempotency flows are implemented in source and shown in §2; production Razorpay credentials/policy remain open (OD-07).
 - All internal REST calls use `X-Internal-Token` (`revocart.internal.token` default `revocart-local-internal-token`) and no configured timeouts/retries/circuit breakers. Gateway routes strip client-supplied identity headers and validate JWTs via identity JWKS (see `02`).
 - Master decision IDs D-01..D-08 / OD-01..OD-13 are defined in `01-architecture-overview-and-service-reconciliation.md` §6–§7.
 
@@ -155,32 +155,58 @@ sequenceDiagram
     M05-->>Buyer: order response
     Note over M05,M04: Reservation/TTL is implemented at source level; exact business TTL and payment-failure policy are pending (OD-08 pending details).<br/>M05 schema still has only carts/cart_items; reservations live in M04.
 
-    Buyer->>GW: POST /api/v1/payments {orderId, method}
+    Buyer->>GW: POST /api/v1/payments {orderId, method} + Idempotency-Key
     GW->>M07: route (payments rate limit 20/min)
+    M07->>M07: idempotency check (same user+key: non-FAILED replays; FAILED allows new row V4; other order => 409)
     M07->>M06: GET /internal/v1/orders/{id}
     M06-->>M07: order (userId, status, total, currency, orderNumber)
-    M07->>M07: check owner match (404 otherwise), status PENDING_PAYMENT, no existing SUCCESS payment
-    M07->>DB: insert purchase_payments PROCESSING, reference RC-PAY..., gateway_reference SIM-...
-    Note over M07: SIMULATED PAYMENT — no Razorpay/PSP call, no webhook/signature verification.<br/>Razorpay is SELECTED; integration/refunds/reconciliation are PLANNED (OD-07)
-    M07->>M06: POST /internal/v1/orders/{id}/payment-confirmed
-    M06->>M06: if already CONFIRMED/PACKED/SHIPPED/DELIVERED return idempotently
-    M06->>M04: POST /internal/v1/inventory/reservations/{ref}/commit
-    M04->>M04: reduce on-hand/reserved (quantity) or mark device SOLD; write SALE movements
-    alt reservation already expired/released
-        M04-->>M06: 409 RESERVATION_NOT_ACTIVE
-        M06-->>M07: error; order transaction rolls back (stays PENDING_PAYMENT)
+    M07->>M07: check owner match (404 otherwise), status PENDING_PAYMENT, no active payment (SUCCESS/PROCESSING/PAID_PENDING_CONFIRMATION/PENDING_COD)
+    alt method COD
+        M07->>DB: insert purchase_payments PENDING_COD (key stored), audit PAYMENT_INITIATED
+        M07->>M06: POST /internal/v1/orders/{id}/payment-confirmed
+        M06->>M06: if already CONFIRMED/PACKED/SHIPPED/DELIVERED return idempotently
+        M06->>M04: POST /internal/v1/inventory/reservations/{ref}/commit
+        M04->>M04: reduce on-hand/reserved (quantity) or mark device SOLD; write SALE movements
+        alt reservation already expired/released
+            M04-->>M06: 409 RESERVATION_NOT_ACTIVE
+            M06-->>M07: error; order transaction rolls back (stays PENDING_PAYMENT)
+        end
+        M06->>DB: UPDATE orders status CONFIRMED + history (actor SYSTEM, paymentRef)
+        M06->>M09: POST /internal/v1/notifications {ORDER_CONFIRMED}
+        M09->>DB: insert notifications row (in-app)
+        M06-->>M07: order
+        alt confirmation succeeds
+            M07->>DB: audit COD_PAYMENT_CONFIRMED
+            M07-->>Buyer: 201 PENDING_COD
+        else confirmation fails
+            M07->>DB: UPDATE purchase_payments FAILED + failure_reason; audit PAYMENT_FAILED
+            M07-->>Buyer: error propagated
+        end
+    else online method (UPI/CARD/NETBANKING/WALLET)
+        M07->>DB: insert purchase_payments PROCESSING (key stored), audit PAYMENT_INITIATED
+        M07->>Razorpay: create order (requires RAZORPAY_KEY_ID/KEY_SECRET)
+        alt gateway order creation fails
+            M07->>DB: UPDATE purchase_payments FAILED + failure_reason; audit PAYMENT_FAILED
+            M07-->>Buyer: error propagated
+        else gateway order created
+            M07->>DB: store gateway_order_id + gateway_reference; audit GATEWAY_ORDER_CREATED
+            M07-->>Buyer: 201 PROCESSING with gateway order
+            Buyer->>GW: POST /api/v1/payments/{id}/verify {razorpayOrderId, razorpayPaymentId, razorpaySignature}
+            GW->>M07: route
+            M07->>M07: verify checkout HMAC signature (RAZORPAY_KEY_SECRET)
+            M07->>DB: UPDATE purchase_payments PAID_PENDING_CONFIRMATION + gateway_payment_id/signature/paid_at; audit PAYMENT_SIGNATURE_VERIFIED
+            M07->>M06: POST /internal/v1/orders/{id}/payment-confirmed
+            M06->>M04: commit reservation; M06 confirms order and notifies ORDER_CONFIRMED
+            alt confirmation succeeds
+                M07->>DB: UPDATE purchase_payments SUCCESS + completed_at; audit PAYMENT_SUCCESS
+                M07-->>Buyer: 200 SUCCESS
+            else confirmation fails
+                M07->>DB: audit ORDER_CONFIRMATION_PENDING; payment stays PAID_PENDING_CONFIRMATION
+                M07-->>Buyer: error propagated (verify can be retried)
+            end
+        end
     end
-    M06->>DB: UPDATE orders status CONFIRMED + history (actor SYSTEM, paymentRef)
-    M06->>M09: POST /internal/v1/notifications {ORDER_CONFIRMED}
-    M09->>DB: insert notifications row (in-app)
-    M06-->>M07: order
-    alt confirmation call succeeds
-        M07->>DB: UPDATE purchase_payments SUCCESS + completed_at
-        M07-->>Buyer: payment SUCCESS
-    else confirmation call fails
-        M07->>DB: UPDATE purchase_payments FAILED + failure_reason
-        M07-->>Buyer: error propagated
-    end
+    Note over Buyer,M07: Webhook POST /api/v1/webhooks/payments/razorpay verifies X-Razorpay-Signature, stores unique provider+event_id in payment_webhook_events, handles payment/refund events (duplicates return DUPLICATE).<br/>Missing gateway/webhook secrets return 503 PAYMENT_*_NOT_CONFIGURED.
 
     Buyer->>GW: POST /api/v1/orders/{id}/cancel
     GW->>M06: route /api/v1/orders/**
@@ -189,7 +215,7 @@ sequenceDiagram
     M04->>M04: ACTIVE hold returned (RESERVATION_RELEASED) or committed sale reversed (RETURNED/device AVAILABLE)
     M06->>DB: status CANCELLED + history (actor BUYER)
     M06-->>Buyer: order
-    Note over M06,M07: Paid-order cancellation does NOT call payment service/refund;<br/>purchase payment remains SUCCESS (no refund flow, OD-07)
+    Note over M06,M07: Paid-order cancellation does NOT call payment service/refund automatically;<br/>payment remains SUCCESS unless an admin/internal refund is recorded (OD-07)
 
     Note over Buyer,M06: Admin fulfillment via POST /api/v1/admin/orders/{id}/status (ROLE_ADMIN):
 ```
@@ -363,7 +389,7 @@ sequenceDiagram
     M08->>M07: POST /internal/v1/selling-payments {sellingRequestId, customerId, amount, method BANK_TRANSFER|UPI|CASH|CHEQUE, outcome, reference, recordedBy}
     M07->>DB: insert selling_payments (RC-SPAY..., provider ref or SIM-..., status COMPLETED|FAILED, recorded_by)
     M07-->>M08: selling payment record
-    Note over M07,M08: Direct payment RECORDING, not real bank/UPI payout transfer (OD-07).<br/>Razorpay selected only for purchase payments; payout integration/KYC/tax PLANNED.
+    Note over M07,M08: Direct payment RECORDING, not real bank/UPI payout transfer (OD-07).<br/>Razorpay purchase flow is implemented in source; payout provider integration/KYC/tax PLANNED.
     M08->>DB: status PAYMENT_COMPLETED or PAYMENT_FAILED; history/audit + notification SELLING_PAYMENT_<outcome>
 
     Admin->>GW: POST /api/v1/admin/selling-requests/{id}/status {"status":"COMPLETED"}
@@ -503,7 +529,7 @@ sequenceDiagram
     M10->>M08: GET /internal/v1/selling-requests/stats
     M10->>M09: GET /internal/v1/support/stats
     M10->>M09: GET /internal/v1/notifications/stats
-    Note over M10,M09: Seven RestClient instances built in constructor (identity, catalog, inventory, order, payment, operations, support).<br/>No timeouts/retries/circuit breakers configured; no persistence (revocart_reporting has no business tables).
+    Note over M10,M09: Seven RestClient instances built in constructor (identity, catalog, inventory, order, payment, operations, support).<br/>No timeouts/retries/circuit breakers configured; reporting persists `report_snapshots` (M10 V2) and aggregates live stats endpoints.
     alt each section fetch succeeds
         Service-->>M10: stats map
         M10->>M10: Section(available=true, data=map)

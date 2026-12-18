@@ -49,4 +49,9 @@ public class StoreServiceImpl implements StoreService {
             return repository.update(id, request);
         }
 
+    @Override
+    public StoreResponse setActive(UUID id, boolean active) {
+            return repository.setActive(id, active);
+        }
+
 }

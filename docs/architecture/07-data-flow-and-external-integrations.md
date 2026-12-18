@@ -44,7 +44,7 @@ flowchart TB
   GW -->|lb:// routes| M09
   GW -->|lb:// routes| M10
 
-  subgraph DBs["PostgreSQL (:5433 local Compose; 9 databases, 44 tables)"]
+  subgraph DBs["PostgreSQL (:5433 local Compose; 9 databases, 113 tables)"]
     DB01[(revocart_identity)]
     DB03[(revocart_catalog_search)]
     DB04[(revocart_inventory_refurb)]
@@ -53,7 +53,7 @@ flowchart TB
     DB07[(revocart_payments)]
     DB08[(revocart_operations)]
     DB09[(revocart_support_notification)]
-    DB10[(revocart_reporting — no tables)]
+    DB10[(revocart_reporting — 1 table)]
   end
 
   M01 --- DB01
@@ -64,7 +64,7 @@ flowchart TB
   M07 --- DB07
   M08 --- DB08
   M09 --- DB09
-  M10 -. Flyway baseline only .- DB10
+  M10 --- DB10
 
   M05 -->|product lookup| M03
   M05 -->|availability & reservation| M04
@@ -109,15 +109,15 @@ flowchart TB
   M03 -. unused ES health probe .-> ES
   M04 -. unused MinIO config in several services .-> MinIO
 
-  subgraph PlannedExternal["PLANNED / SELECTED external boundaries (not implemented)"]
-    Razorpay[Razorpay PSP<br/>SELECTED; integration/webhooks/refunds PLANNED]
+  Razorpay[Razorpay PSP<br/>client/verify/webhooks/refunds implemented; production config open]
+  subgraph PlannedExternal["PLANNED external boundaries (not implemented)"]
     EmailSMS[Email/SMS providers<br/>OTP + notifications PLANNED]
     S3[Private S3-compatible storage<br/>product photos only PLANNED]
     Courier[Courier/shipping provider<br/>PLANNED]
     Config[Config Server + secrets<br/>PLANNED]
   end
 
-  M07 -.-> Razorpay
+  M07 -->|client/verify/webhooks/refunds| Razorpay
   M01 -.-> EmailSMS
   M09 -.-> EmailSMS
   M08 -.-> S3
@@ -126,7 +126,7 @@ flowchart TB
   GW -.-> Config
 
   classDef planned stroke-dasharray: 5 5;
-  class Razorpay,EmailSMS,S3,Courier,Config,ES,MinIO,Kafka,Redis,FS,PG planned;
+  class EmailSMS,S3,Courier,Config,ES,MinIO,Kafka,Redis,FS,PG planned;
 ```
 
 **Reading notes:**
@@ -146,7 +146,7 @@ flowchart TB
 | M04 Inventory / `revocart_inventory_refurb` (12 tables) | Authoritative serialized/quantity stock, inventory locations + store mapping, supplier receipts, devices (IMEI/serial), inspection/quality/refurb, reservations, transfers, movements | Catalog product lookup; receives acquisition intake from M08 | Public availability; internal availability/reservation/intake/stats; admin stock APIs | Customer name/phone/city/state on acquired devices, IMEI/serial, inspection findings, acquisition cost, actor IDs |
 | M05 Pricing/Checkout / `revocart_pricing_checkout` (2 tables) | Carts + items (product/price snapshots) | Catalog product lookup; M04 availability/reservation/release; Order creation | None inbound internal | Customer UUID, cart contents/product snapshots; no payment data |
 | M06 Orders / `revocart_order_fulfillment` (3 tables) | Orders, order item snapshots, status history, reservation reference | M04 reservation commit/release; notifications to M09; inbound payment confirmation/lookup from M07; inbound order creation from M05 | Internal order APIs/stats to M07/M05/M10 | Shipping name/phone/address, user UUID, order/payment/reservation references, status history actor IDs |
-| M07 Payments / `revocart_payments` (2 tables) | Purchase payment records, selling payment records | Order lookup/confirmation via M06 | Buyer/admin payment views; internal selling-payment record/list/stats | User/customer UUID, payment references (`RC-PAY`/`RC-SPAY`), method, simulated provider refs (`SIM-...`), no card/UPI credentials stored |
+| M07 Payments / `revocart_payments` (5 tables) | Purchase payments (COD/gateway, `idempotency_key`), selling payments, refunds (idempotency key per payment), webhook events, immutable payment audit logs | Order lookup/confirmation via M06; Razorpay gateway | Buyer/admin payment, refund and audit APIs; internal selling-payment/refund/stats APIs; payment webhooks | User/customer UUID, payment references (`RC-PAY`/`RC-SPAY`), method, gateway references, no card/UPI credentials stored |
 | M08 Operations / `revocart_operations` (8 tables) | Stores, appointments/history, selling requests + offer/inspection/collection/payment fields, status history, messages, attachments metadata, audit logs | Inventory intake; Payment selling-payment recording; Notification creation | Public stores/slots; buyer/admin acquisition APIs; internal appointment/store/selling-request APIs; file download | Customer name/phone/email/address, device IMEI/serial, device photos/docs metadata, offer/collection/payment info, internal notes, message content |
 | M09 Support/Notifications / `revocart_support_notification` (3 tables) | Support tickets/messages, in-app notifications/read state | None outbound | Buyer/admin support/notifications APIs; internal notification creation + stats | User UUIDs, ticket subjects/descriptions/messages, notification titles/messages (may reference orders/acquisition), internal notes |
 | M10 Reporting / `revocart_reporting` (0 tables) | None (stateless response aggregation) | Internal stats endpoints of M01/M03/M04/M06/M07/M08/M09 | Admin analytics/reports APIs | Aggregated counts/sums only returned in responses; no reporting DB persistence |
@@ -171,7 +171,8 @@ flowchart TB
 | Reservation release | M05/M06 → M04 `POST .../reservations/{ref}/release` | reference, reason | Order-create failure and buyer/admin cancellation; active hold or committed sale reversed |
 | Order notification | M06 → M09 `POST /internal/v1/notifications` | userId, type/title/message, related ORDER id | In-app row creation; client catches RuntimeException and logs warning (best-effort, failure swallowed); no retry/outbox |
 | Payment order lookup | M07 → M06 `GET /internal/v1/orders/{id}` | Order detail (owner, status, total, currency, number) | Ownership requirement verified in M07 (mismatch → 404) |
-| Payment confirmation | M07 → M06 `POST /internal/v1/orders/{id}/payment-confirmed` | paymentId, paymentReference, actorId | Order transitions `PENDING_PAYMENT → CONFIRMED` (idempotent for already paid states) and notifies; payment update to SUCCESS/FAILED |
+| Payment confirmation | M07 → M06 `POST /internal/v1/orders/{id}/payment-confirmed` | paymentId, paymentReference, actorId | Order transitions `PENDING_PAYMENT → CONFIRMED` (idempotent for already paid states) and notifies; payment status becomes `PENDING_COD`, `SUCCESS`, or `FAILED` |
+| Payment idempotency | Client → M07 `POST /api/v1/payments` via gateway | `Idempotency-Key` header (max 120 chars) | Shared `IdempotencyFilter` caches 2xx-4xx by key/path/user and does not cache 5xx; non-`FAILED` payment replays, `FAILED` retry creates a new row with the same key (V4) |
 | Inventory catalog link | M04 → M03 `GET /internal/v1/catalog/products/{id}` | product validation | On intake/approval; no stock adjustment call |
 | Reservation commit | M06 → M04 `POST .../reservations/{ref}/commit` | reference, reason | On payment confirmation; quantity on-hand/reserved reduced or device marked SOLD; late/expired reference returns 409 |
 | Acquisition completion intake | M08 → M04 `POST /internal/v1/inventory/acquired-devices` | Selling request/device/customer/offer/inspection data | Synchronous inside completion transaction; failure rolls back completion; idempotent by unique `selling_request_id` |
@@ -200,7 +201,7 @@ flowchart TB
 
 | Boundary | Approved requirement | Current repository state | Evidence label | Decision / next gate |
 |---|---|---|---|---|
-| Payment gateway (Razorpay) | Razorpay selected; purchase payment processing, webhooks/signature verification, refunds, reconciliation | No Razorpay SDK/credentials/client; purchase payments simulated (`SIM-...`, `PROCESSING→SUCCESS/FAILED`); selling payments directly recorded (`RC-SPAY...`); `/api/v1/webhooks/payments/**` routed/permitted but no handler (prior audit 500); `REFUNDED` status unused | `SELECTED` Razorpay; integration `PLANNED`; simulated flow `IMPLEMENTED` baseline | OD-07: flow/methods/order binding, webhook signatures/idempotency, refunds on cancellation, reconciliation, COD |
+| Payment gateway (Razorpay) | Razorpay purchase payment flow, webhooks/signature verification, refunds, COD, reconciliation | `RazorpayClient`, `PaymentWebhookController` (`POST /api/v1/webhooks/payments/razorpay`), refund and audit APIs, `payment_refunds`/`payment_webhook_events`/`payment_audit_logs` (V3); `Idempotency-Key` filter and purchase/refund keys (V3/V4) | `IMPLEMENTED` source; production Razorpay configuration `PLANNED` (OD-07) | OD-07: production credentials/flow/methods, COD limits, refund-on-cancellation policy, reconciliation rules, webhook secret handling |
 | Selling payout provider | Record in-person payment for acquisition; payout mechanism/tax/KYC open | M07 `POST /internal/v1/selling-payments` stores admin-recorded outcome/method/reference; no bank/UPI transfer execution | `PARTIALLY IMPLEMENTED` (recording only) / `OPEN BUSINESS DECISION` | OD-07: payout timing, provider, KYC/tax, failure retry |
 | Email/SMS providers | OTP delivery, lifecycle notifications, templates, logs, retries, escalation | No provider/SDK/adapter/templates/delivery tables; local OTP `devCode` via profile; notifications persisted in-app only; buyer inbox/read-unread exists though approved exclusion says no buyer inbox | `PLANNED`; inbox conflict `OPEN BUSINESS DECISION` OD-03 | OD-03/OD-12: provider selection, channels, templates, delivery logs/retries/escalation, inbox removal/exception |
 | Acquisition file storage | **Product photos only** in private S3-compatible storage | Local filesystem `REVOCART_UPLOAD_DIR` default `./data/uploads/acquisition`; random storage key; JPEG/PNG/WebP/PDF allowed; attachment types `IMAGE`/`DOCUMENT`; 10MB per file/25MB request; MinIO properties present but no SDK/use | `PARTIALLY IMPLEMENTED` baseline; target `PLANNED`; conflict `OPEN BUSINESS DECISION` OD-02 | OD-02: reject non-photo types/PDF, migrate local files, S3 bucket/encryption/access URLs, malware scan/retention. Do not require documents/invoices/identity docs |
@@ -209,9 +210,9 @@ flowchart TB
 | Kafka domain events | Event-driven workflows where approved | Only identity outbox/consumer/DLT implemented; rest configured only; StaffOffboarded producer absent (workforce not implemented) | `PARTIALLY IMPLEMENTED` identity only; broader `PLANNED` | OD-12: events/topics/schemas/outbox rollout; D-06 compensation |
 | Elasticsearch | Search projection/indexing if approved | Compose service + catalog YAML config; catalog search implemented via PostgreSQL; prior audit health DOWN due unused ES client mismatch | `CONFIGURED ONLY` (unused); SQL search `IMPLEMENTED` | OD-12: implement projection/events or remove/disable ES client/health |
 | MinIO/S3 local service | Object storage for media | Compose service + YAML `revocart.storage.*` properties in catalog, inventory, orders, operations, support and reporting; no MinIO SDK dependency or code usage | `CONFIGURED ONLY` | OD-02/OD-11: storage architecture for acquisition photos + product media library |
-| GST invoicing/e-invoicing | GST invoices/reports as expanded scope | No invoice tables/endpoints/GST computation; order has `currency`, totals only | `PLANNED` | OD-10: tax rates, invoice numbering, credit notes/refunds, reporting |
+| GST invoicing/e-invoicing | GST invoices/reports as expanded scope | M06 V4 has GST invoice/invoice-item/credit-note/debit-note tables and fulfillment APIs; external e-invoicing/GST filing and reporting remain incomplete | `PARTIALLY IMPLEMENTED` (source) / `PLANNED` external filing | OD-10: tax rates, invoice numbering, e-invoicing integration, credit notes/reporting |
 
-No outbound external calls exist in current source except internal service base URLs (`revocart.services.*`) and JWKS retrieval (gateway/services validate using configured JWK URI; identity validates locally with key pair). Local compose infrastructure is for development; no external production endpoints or secrets are committed.
+Outbound external calls exist for M07 Razorpay (`RazorpayClient` to `RAZORPAY_BASE_URL` when configured). Other outbound calls are internal service base URLs (`revocart.services.*`) and JWKS retrieval (gateway/services validate using configured JWK URI; identity validates locally with key pair). Local compose infrastructure is for development; no external production endpoints or secrets are committed.
 
 ---
 
@@ -223,7 +224,7 @@ No outbound external calls exist in current source except internal service base 
 | Security/audit events | M01 `identity_audit_logs`; operations `selling_request_audit_logs`; orders `order_status_history`; inventory `inventory_movements`; outbox replay audit | Medium/High (actor IDs, actions, metadata, correlation IDs) | Identity audit trigger blocks UPDATE/DELETE; correlation IDs via MDC; auth audit includes refresh reuse | Other audit/history tables not DB-immutable; no unified audit export/store (OD-13) |
 | Customer profile & order shipping | M06 `orders` (ship name/phone/address), M08 `selling_requests`/`appointments` (contact/address), M04 acquired device customer fields | High (contact, address, device IMEI/serial) | Owner/admin authorization; gateway strips client identity headers; ownership checks return 404 | PII denormalized across services; no field-level encryption/masking configured; retention/erasure policy not defined (OD-13) |
 | Product photos & attachment metadata | M08 `selling_request_attachments` + local FS `REVOCART_UPLOAD_DIR` | Medium/High (device photos, potential documents if PDF accepted) | Auth + owner/admin download; random storage key; path traversal guard; size/type check | Current local FS/PDF/DOCUMENT conflicts with approved product-photos-only + private S3; no malware scanning, encryption at rest, signed URLs, lifecycle/retention (OD-02) |
-| Payments | M07 `purchase_payments`, `selling_payments` | High (amounts, method, references, customer/order linkage) | Owner/admin filters; no card numbers/CVV stored because PSP integration absent | Simulation/direct recording; no real PSP tokenization/webhooks/refunds/PCI scope decision (OD-07) |
+| Payments | M07 `purchase_payments`, `payment_refunds`, `payment_webhook_events`, `payment_audit_logs`, `selling_payments` | High (amounts, method, gateway references, customer/order linkage, webhook payloads) | Owner/admin filters; checkout and webhook HMAC signature checks; immutable payment audit trigger; no card numbers/CVV or gateway secrets stored in DB; selling payouts are direct-recorded | Production Razorpay credentials/secret management, gateway tokenization/PCI scope, webhook payload retention and settlement policy remain open (OD-07) |
 | Support & notifications | M09 tickets/messages/notifications | High (free-text user content, internal notes, notification content) | Role/ownership filters; internal notes hidden from customers in service queries; internal token for internal creation | Buyer inbox/read-unread conflicts approved exclusion (OD-03); no delivery logs/retention; user-generated content moderation/abuse controls unspecified |
 | Uploaded file storage | Local filesystem outside DB | High (photos/documents) | Service-owned directory; download auth | Not encrypted/versioned/backed up by code; S3 planned; backups/DR runbooks not in repo |
 | Configuration & secrets | Env vars, local `.env` (not to commit), YAML defaults | High if real credentials | `.env.example` template; env overrides; no hardcoded production secrets found for external providers | Static internal token, optional ephemeral JWT keys, no vault/Config Server (OD-05/OD-12) |
@@ -244,9 +245,9 @@ No outbound external calls exist in current source except internal service base 
 
 - **Identity audit:** append-only trigger (V4) rejects UPDATE/DELETE. Outbox replay audit rows are append-only by convention.
 - **Completed acquisition immutability:** approved requirement says completed acquisition records must be immutable; current DB has no trigger/constraint on `selling_requests` or its child history/messages/attachments/audit logs. Service mutation endpoints operate on records regardless of status (dedicated workflow state checks prevent some transitions, but row updates/deletes are not blocked). `OPEN BUSINESS DECISION` OD-01/OD-13; do not claim implemented.
-- **Orders/inventory/payments history:** status/history/movement tables are append-by-convention; no DB immutability triggers. Payment purchase status includes unused `REFUNDED`; no refund records.
+- **Orders/inventory/payments history:** status/history/movement tables are append-by-convention; `payment_audit_logs` is immutable via trigger (V3), and other history tables have no DB immutability triggers. Purchase payment statuses include COD/refund states, and refund records exist in `payment_refunds`.
 - **Retention/deletion:** no retention schedules, GDPR/DPDP erasure/anonymization flows, export endpoints, or backup/DR configuration in repository (`PLANNED`/`NOT VERIFIED`).
-- **Consistency:** no distributed transactions/XA/outbox for cross-service commerce flows. Synchronous internal REST calls happen inside local DB transactions at several points (M05 checkout, M06 order/reservation, M07 payment creation, M08 acquisition completion/intake). Operations completion→inventory intake relies on local rollback + inventory idempotency; M05 checkout releases the reservation when order creation fails; M06 commits on payment and releases on cancellation; M07 failure marks payment FAILED; paid-order cancellation leaves payment SUCCESS (no refund). Reservation expiry is asynchronous (scheduled release). See `03` §3–4 and `06` §2/§4.
+- **Consistency:** no distributed transactions/XA/outbox for cross-service commerce flows. Synchronous internal REST calls happen inside local DB transactions at several points (M05 checkout, M06 order/reservation, M07 payment creation, M08 acquisition completion/intake). Operations completion→inventory intake relies on local rollback + inventory idempotency; M05 checkout releases the reservation when order creation fails; M06 commits on payment and releases on cancellation; M07 `POST /payments` uses the shared `Idempotency-Key` filter and stores the key on the payment row, and a retry after `FAILED` creates a new row with the same key (V4); paid-order cancellation does not automatically refund (OD-07). Reservation expiry is asynchronous (scheduled release). See `03` §3–4 and `06` §2/§4.
 
 ---
 
@@ -261,7 +262,7 @@ OD-08's inventory direction was approved on 2026-12-16 and source-implemented; i
 | D-03 / OD-03 | Buyer notification inbox/read-unread implemented though approved exclusion says no inbox; email/SMS/templates/logs/retries/escalation unimplemented | Decide inbox removal/exception and omni-channel notification architecture |
 | D-05 | Shared static internal token for service-to-service data flows | Decide production auth model (mTLS/workload identity/rotation/network segmentation) |
 | D-06 | Acquisition completion→inventory intake sync REST inside transaction; no compensation/outbox | Decide transactional boundary, outbox/event vs sync, retry/compensation semantics |
-| D-07 / OD-07 | Payments simulated; selling payouts direct-recorded; no PSP/webhooks/refunds | Decide Razorpay integration/flow, webhooks/signatures, refunds on cancellation, reconciliation, COD, payout provider/KYC/tax |
+| D-07 / OD-07 | Razorpay client/verification, webhooks, refunds, COD, reconciliation, immutable audit and idempotency are implemented in source; selling payouts remain direct-recorded; paid-order cancel does not auto-refund | Decide production Razorpay credentials/merchant flow, COD eligibility/limits, automatic refund on paid cancellation, settlement/reconciliation policy, payout provider/KYC/tax |
 | OD-08 | **Direction approved and source-implemented; runtime `NOT VERIFIED`.** M04 is the single stock authority; catalog stock removed; serialized/quantity models, store mapping, reservations/expiry, transfers and low-stock queries exist. Remaining pending: business TTL, payment-failure/late-payment rules, checkout store routing/serviceability, transfer approvals, low-stock notification channels. | Verify runtime; decide remaining configurable details with business input |
 | OD-09 | No supplier master/PO/payment/reconciliation data despite offline supplier purchasing scope | Decide minimum data/approval/reconciliation workflow (no supplier portal) |
 | OD-10 | No courier/shipping zones/returns/warranty/GST invoice data flows | Decide shipping/pickup/courier/tracking/returns/warranty/GST rules and external providers |

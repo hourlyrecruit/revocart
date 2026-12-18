@@ -1,31 +1,31 @@
 # 05 - Service Entity-Relationship Diagrams (Implemented Schema Baseline)
 
-**Document Status (verified against repository migrations 2026-12-15, updated 2026-12-16 for OD-08, M04 V4 and CAT-07 wishlist):** `IMPLEMENTED` schema baseline exactly as defined by **30 Flyway migrations** across 9 PostgreSQL databases (`docker/postgres/init-databases.sql`). **44 tables** exist in 8 service databases; M10 reporting owns **no business tables** (`revocart_reporting` has only `V1__initial_schema.sql` = `SELECT 1`). No cross-service foreign keys, no shared tables, no cross-database joins.
+**Document Status (verified against repository migrations 2026-12-17, including M07 V3/V4):** `IMPLEMENTED` schema baseline exactly as defined by **46 Flyway migrations** across 9 PostgreSQL databases (`docker/postgres/init-databases.sql`). **113 tables** exist across the 9 service databases; M10 reporting owns `report_snapshots` (1 table, V2). No cross-service foreign keys, no shared tables, no cross-database joins.
 
 **Execution status:** Static review of migration SQL only; **`NOT VERIFIED`** at runtime (no migrations were applied, no builds/tests/services were run in this documentation pass).
 
 **Reading notes:**
 - Column types are simplified (`VARCHAR`, `NUMERIC`, `INT`, `BIGINT`, `TIMESTAMPTZ`, `UUID`, `BOOLEAN`, `JSONB`, `TEXT`, `DATE`, `TIME`) for Mermaid readability; lengths/defaults/CHECK constraints/indexes are summarized in each section and in `03-data-events-and-distributed-workflows.md`.
 - Only relationships backed by database foreign keys are drawn. References to other services or unconstrained UUID columns are **logical references** (noted per section) and are intentionally not drawn as FK edges across databases.
-- Expandable/planned entities (variants, coupons, checkout snapshots, refunds, returns, courier shipments, invoices, reviews, supplier master/PO/payments, store inventory, permission groups, MFA, notification templates/delivery logs, reports/exports, CMS/media, audit unification) **do not exist** in current migrations — they are `PLANNED` and listed in `docs/traceability/REQUIREMENTS_TRACEABILITY.md` and `01-architecture-overview-and-service-reconciliation.md` (OD-08..OD-13). They are not invented here. Reservations are no longer in this list: M04 V3 implements them.
+- Expandable/planned features not present in current migrations remain `PLANNED` and listed in `docs/traceability/REQUIREMENTS_TRACEABILITY.md` and `01-architecture-overview-and-service-reconciliation.md` (remaining OD items). They are not invented here.
 
 ---
 
-## Table Inventory (30 migrations / 44 tables)
+## Table Inventory (46 migrations / 113 tables)
 
 | Database | Service | Migrations | Table count | Table names |
 |---|---|---|---:|---|
-| `revocart_identity` | M01 | V1–V8 (8) | 12 | `user_accounts`, `roles`, `user_roles`, `permissions`, `role_permissions`, `user_permissions`, `refresh_sessions`, `otp_challenges`, `identity_audit_logs`, `outbox_events`, `processed_events`, `outbox_replay_audit` |
-| `revocart_catalog_search` | M03 | V1–V4 (4) | 2 | `catalog_products`, `wishlist_items` |
+| `revocart_identity` | M01 | V1–V11 (11) | 18 | `group_permissions`, `identity_audit_logs`, `otp_challenges`, `outbox_events`, `outbox_replay_audit`, `password_history`, `permission_groups`, `permissions`, `processed_events`, `recovery_codes`, `refresh_sessions`, `role_permissions`, `roles`, `user_accounts`, `user_mfa_secrets`, `user_permission_groups`, `user_permissions`, `user_roles` |
+| `revocart_catalog_search` | M03 | V1–V5 (5) | 7 | `catalog_products`, `product_attribute_values`, `product_attributes`, `product_media`, `product_variants`, `recommendation_rules`, `wishlist_items` |
 | `revocart_inventory_refurb` | M04 | V1–V4 (4) | 12 | `warehouses`, `supplier_stock_receipts`, `inventory_devices`, `inventory_quality_checks`, `inventory_refurbishment_tasks`, `inventory_movements`, `inventory_product_configs`, `inventory_stock_items`, `inventory_stock_movements`, `inventory_stock_transfers`, `inventory_reservations`, `inventory_reservation_items` |
-| `revocart_pricing_checkout` | M05 | V1–V2 (2) | 2 | `carts`, `cart_items` |
-| `revocart_order_fulfillment` | M06 | V1–V3 (3) | 3 | `orders`, `order_items`, `order_status_history` |
-| `revocart_payments` | M07 | V1–V2 (2) | 2 | `purchase_payments`, `selling_payments` |
-| `revocart_operations` | M08 | V1–V4 (4) | 8 | `stores`, `appointments`, `appointment_history`, `selling_requests`, `selling_request_status_history`, `selling_request_messages`, `selling_request_attachments`, `selling_request_audit_logs` |
-| `revocart_support_notification` | M09 | V1–V2 (2) | 3 | `notifications`, `support_tickets`, `support_ticket_messages` |
-| `revocart_reporting` | M10 | V1 (1) | 0 | — (baseline only) |
+| `revocart_pricing_checkout` | M05 | V1–V3 (3) | 10 | `cart_items`, `carts`, `checkout_idempotency`, `coupon_redemptions`, `coupons`, `gst_registration`, `promotion_rules`, `shipping_rates`, `shipping_zones`, `tax_configurations` |
+| `revocart_order_fulfillment` | M06 | V1–V6 (6) | 13 | `gst_credit_notes`, `gst_debit_notes`, `gst_invoice_items`, `gst_invoices`, `order_cancellation_items`, `order_cancellations`, `order_idempotency`, `order_items`, `order_shipment_items`, `order_shipments`, `order_status_history`, `orders`, `outbox_events` |
+| `revocart_payments` | M07 | V1–V4 (4) | 5 | `purchase_payments`, `selling_payments`, `payment_refunds`, `payment_webhook_events`, `payment_audit_logs` |
+| `revocart_operations` | M08 | V1–V6 (6) | 27 | `acquisition_corrections`, `acquisition_inspections`, `appointment_history`, `appointments`, `banners`, `campaigns`, `courier_providers`, `courier_service_regions`, `courier_tracking_events`, `homepage_section_items`, `homepage_sections`, `inspection_checklist_items`, `inspection_checklists`, `media_assets`, `outbox_events`, `purchase_order_items`, `purchase_order_receipt_items`, `purchase_order_receipts`, `purchase_orders`, `selling_request_attachments`, `selling_request_audit_logs`, `selling_request_messages`, `selling_request_status_history`, `selling_requests`, `stores`, `supplier_payments`, `suppliers` |
+| `revocart_support_notification` | M09 | V1–V5 (5) | 20 | `notification_admin_recipients`, `notification_deliveries`, `notification_preferences`, `notification_template_audit`, `notification_template_versions`, `notification_templates`, `notifications`, `processed_events`, `return_inspections`, `return_items`, `return_policies`, `return_refunds`, `returns`, `support_ticket_messages`, `support_tickets`, `warranty_appointments`, `warranty_claim_events`, `warranty_claims`, `warranty_entitlements`, `warranty_policies` |
+| `revocart_reporting` | M10 | V1–V2 (2) | 1 | `report_snapshots` |
 
-`V1__initial_schema.sql` in M03–M10 contains only `SELECT 1;` (baseline, no tables); actual tables start in V2. Identity V1–V8 all add schema/data. Migrations are append-only and must not be edited; `V8__consolidate_public_roles.sql` removes legacy `PARTNER` role assignments/role and constrains roles to `ADMIN`/`BUYER`.
+`V1__initial_schema.sql` in M03–M10 contains only `SELECT 1;` (baseline, no tables); actual tables start in V2. Identity V1–V11 add schema/data. Migrations are append-only and must not be edited; `V8__consolidate_public_roles.sql` removes legacy `PARTNER` role assignments/role and constrains roles to `ADMIN`/`BUYER`; V9–V11 add permission groups/overrides, MFA/password lockout, and admin permission seeding.
 
 ---
 
@@ -504,7 +504,7 @@ erDiagram
 
 **Notes:**
 - `order_items` is the purchase-time product/price snapshot; there is no separate M05 snapshot table.
-- No shipment/tracking, delivery/pickup mode, courier, return/exchange/warranty, invoice/GST, review, or refund-link tables exist (`PLANNED`, OD-10/OD-07).
+- M06 V4 adds order shipment/cancellation and GST invoice tables; M07 owns payment refunds (`payment_refunds`). Courier provider integration, delivery/pickup rules, returns/exchange/warranty and reviews remain `PLANNED` (OD-10/OD-07).
 - `orders.status` is a free `VARCHAR(30)` constrained only by `OrderService` transitions (`PENDING_PAYMENT -> CONFIRMED -> PACKED -> SHIPPED -> DELIVERED`; `CANCELLED` from `PENDING_PAYMENT`/`CONFIRMED`; service-side only).
 - `order_items.product_id`/`order_status_history.actor_id` are logical references; no cross-service FKs.
 
@@ -512,7 +512,7 @@ erDiagram
 
 ## 6. M07 Payments — `revocart_payments`
 
-**Migrations:** V1 baseline (`SELECT 1`), V2 `payments.sql` (2 independent tables).
+**Migrations:** V1 baseline (`SELECT 1`); V2 `payments.sql`; V3 `razorpay_refunds_and_audit.sql`; V4 `payment_idempotency_history.sql` (5 tables).
 
 ```mermaid
 erDiagram
@@ -525,8 +525,11 @@ erDiagram
         NUMERIC amount ">= 0"
         VARCHAR currency "default INR"
         VARCHAR method "UPI|CARD|NETBANKING|WALLET in service"
-        VARCHAR status "PROCESSING|SUCCESS|FAILED|REFUNDED (REFUNDED unused)"
-        VARCHAR gateway_reference "currently SIM-..."
+        VARCHAR status "PROCESSING|PAID_PENDING_CONFIRMATION|SUCCESS|FAILED|PENDING_COD|PARTIALLY_REFUNDED|REFUNDED"
+        VARCHAR gateway_reference "gateway order/payment reference"
+        VARCHAR gateway_payment_id UK "unique when present"
+        VARCHAR idempotency_key "max 120; non-unique lookup since V4"
+        TIMESTAMPTZ paid_at
         TEXT failure_reason
         TIMESTAMPTZ created_at
         TIMESTAMPTZ completed_at
@@ -547,12 +550,41 @@ erDiagram
         TIMESTAMPTZ created_at
         TIMESTAMPTZ completed_at
     }
+    payment_refunds {
+        UUID id PK
+        VARCHAR refund_reference UK "RC-REF..."
+        UUID payment_id FK
+        UUID order_id
+        UUID user_id
+        NUMERIC amount "> 0"
+        VARCHAR status "PROCESSING|COMPLETED|FAILED"
+        VARCHAR idempotency_key "unique per payment_id when present"
+        TIMESTAMPTZ created_at
+    }
+    payment_webhook_events {
+        UUID id PK
+        VARCHAR provider
+        VARCHAR event_id "unique with provider"
+        VARCHAR event_type
+        VARCHAR processing_status "PROCESSED|IGNORED|FAILED"
+        TIMESTAMPTZ received_at
+    }
+    payment_audit_logs {
+        UUID id PK
+        UUID payment_id FK
+        UUID refund_id FK
+        VARCHAR action
+        UUID actor_id
+        TIMESTAMPTZ created_at "append-only; trigger blocks UPDATE/DELETE"
+    }
 ```
 
 **Notes:**
-- Tables are intentionally separate so purchase and selling histories never mix; there is **no FK relationship** between them.
-- No payment-method token, webhook event, refund, settlement, reconciliation, ledger, or idempotency-key table exists (`PLANNED`, OD-07). Razorpay is `SELECTED` but not integrated; purchase flow is simulated and selling payments are directly recorded (not real transfers).
-- Indexes: purchase `(user_id, created_at DESC)`, `(order_id)`; selling `(customer_id, created_at DESC)`, `(selling_request_id, created_at DESC)`.
+- Purchase and selling histories are intentionally separate; there is **no FK relationship** between them. `payment_refunds`, `payment_webhook_events` and `payment_audit_logs` support purchase payments; refunds reference `purchase_payments`.
+- V3 adds gateway/COD/idempotency columns to `purchase_payments`, plus `payment_refunds`, `payment_webhook_events` and immutable `payment_audit_logs` (`trg_payment_audit_immutable` rejects UPDATE/DELETE). V4 drops unique `uq_purchase_payments_user_idempotency` and adds non-unique `idx_purchase_payments_user_idempotency (user_id, idempotency_key, created_at DESC) WHERE idempotency_key IS NOT NULL`, so a retry after `FAILED` keeps the old row and can insert a new row with the same key. See module 07 §3.1 for rollback and data-cleanup notes.
+- `POST /payments` accepts `Idempotency-Key`; the shared filter rejects keys over 120 characters with 400, caches 2xx-4xx responses, and does not cache 5xx responses. `payment_refunds` has unique partial index `(payment_id, idempotency_key)`; `selling_payments` has no idempotency key.
+- Razorpay client, COD, refunds, webhook handling and audit storage exist in source; production Razorpay setup and policy decisions remain OD-07.
+- Indexes: purchase `(user_id, created_at DESC)`, `(order_id)`, `(user_id, idempotency_key, created_at DESC)` partial; refunds `(payment_id, created_at DESC)`, `(order_id, created_at DESC)`; selling `(customer_id, created_at DESC)`, `(selling_request_id, created_at DESC)`.
 - No cross-service FKs; all `order_id`/`user_id`/`selling_request_id`/`customer_id` are logical references validated via internal APIs (orders) or operations workflow.
 
 ---
@@ -789,9 +821,9 @@ erDiagram
 
 ## 9. M10 Reporting — `revocart_reporting`
 
-**Migrations:** `V1__initial_schema.sql` only (`SELECT 1;`).
+**Migrations:** `V1__initial_schema.sql` (`SELECT 1;`); `V2__report_snapshots.sql` (`report_snapshots`, 1 table).
 
-**No ERD / no tables.** M10 stores no business data and has no JPA entities/repositories; it aggregates owning-service internal stats endpoints via `RestClient`. Prior audit recorded startup failure (missing `RestClient.Builder` bean); Phase C added an explicit builder bean, so source wiring is repaired but runtime remains `NOT VERIFIED` (`PARTIALLY IMPLEMENTED`, D-04). Planned event-driven read models/report export tables (`PLANNED`, OD-12/OD-13) do not exist.
+**Snapshot table:** `report_snapshots` stores generated report snapshot data (M10 V2, 1 table). M10 also aggregates owning-service internal stats endpoints via `RestClient`. Prior audit recorded startup failure (missing `RestClient.Builder` bean); Phase C added an explicit builder bean, so source wiring is repaired but runtime remains `NOT VERIFIED` (`PARTIALLY IMPLEMENTED`, D-04). Planned event-driven read models/report export tables (`PLANNED`, OD-12/OD-13) do not exist.
 
 ---
 

@@ -16,6 +16,7 @@ public class IdempotencyFilter extends OncePerRequestFilter {
     private static final String IDEMPOTENCY_KEY_HEADER = "Idempotency-Key";
     private static final int MAX_KEY_LENGTH = 120;
     private static final String MUTATING_METHODS = "POST,PUT,PATCH,DELETE";
+    private static final int SERVER_ERROR_STATUS = 500;
 
     private final IdempotencyStore store;
 
@@ -62,7 +63,11 @@ public class IdempotencyFilter extends OncePerRequestFilter {
 
         int status = wrappedResponse.getStatus();
         String body = new String(wrappedResponse.getContentAsByteArray(), StandardCharsets.UTF_8);
-        store.save(new IdempotencyStore.IdempotencyRecord(key, scope, status, body, System.currentTimeMillis()));
+        // Keep the existing caching rule for 2xx-4xx responses. A 5xx is not cached so the
+        // caller can retry with the same key.
+        if (status < SERVER_ERROR_STATUS) {
+            store.save(new IdempotencyStore.IdempotencyRecord(key, scope, status, body, System.currentTimeMillis()));
+        }
 
         wrappedResponse.copyBodyToResponse();
     }

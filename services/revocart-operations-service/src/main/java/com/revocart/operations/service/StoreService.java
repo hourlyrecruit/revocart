@@ -21,4 +21,6 @@ public interface StoreService {
 
     public StoreResponse update(UUID id, StoreRequest request);
 
+    public StoreResponse setActive(UUID id, boolean active);
+
 }

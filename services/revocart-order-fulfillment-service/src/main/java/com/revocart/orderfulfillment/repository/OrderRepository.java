@@ -133,7 +133,7 @@ public class OrderRepository {
             computedSubtotal = computedSubtotal.add(lineTotal);
             rows.add(new OrderItemRow(UUID.randomUUID(), item.productId(), item.sku(), item.name(),
                     item.imageUrl(), item.productType(), item.unitPrice(), item.quantity(), lineTotal,
-                    blankToNull(item.hsnSac()), item.gstRate()));
+                    blankToNull(item.hsnSac()), item.gstRate(), blankToNull(item.category())));
         }
         computedSubtotal = computedSubtotal.setScale(2, RoundingMode.HALF_UP);
         BigDecimal shipping = request.shippingFee() == null ? BigDecimal.ZERO
@@ -210,13 +210,14 @@ public class OrderRepository {
         for (OrderItemRow row : rows) {
             em.createNativeQuery("""
                     INSERT INTO order_items (id, order_id, product_id, sku, name, image_url, product_type,
-                                             unit_price, quantity, line_total, hsn_sac, gst_rate)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                             unit_price, quantity, line_total, hsn_sac, gst_rate, category)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """)
                     .setParameter(1, row.id()).setParameter(2, orderId).setParameter(3, row.productId())
                     .setParameter(4, row.sku()).setParameter(5, row.name()).setParameter(6, row.imageUrl())
                     .setParameter(7, row.productType()).setParameter(8, row.unitPrice()).setParameter(9, row.quantity())
                     .setParameter(10, row.lineTotal()).setParameter(11, row.hsnSac()).setParameter(12, row.gstRate())
+                    .setParameter(13, row.category())
                     .executeUpdate();
         }
         insertHistory(orderId, null, "PENDING_PAYMENT", request.userId(), "BUYER", "Order placed.");
@@ -447,7 +448,8 @@ public class OrderRepository {
                     ir.get("id", UUID.class), ir.get("product_id", UUID.class),
                     ir.get("sku", String.class), ir.get("name", String.class), ir.get("image_url", String.class),
                     ir.get("product_type", String.class), ir.get("unit_price", BigDecimal.class),
-                    ((Number) ir.get("quantity")).intValue(), ir.get("line_total", BigDecimal.class)));
+                    ((Number) ir.get("quantity")).intValue(), ir.get("line_total", BigDecimal.class),
+                    ir.get("category", String.class)));
         }
         List<Tuple> histRows = queryTuples(
                 "SELECT * FROM order_status_history WHERE order_id = ? ORDER BY occurred_at ASC", id);
@@ -601,6 +603,6 @@ public class OrderRepository {
 
     private record OrderItemRow(UUID id, UUID productId, String sku, String name, String imageUrl,
                                 String productType, BigDecimal unitPrice, int quantity, BigDecimal lineTotal,
-                                String hsnSac, BigDecimal gstRate) {
+                                String hsnSac, BigDecimal gstRate, String category) {
     }
 }

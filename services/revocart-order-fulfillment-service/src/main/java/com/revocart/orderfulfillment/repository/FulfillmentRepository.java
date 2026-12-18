@@ -16,6 +16,7 @@ import jakarta.persistence.Query;
 import jakarta.persistence.Tuple;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -32,6 +33,7 @@ import java.util.Set;
 import java.util.UUID;
 
 @Repository
+@Transactional
 public class FulfillmentRepository {
 
     private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("yyyyMMdd");
