@@ -1,0 +1,8 @@
+:where(.admin-market-page) .market-admin-tabs{display:flex;flex-wrap:wrap;gap:8px;margin:20px 0}
+:where(.admin-market-page) .admin-market-record{display:flex;align-items:center;gap:14px;border-top:1px solid var(--line);padding:13px 0;flex-wrap:wrap}
+:where(.admin-market-page) .admin-market-record>div:first-child,:where(.admin-market-page) .admin-market-record>strong{flex:1;min-width:140px}
+:where(.admin-market-page) .market-admin-form{margin-top:20px;display:grid;gap:9px;max-width:700px}
+@media(max-width:760px){:where(.admin-market-page) .admin-market-record{align-items:flex-start}:where(.admin-market-page) .market-admin-tabs button{white-space:normal}}
+
+/* Responsive layout refinements */
+@media(max-width:480px){.admin-market-page .market-admin-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.admin-market-page .market-admin-tabs button{font-size:.78rem;padding:8px}.admin-market-page .admin-market-record>div:first-child,.admin-market-page .admin-market-record>strong{min-width:0;flex:1 1 100%;overflow-wrap:anywhere}.admin-market-page .admin-market-record .actions{width:100%}}

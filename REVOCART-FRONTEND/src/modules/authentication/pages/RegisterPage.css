@@ -1,0 +1,24 @@
+/* RegisterPage styles */
+:where(.register-page) .auth-form {
+  display: grid;
+  gap: 9px;
+}
+:where(.register-page) .auth-form .field {
+  margin-bottom: 2px;
+}
+:where(.register-page) .auth-card .center {
+  font-size: .86rem;
+}
+:where(.register-page) .auth-card .text-link {
+  font-size: .87rem;
+}
+
+.register-page .register-progress{display:flex;gap:8px;flex-wrap:wrap;margin:11px 0 15px}.register-page .register-progress span{display:inline-flex;align-items:center;gap:6px;font-size:.76rem;font-weight:720;border:1px solid #dee8f0;color:#54728a;background:#f6f9fc;padding:7px 10px;border-radius:20px}.register-page .register-progress .active{background:#e5f1ff;color:#075bbd;border-color:#bed8f5}.register-page .register-progress .complete{color:#377d19;background:#edf9e8;border-color:#c1e4b6}.register-page .register-show-password{justify-self:end;font-size:.79rem}.register-page .auth-form .alert.info .outline-button{margin-top:7px;padding:6px 10px}
+
+/* Responsive layout refinements */
+@media(max-width:480px){
+ .register-page .register-progress{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+ .register-page .register-progress span{justify-content:center;min-width:0;font-size:.69rem;padding:7px 5px;line-height:1.3}
+ .register-page .register-progress svg{flex-shrink:0}
+ .register-page .check-field{align-items:flex-start}
+}

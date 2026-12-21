@@ -1,0 +1,31 @@
+/* OrderItems styles */
+.order-item small {
+  display: block;
+  margin-top: 4px;
+}
+.order-items {
+  margin: 10px 0;
+}
+.order-item {
+  display: flex;
+  gap: 13px;
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+  padding: 12px 0;
+}
+.order-item .gadget-art, .order-item .gadget-photo {
+  width: 65px;
+  height: 58px;
+  aspect-ratio: auto!important;
+}
+.order-item>div:nth-child(2) {
+  flex: 1;
+}
+.order-item strong {
+  font-size: .88rem;
+}
+
+/* Responsive layout refinements */
+.order-item>div:nth-child(2){min-width:0;overflow-wrap:anywhere}
+.order-item .gadget-art,.order-item .gadget-photo{flex-shrink:0}
+@media(max-width:480px){.order-item{gap:8px}.order-item .gadget-art,.order-item .gadget-photo{width:48px;height:48px}.order-item>strong{font-size:.8rem;flex-shrink:0}}

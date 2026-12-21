@@ -1,0 +1,29 @@
+/* OrdersPage styles */
+:where(.orders-page) .checkout-grid {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) minmax(270px,340px);
+  gap: 20px;
+  align-items: start;
+}
+:where(.orders-page) .order-action {
+  margin-top: 20px;
+  padding-top: 15px;
+  border-top: 1px solid var(--line);
+}
+:where(.orders-page) .refresh {
+  margin-top: 15px;
+}
+@media (max-width:760px) {
+  :where(.orders-page) .checkout-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Responsive layout refinements */
+@media(max-width:900px){
+ .orders-page .checkout-grid{grid-template-columns:minmax(0,1fr)}
+ .orders-page .price-summary{position:static}
+}
+
+/* Responsive layout refinements */
+@media(max-width:480px){.orders-page .order-card .section-head{align-items:flex-start}.orders-page .order-card .actions{width:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}}
