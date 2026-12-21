@@ -1,7 +1,0 @@
-:where(.stores-page) .store-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:18px 0}
-:where(.stores-page) .store-card>svg{color:var(--green);margin-bottom:10px}
-:where(.stores-page) .store-card .actions{margin-top:14px}
-@media(max-width:760px){:where(.stores-page) .store-grid{grid-template-columns:1fr}}
-
-/* Responsive layout refinements */
-@media(max-width:480px){.stores-page .store-grid{grid-template-columns:minmax(0,1fr)}.stores-page .store-card{overflow-wrap:anywhere}.stores-page .store-card .actions>*{flex:1 1 120px}}
