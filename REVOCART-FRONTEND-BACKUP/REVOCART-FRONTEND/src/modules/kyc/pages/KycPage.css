@@ -1,0 +1,10 @@
+:where(.kyc-page) .kyc-status{display:flex;align-items:center;gap:16px;margin-bottom:20px}
+:where(.kyc-page) .kyc-status>div{flex:1}
+:where(.kyc-page) .kyc-status>svg{color:var(--green)}
+:where(.kyc-page) .kyc-form{display:grid;gap:14px}
+:where(.kyc-page) .kyc-document{display:flex;align-items:center;gap:14px;border:1px solid var(--line);padding:15px;border-radius:12px}
+:where(.kyc-page) .kyc-document strong{flex:1}
+@media(max-width:650px){:where(.kyc-page) .kyc-document,:where(.kyc-page) .kyc-status{flex-wrap:wrap}}
+
+/* Responsive layout refinements */
+@media(max-width:480px){.kyc-page .kyc-document{gap:8px;padding:12px}.kyc-page .kyc-document strong{min-width:0;flex:1 1 105px}.kyc-page .kyc-document>svg{flex-shrink:0}.kyc-page .kyc-status>div{min-width:0;overflow-wrap:anywhere}}

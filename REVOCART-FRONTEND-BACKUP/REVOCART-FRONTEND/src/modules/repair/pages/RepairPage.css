@@ -1,0 +1,8 @@
+:where(.repair-page) .repair-grid{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(240px,1fr);gap:18px;margin-bottom:20px;align-items:start}
+:where(.repair-page) .repair-price{font-size:2rem;color:var(--blue)}
+:where(.repair-page) .repair-record{border-top:1px solid var(--line);padding:14px 0}
+:where(.repair-page) .repair-record p{display:flex;align-items:center;gap:8px}
+@media(max-width:760px){:where(.repair-page) .repair-grid{grid-template-columns:1fr}}
+
+/* Responsive layout refinements */
+@media(max-width:760px){.repair-page .repair-grid{grid-template-columns:minmax(0,1fr)}.repair-page .repair-record p{flex-wrap:wrap}.repair-page .repair-record p svg{flex-shrink:0}}

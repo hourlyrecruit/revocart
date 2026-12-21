@@ -1,0 +1,116 @@
+/* CommerceLayout styles */
+.commerce-main {
+  min-height: 65vh;
+  padding-top: 30px;
+  padding-bottom: 24px;
+  animation: enter .35s ease;
+}
+.page-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 18px 0 25px;
+}
+.page-heading h1 {
+  font-size: clamp(1.65rem,3vw,2.4rem);
+  letter-spacing: -.045em;
+  color: var(--deep);
+}
+.page-heading p {
+  color: var(--text-secondary);
+  font-size: .95rem;
+  margin-top: 7px;
+}
+.steps {
+  display: flex;
+  gap: 20px;
+  align-items: center;
+  justify-content: center;
+  padding: 11px 10px;
+  background: #fff;
+  border-radius: 15px;
+  border: 1px solid var(--line);
+  max-width: 640px;
+  margin: 0 auto 20px;
+}
+.steps a {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #66788b;
+  font-weight: 700;
+  font-size: .85rem;
+}
+.steps a span {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #eef2f6;
+}
+.steps .active {
+  color: var(--blue);
+}
+.steps .active span {
+  background: var(--blue);
+  color: #fff;
+}
+.steps .completed span {
+  background: #e1f5d4;
+  color: #34890b;
+}
+.price-summary {
+  display: grid;
+  gap: 13px;
+  position: sticky;
+  top: 145px;
+}
+.price-summary h2 {
+  margin-bottom: 5px;
+}
+.price-summary>div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: .9rem;
+}
+.price-summary .total-row {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+  font-size: 1.05rem;
+  color: var(--deep);
+}
+.price-summary p {
+  font-size: .8rem;
+}
+@media (max-width:760px) {
+  .price-summary {
+    position: static;
+  }
+  .commerce-main {
+    padding-top: 17px;
+  }
+  .steps {
+    gap: 9px;
+  }
+  .steps a {
+    font-size: .73rem;
+  }
+  .page-heading {
+    align-items: flex-start;
+  }
+}
+
+/* Responsive layout refinements */
+@media(max-width:760px){
+ .page-heading{flex-wrap:wrap;gap:10px;margin:10px 0 18px}
+ .page-heading>div{min-width:0;overflow-wrap:anywhere}
+ .page-heading h1{font-size:clamp(1.4rem,6vw,1.85rem)}
+ .page-heading p{font-size:.87rem}
+ .steps{gap:6px;justify-content:space-between;padding:9px 7px}
+ .steps a{flex:1;justify-content:center;gap:4px;min-width:0;white-space:nowrap}
+ .steps a span{width:23px;height:23px;flex-shrink:0}
+ .price-summary>div{flex-wrap:wrap}
+}

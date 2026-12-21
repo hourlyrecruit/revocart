@@ -1,0 +1,4 @@
+.reviews-page .reviews-overview{display:flex;gap:14px;align-items:center;flex-wrap:wrap;background:#eef8e9;padding:16px;border-radius:12px}.reviews-page .reviews-overview strong{font-size:1.35rem;color:#347e1e}.reviews-page>.text-link{display:inline-flex;margin-top:18px}
+
+/* Responsive layout refinements */
+@media(max-width:480px){.reviews-page .reviews-overview{gap:9px;overflow-wrap:anywhere}.reviews-page .review-record{min-width:0}}

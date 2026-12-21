@@ -1,12 +1,17 @@
 package com.revocart.supportnotification.config;
 
+import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.info.Info;
+import io.swagger.v3.oas.models.security.SecurityRequirement;
+import io.swagger.v3.oas.models.security.SecurityScheme;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 @Configuration
 public class OpenApiConfig {
+
+    private static final String BEARER_AUTH = "bearerAuth";
 
     @Bean
     public OpenAPI serviceOpenApi() {
@@ -14,6 +19,13 @@ public class OpenApiConfig {
                 .info(new Info()
                         .title("RevoCart Customer Support & Notification Service")
                         .version("v1")
-                        .description("Module 09: Support tickets, queues, escalations, SLAs, and multi-channel email/SMS/web notification delivery"));
+                        .description("Module 09: Support tickets, queues, escalations, SLAs, and multi-channel email/SMS/web notification delivery"))
+                .components(new Components()
+                        .addSecuritySchemes(BEARER_AUTH, new SecurityScheme()
+                                .type(SecurityScheme.Type.HTTP)
+                                .scheme("bearer")
+                                .bearerFormat("JWT")
+                                .description("Paste the access token from POST /api/v1/auth/login")))
+                .addSecurityItem(new SecurityRequirement().addList(BEARER_AUTH));
     }
 }

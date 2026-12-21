@@ -1,0 +1,4 @@
+.admin-delete-confirm{display:flex;align-items:flex-start;gap:12px;background:#fff5f4;border:1px solid #f2c6c2;border-radius:12px;padding:14px;margin:12px 0}.admin-delete-icon{display:grid;place-items:center;flex-shrink:0;background:#fee2e2;color:#a81d1d;width:42px;height:42px;border-radius:12px}.admin-delete-confirm h3{margin:0 0 6px;color:#a72c26}.admin-delete-confirm p{margin:0 0 12px;font-size:.88rem;color:#88524e;word-break:break-word}
+
+/* Responsive layout refinements */
+@media(max-width:480px){.admin-delete-confirm{flex-wrap:wrap;gap:8px;padding:12px}.admin-delete-confirm>div{min-width:0;overflow-wrap:anywhere}}

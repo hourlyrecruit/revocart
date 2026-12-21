@@ -1,0 +1,9 @@
+:where(.reports-page) .report-controls{display:flex;align-items:end;gap:14px;flex-wrap:wrap;margin-bottom:20px}
+:where(.reports-page) .report-controls .field{margin:0;min-width:140px}
+:where(.reports-page) .reports-table{overflow-x:auto}
+:where(.reports-page) table{width:100%;border-collapse:collapse;min-width:520px}
+:where(.reports-page) th,:where(.reports-page) td{padding:12px;border-bottom:1px solid var(--line);text-align:left}
+:where(.reports-page) th{background:#eef6ff;color:var(--deep)}
+
+/* Responsive layout refinements */
+@media(max-width:480px){.reports-page .report-controls{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}.reports-page .report-controls .field{min-width:0}.reports-page .reports-table{max-width:100%;overflow:auto;overscroll-behavior-x:contain;border:1px solid var(--line);border-radius:8px}}

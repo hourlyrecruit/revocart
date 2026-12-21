@@ -1,0 +1,29 @@
+/* Compact, consistent product condition badge (New / Used / Refurbished). */
+.condition-badge {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 2px 7px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  font-size: .64rem;
+  font-weight: 800;
+  line-height: 1.35;
+  letter-spacing: .01em;
+  white-space: nowrap;
+}
+.condition-badge.condition-new {
+  background: #edfce6;
+  border-color: #d2eec6;
+  color: #237016;
+}
+.condition-badge.condition-used {
+  background: #fff3e0;
+  border-color: #f3ddbe;
+  color: #a05a00;
+}
+.condition-badge.condition-refurb {
+  background: #eef1ff;
+  border-color: #d8ddf7;
+  color: #3344cc;
+}

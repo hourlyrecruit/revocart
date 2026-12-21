@@ -1,0 +1,14 @@
+.product-price-block{display:flex;align-items:center;gap:7px;flex-wrap:wrap}.product-price-block strong{font-size:1.2rem;color:#102e50}.product-price-block del{font-size:.8rem;color:#6b7b8c}.product-price-block>span{font-size:.72rem;font-weight:800;color:#317916;background:#e9f7e0;padding:3px 7px;border-radius:6px}
+
+.product-price-block>span{
+ position:relative;isolation:isolate;overflow:hidden;
+ border:1px solid #c6e8b7;background:linear-gradient(120deg,#e9f9df,#d1f1b7);color:#286e16;
+ white-space:nowrap;box-shadow:0 2px 5px #498f1d12;
+}
+.product-price-block>span::after{
+ content:"";position:absolute;top:0;bottom:0;width:50%;left:-65%;z-index:-1;
+ transform:skew(-25deg);background:linear-gradient(90deg,transparent,#ffffffab,transparent);
+ animation:revocart-price-shine 7s ease-in-out infinite;pointer-events:none;
+}
+@keyframes revocart-price-shine{0%,25%{left:-60%}70%,100%{left:125%}}
+@media(prefers-reduced-motion:reduce){.product-price-block>span::after{animation:none!important}}

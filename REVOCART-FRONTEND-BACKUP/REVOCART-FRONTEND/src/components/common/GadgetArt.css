@@ -1,0 +1,46 @@
+/* GadgetArt styles */
+.gadget-art {
+  background-image: url('/images/selected-template.webp');
+  background-repeat: no-repeat;
+  width: 100%;
+  max-width: 100%;
+  display: block;
+  flex-shrink: 0;
+}
+.gadget-photo {
+  width: 100%;
+  object-fit: contain;
+  max-height: 155px;
+}
+.gadget-fallback {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  width: 100%;
+  height: 100%;
+  min-height: 72px;
+  padding: 8px;
+  box-sizing: border-box;
+  color: #075bbd;
+  background: linear-gradient(145deg, #f4f8ff 0%, #e7f1ff 100%);
+  border-radius: 10px;
+}
+.gadget-fallback svg { flex-shrink: 0; opacity: .8; }
+.gadget-fallback .gf-brand {
+  font-size: .82rem;
+  font-weight: 900;
+  letter-spacing: -.03em;
+  line-height: 1;
+  color: #075bbd;
+}
+.gadget-fallback .gf-brand span { color: #35a01a; }
+.gadget-fallback small {
+  font-size: .56rem;
+  font-weight: 700;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: #6b839c;
+  white-space: nowrap;
+}
