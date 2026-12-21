@@ -288,20 +288,28 @@ Expected `204 No Content`.
 
 ## 5. Call protected endpoints
 
-### 5.1 Current limitation: no Authorize button
+### 5.1 Authorize button (Bearer JWT)
 
-The OpenAPI configs in this repository (`OpenApiConfig` in each service and the gateway) set only
-the API title, version, and description. They do not define a Bearer security scheme.
-Swagger UI shows an **Authorize** button only when the OpenAPI spec defines a security scheme.
+Each `OpenApiConfig` (all 9 services and the gateway) now defines a Bearer security scheme named
+`bearerAuth` (HTTP bearer, JWT) and adds it as a global security requirement. Swagger UI therefore
+shows an **Authorize** button.
 
-So, as the code stands today:
-- Public endpoints can be tested with **Try it out** in Swagger UI.
-- Protected endpoints cannot get a Bearer token from Swagger UI.
-  **Try it out** on a protected endpoint returns `401 UNAUTHORIZED`.
+To call protected endpoints in Swagger UI:
 
-Use Swagger UI to read paths, parameters, request schemas, response schemas, and error codes.
-Use `curl`, Postman, Insomnia, or an IntelliJ HTTP file to send protected calls with the token
-you copied from the login response.
+1. Get an access token with `POST /api/v1/auth/login` (section 4).
+2. Open the Swagger UI page and click **Authorize**.
+3. Paste only the token value (without `Bearer `) and click **Authorize**.
+4. Click **Try it out** on the protected endpoint. Swagger UI adds the
+   `Authorization: Bearer <token>` header.
+5. Click **Logout** to clear the token.
+
+The scheme is global, so public calls also show a lock icon. That is a display detail only.
+
+Notes:
+- Use this on the service Swagger page, or on the gateway page for gateway calls.
+- The token expires in 15 minutes. If a call returns `401 UNAUTHORIZED`, sign in again and paste
+the new token.
+- `curl` and Postman still work as before (sections 5.2 and 5.3).
 
 ### 5.2 Test with curl from a terminal
 
@@ -338,13 +346,11 @@ on the support port with `Authorization: Bearer $BUYER_TOKEN`.
 3. Send the request to the service port for a service-level test, or to
    `http://localhost:8080/api/v1/...` for a full gateway test.
 
-### 5.4 Optional: add an Authorize button (code change, not applied)
+### 5.4 Security scheme code (applied)
 
-If you want **Try it out** to work for protected endpoints too, add a Bearer security scheme to
-the `OpenApiConfig` class of each service you test (and the gateway, if you want it there).
-This is a code change. It is not in the repository now.
-
-Example for `services/revocart-identity-service/src/main/java/com/revocart/identity/config/OpenApiConfig.java`:
+The Bearer scheme is already in the `OpenApiConfig` class of all 9 services and the gateway.
+It is compiled and does not need another code change. Example for
+`services/revocart-identity-service/src/main/java/com/revocart/identity/config/OpenApiConfig.java`:
 
 ```java
 package com.revocart.identity.config;
@@ -377,10 +383,8 @@ public class OpenApiConfig {
 }
 ```
 
-After the change, restart the service, open Swagger UI, click **Authorize**, and paste the
-access token (without `Bearer `). Swagger UI adds the header to all calls until you click **Logout**.
-The scheme is global here, so public calls also show a lock icon. That is a display detail only.
-Each service has its own `OpenApiConfig` class. Each one needs the same change.
+After a code change to `OpenApiConfig`, restart the service and refresh Swagger UI.
+Each service has its own `OpenApiConfig` class, and each class has the same scheme.
 
 ---
 
@@ -487,7 +491,8 @@ curl -s "http://localhost:8080/api/v1/admin/outbox-events/failed?page=0&size=20"
 ```
 
 Expected `200` with a page of events where `status` is `FAILED`.
-If the list is empty, that is valid: no failed outbox events exist.
+If the list is empty, that is valid: no failed outbox events exist. The failed-outbox list fix was
+checked live on 2026-12-21: the call returned `200` with an empty page.
 
 ---
 
@@ -814,6 +819,8 @@ Allowed shipment moves: `PENDING` -> `READY_FOR_PICKUP`, `DISPATCHED`, `CANCELLE
 `DISPATCHED` -> `IN_TRANSIT`, `DELIVERED`; `IN_TRANSIT` -> `DELIVERED`.
 `DISPATCHED` and `IN_TRANSIT` need a courier provider and tracking number.
 A bad move returns `409 INVALID_SHIPMENT_TRANSITION`.
+The shipment status fix was checked live on 2026-12-21: `PENDING` -> `READY_FOR_PICKUP` returned
+`200` and wrote the order status history row.
 
 The order service calls other services during some actions (inventory, payment).
 If a downstream service is down, the call can return `409` or `502` with a service error code.
@@ -1109,9 +1116,13 @@ Notes for local testing:
 - `/return-policies/**` and `/admin/return-policies/**` are routed by the gateway.
   Earlier local builds returned `404 GATEWAY_NOT_FOUND`; the route is now in
   `infrastructure/revocart-gateway/src/main/resources/application.yml`.
-  If you run an older gateway build, use port 8089 directly.
-- If the gateway route is missing, you can test the same path on
-  `http://localhost:8089/api/v1/return-policies/effective?categoryId=<categoryId>`.
+  Checked live on 2026-12-21: `GET /api/v1/admin/return-policies` and
+  `GET /api/v1/return-policies/effective?categoryId=00000000-0000-0000-0000-000000000001`
+  returned `200` through `http://localhost:8080`.
+- The refund route fix was checked live on 2026-12-21: `POST /admin/returns/{id}/refund` returned
+  `200` and the return moved to `REFUND_PROCESSING` with `refund.status` = `PROCESSING`.
+  If the order has no successful payment, the call returns `404 PAYMENT_NOT_FOUND` and the return
+  stays `APPROVED` with `refund.status` = `PENDING`.
 
 ---
 
@@ -1155,7 +1166,7 @@ Reporting startup issue: see `docs/development/INTELLIJ_RUN_GUIDE.md` section 11
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| `401 UNAUTHORIZED` in Swagger **Try it out** on a protected endpoint | No security scheme in the OpenAPI spec, so Swagger UI sends no `Authorization` header | Get a token (section 4) and use curl/Postman with `Authorization: Bearer <token>`, or add the security scheme (section 5.4) |
+| `401 UNAUTHORIZED` in Swagger **Try it out** on a protected endpoint | No token was entered in **Authorize**, the token expired, or the token was pasted with `Bearer ` in front | Click **Authorize**, paste the token value only (no `Bearer `), and try again. Get a new token if it is older than 15 minutes (section 4) |
 | `401` with curl on a protected endpoint | Token is missing, expired (15 min), or signed by another identity instance (ephemeral key changed on restart) | Sign in again and copy the new `accessToken` |
 | `403 FORBIDDEN` | Token has the wrong role, or the admin token lacks the permission code, or the account is suspended | Check `user.roles` in the login response; use an `ADMIN` token for `/admin/**`; check the permission code for the endpoint |
 | `404 GATEWAY_NOT_FOUND` | The gateway route is missing or the service is not registered in Eureka | Call the service port directly for a local test, or check the gateway route and Eureka status |
@@ -1164,7 +1175,7 @@ Reporting startup issue: see `docs/development/INTELLIJ_RUN_GUIDE.md` section 11
 | Gateway Swagger page has only "Gateway" | Gateway started without the `local` profile | Start the gateway with the `local` profile, or open the service Swagger URL directly |
 | Gateway group shows "Failed to load API definition" | The service port in the group URL is down | Start that service, then refresh Swagger UI |
 | `429 RATE_LIMIT_EXCEEDED` | Gateway rate limit hit (default 120/min; login 10/min; OTP 5/min; checkout 20/min; payments 20/min) | Wait for `Retry-After` seconds; do not repeat login or OTP calls in a loop |
-| `500 INTERNAL_ERROR` on an endpoint | Backend defect or missing downstream dependency | Read the service log with the `correlationId` from the response. Check the known defects in `FRONTEND_API_GUIDE.md` |
+| `500 INTERNAL_ERROR` on an endpoint | Backend defect or missing downstream dependency | Read the service log with the `correlationId` from the response. Check the error tables and known limits in `FRONTEND_API_GUIDE.md` |
 | `503 PAYMENT_GATEWAY_NOT_CONFIGURED` | No Razorpay credentials in the local payment config | Test COD payment only; online payment needs real test credentials |
 | CORS error in browser console when loading gateway groups | Mixed host names or blocked origin | Open Swagger UI on `http://localhost:8080`, not `127.0.0.1`, and keep services on `localhost` |
 | Empty list with `200` | Local database has no matching records | Create records first through admin or buyer flows |

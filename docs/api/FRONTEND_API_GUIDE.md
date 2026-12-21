@@ -36,11 +36,10 @@ The frontend must never call a service port directly.
 | `/support/**`, `/returns/**`, `/warranty/**`, `/notifications/**`, `/admin/support/**`, `/admin/returns/**`, `/admin/warranty/**`, `/admin/notifications/**`, `/admin/notification-delivery-logs/**` | Support and Notification |
 | `/admin/analytics/**`, `/admin/reports/**` | Reporting |
 
-**Gateway routing gap found in local testing:** `/return-policies/**` and `/admin/return-policies/**`
-exist in the support service but are missing from the gateway route list. Calls through
-`http://localhost:8080` return `404 GATEWAY_NOT_FOUND` until the route is added. For local testing
-only, the same paths work directly on `http://localhost:8089`. Browser code must still use the
-gateway after the route is fixed.
+**Return-policy routes (fixed 2026-12-21, checked live):** `/return-policies/**` and
+`/admin/return-policies/**` are now in the gateway route list. Calls through
+`http://localhost:8080` reached the support service in the live test: `GET /admin/return-policies`
+and `GET /return-policies/effective?categoryId=<id>` returned `200`. Use the gateway paths.
 
 ---
 
@@ -1033,9 +1032,8 @@ Note: `/admin/marketplace/**` needs only `ROLE_ADMIN` and no permission code (se
 | GET | `/admin/outbox-events/{eventId}` | `IDENTITY_OUTBOX_READ` |
 | POST | `/admin/outbox-events/{eventId}/replay` | `IDENTITY_OUTBOX_REPLAY` |
 
-**Known backend defect (local build):** `GET /admin/outbox-events/failed` returns
-`500 INTERNAL_ERROR` for the documented query because PostgreSQL rejects the failed-outbox SQL
-with `could not determine data type of parameter`.
+**Fixed on 2026-12-21 (checked live):** `GET /admin/outbox-events/failed` returned `200` with a
+valid page object. An empty `content` list is normal when no failed events exist.
 
 ### 5.2 Catalog and search (M03)
 
@@ -1129,10 +1127,10 @@ with `could not determine data type of parameter`.
 | POST | `/admin/invoices/{invoiceId}/debit-notes` | `ORDER_ADMIN` |
 | GET | `/admin/gst/reports/summary` | `ORDER_ADMIN` |
 
-**Known backend defect (local build):** `POST /admin/orders/shipments/{shipmentId}/status` returns
-`500 INTERNAL_ERROR` on valid transitions because the order service inserts `NULL` into
-`order_status_history.from_status`/`to_status`, which are `NOT NULL`. Use
-`POST /admin/orders/{id}/status` to advance the order until the defect is fixed.
+**Fixed on 2026-12-21 (checked live):** `POST /admin/orders/shipments/{shipmentId}/status` works
+on valid transitions. The live test moved a shipment from `PENDING` to `READY_FOR_PICKUP` and got
+`200`. The order service now writes the current order status to `order_status_history.from_status`
+and `to_status`, so the history insert does not fail.
 
 ### 5.6 Payments (M07)
 
@@ -1293,14 +1291,15 @@ These call the same admin role only. They have no permission code check in the c
 | GET | `/admin/notification-delivery-logs/{id}` | `SUPPORT_ADMIN` |
 | POST | `/admin/notification-delivery-logs/{id}/retry` | `SUPPORT_ADMIN` |
 
-**Gateway routing gap (local build):** `/admin/return-policies/**` is not routed by the gateway and
-returns `404 GATEWAY_NOT_FOUND`. For local testing, the same paths work directly on the support
-service at `http://localhost:8089`.
+**Return-policy routes (fixed 2026-12-21, checked live):** `/admin/return-policies/**` is routed
+by the gateway. `GET /admin/return-policies` through `http://localhost:8080` returned `200` in the
+live test.
 
-**Known backend defect (local build):** `POST /admin/returns/{id}/refund` returns
-`500 INTERNAL_ERROR` because the support repository runs the refund updates without an active
-transaction. After decision approval, the return stays `APPROVED` and `refund.status` stays
-`PENDING` until the defect is fixed.
+**Fixed on 2026-12-21 (checked live):** `POST /admin/returns/{id}/refund` now runs its updates in
+one transaction and does not return `500`. On a successful refund request, the call returns `200`
+and the return moves to `REFUND_PROCESSING` with `refund.status` = `PROCESSING` (or `COMPLETED` if
+the payment service reports completion). If the order has no successful payment, the call returns
+`404 PAYMENT_NOT_FOUND` and the return stays unchanged.
 
 ### 5.11 Reporting (M10)
 
@@ -4539,10 +4538,11 @@ Admin return calls need `ROLE_ADMIN` and at least one of `SUPPORT_READ`, `SUPPOR
     Errors: `409 REFUND_NOT_READY` (not approved), `409 REFUND_NOT_FOUND`, `502 REFUND_SERVICE_ERROR`,
     or `503 PAYMENT_SERVICE_UNAVAILABLE`.
 
-    **Known backend defect (local build):** `POST /admin/returns/<returnId>/refund` returns
-    `500 INTERNAL_ERROR` because the support repository runs the refund updates without an active
-    transaction. After step 9 the return stays `APPROVED`, and `refund.status` stays `PENDING`.
-    Retry this step after the backend fix.
+    **Fixed on 2026-12-21 (checked live):** `POST /admin/returns/<returnId>/refund` now returns
+    `200` and moves the return to `REFUND_PROCESSING` with `refund.status` = `PROCESSING` (or
+    `COMPLETED` when the payment service reports completion). If the order has no successful
+    payment (for example a COD payment still in `PENDING_COD`), the call returns
+    `404 PAYMENT_NOT_FOUND` and the return stays `APPROVED` with `refund.status` = `PENDING`.
 
 11. **Buyer reloads the return.** Call `GET /returns/<returnId>` to show the latest status,
     inspections, and refund state.
