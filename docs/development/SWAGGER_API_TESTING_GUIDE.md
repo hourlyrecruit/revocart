@@ -309,6 +309,10 @@ Notes:
 - Use this on the service Swagger page, or on the gateway page for gateway calls.
 - The token expires in 15 minutes. If a call returns `401 UNAUTHORIZED`, sign in again and paste
 the new token.
+- Visual verification (2026-12-21): the **Authorize** button and the `bearerAuth` (http, Bearer)
+dialog were checked in a browser on the gateway (`http://localhost:8080/swagger-ui.html`) and on
+the identity service (`http://localhost:8081/swagger-ui.html`). Both showed the scheme with the
+description "Paste the access token from POST /api/v1/auth/login".
 - `curl` and Postman still work as before (sections 5.2 and 5.3).
 
 ### 5.2 Test with curl from a terminal
