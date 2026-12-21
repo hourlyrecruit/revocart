@@ -94,15 +94,23 @@ Paste the full PEM text (including `-----BEGIN...-----` lines) as the value. See
 
 ## 6. One-time admin bootstrap
 
-There is no seeded admin account. Run identity once with the bootstrap flag; the process exits after the attempt.
+There is no seeded admin account. Run identity once with the bootstrap flag; the process exits after the attempt. The bootstrap runs only when you pass `--bootstrap-admin`.
 
-Create a temporary run configuration for `IdentityServiceApplication` with these program arguments:
+### 6.1 Create the bootstrap run configuration
+
+1. Open the project in IntelliJ and wait for Maven import to finish.
+2. In the Project tool window, open `services/revocart-identity-service/src/main/java/com/revocart/identity/IdentityServiceApplication.java`.
+3. Right-click the `main` method (or the class) and choose **Run 'IdentityServiceApplication.main()'** (or **Debug**). IntelliJ creates a Spring Boot run configuration.
+4. Open **Run > Edit Configurations...**.
+5. In the left list, select the new `IdentityServiceApplication` configuration.
+6. Set **Active profiles** to `local`.
+7. In **Program arguments**, paste:
 
 ```
 --bootstrap-admin --server.port=0
 ```
 
-And these environment variables:
+8. In **Environment variables**, click the folder icon and add these three variables (use **+** for each):
 
 ```
 REVOCART_BOOTSTRAP_ADMIN_EMAIL=admin@revocart.local
@@ -110,7 +118,40 @@ REVOCART_BOOTSTRAP_ADMIN_PASSWORD=ChangeMe-Admin-123!
 REVOCART_BOOTSTRAP_ADMIN_FULL_NAME=RevoCart Admin
 ```
 
-Run it once, then remove the bootstrap variables for normal runs.
+Also keep the normal variables from section 5 (POSTGRES_*, KAFKA_*, REDIS_*, EUREKA_*, REVOCART_INTERNAL_TOKEN, and the JWT variables for identity).
+9. Set **JRE** to the Project SDK (JDK 25).
+10. Set **Working directory** to the module or project root.
+11. Click **Apply**, then **OK**.
+12. Click the green Run button (or Shift+F10) for that configuration.
+
+The service starts, creates the admin account, and exits. Watch the Run tool window for a success message or an error.
+
+If you prefer, you can also run it from the terminal instead of IntelliJ:
+
+```bash
+./mvnw.cmd -pl services/revocart-identity-service spring-boot:run "-Dspring-boot.run.profiles=local" "-Dspring-boot.run.arguments=--bootstrap-admin --server.port=0"
+```
+
+Set the same environment variables in your shell before running it.
+
+Run it once. The service creates the admin account and exits.
+
+### 6.2 Sign in as admin
+
+After bootstrap, log in through the gateway:
+
+```
+POST http://localhost:8080/api/v1/auth/login
+Content-Type: application/json
+
+{ "identifier": "admin@revocart.local", "password": "ChangeMe-Admin-123!" }
+```
+
+Use the returned access token as `Authorization: Bearer <token>` for admin endpoints.
+
+### 6.3 Clean up
+
+Remove the three `REVOCART_BOOTSTRAP_ADMIN_*` variables for normal runs. Do not commit the password; keep it in your local shell or `.env`. If an admin already exists, the bootstrap attempt may fail or report a conflict.
 
 ## 7. Start order
 
