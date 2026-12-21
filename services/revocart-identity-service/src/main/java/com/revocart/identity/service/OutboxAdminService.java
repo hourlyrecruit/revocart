@@ -11,14 +11,18 @@ import com.revocart.common.outbox.OutboxStatus;
 import com.revocart.identity.exception.IdentityException;
 import com.revocart.identity.repository.OutboxEventRepository;
 import com.revocart.identity.repository.OutboxReplayAuditRepository;
+import jakarta.persistence.criteria.Predicate;
 import org.slf4j.MDC;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 @Service
@@ -39,8 +43,27 @@ public class OutboxAdminService {
                                                             Instant failedFrom,
                                                             Instant failedTo,
                                                             Pageable pageable) {
-        return outboxEventRepository.findFailedEvents(eventType, topic, aggregateId, failedFrom, failedTo, pageable)
-                .map(this::toSummary);
+        Specification<OutboxEvent> spec = (root, query, cb) -> {
+            List<Predicate> predicates = new ArrayList<>();
+            predicates.add(cb.equal(root.get("status"), OutboxStatus.FAILED));
+            if (eventType != null && !eventType.isBlank()) {
+                predicates.add(cb.equal(root.get("eventType"), eventType));
+            }
+            if (topic != null && !topic.isBlank()) {
+                predicates.add(cb.equal(root.get("topic"), topic));
+            }
+            if (aggregateId != null && !aggregateId.isBlank()) {
+                predicates.add(cb.equal(root.get("aggregateId"), aggregateId));
+            }
+            if (failedFrom != null) {
+                predicates.add(cb.greaterThanOrEqualTo(root.get("failedAt"), failedFrom));
+            }
+            if (failedTo != null) {
+                predicates.add(cb.lessThanOrEqualTo(root.get("failedAt"), failedTo));
+            }
+            return cb.and(predicates.toArray(new Predicate[0]));
+        };
+        return outboxEventRepository.findAll(spec, pageable).map(this::toSummary);
     }
 
     public OutboxEventDetailResponse getFailedEvent(UUID eventId) {

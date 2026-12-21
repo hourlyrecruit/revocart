@@ -179,14 +179,15 @@ public class FulfillmentRepository {
                 .setParameter(3, blankToNull(request.trackingNumber())).setParameter(4, blankToNull(request.trackingUrl()))
                 .setParameter(5, blankToNull(request.manualTrackingNote())).setParameter(6, target)
                 .setParameter(7, target).setParameter(8, shipmentId).executeUpdate();
+        String orderStatus = loadOrder(shipment.orderId()).status();
         if ("DELIVERED".equals(target)) {
-            history(shipment.orderId(), null, null, actorId, "ADMIN",
+            history(shipment.orderId(), orderStatus, orderStatus, actorId, "ADMIN",
                     "Shipment " + shipment.shipmentReference() + " delivered.");
             notificationClient.notifyUser(shipment.userId(), "ORDER_DELIVERED", "Order delivered",
                     "Your order " + shipment.orderNumber() + " has been delivered.", "ORDER", shipment.orderId());
             markOrderDeliveredIfComplete(shipment.orderId());
         } else {
-            history(shipment.orderId(), null, null, actorId, "ADMIN",
+            history(shipment.orderId(), orderStatus, orderStatus, actorId, "ADMIN",
                     "Shipment " + shipment.shipmentReference() + " status changed to " + target + ".");
         }
         if ("PICKED_UP".equals(target)) {

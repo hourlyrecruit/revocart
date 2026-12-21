@@ -196,6 +196,13 @@ docker compose -f docker/docker-compose.yml down
 
 ## 7. Documentation
 
+> **Frontend developers:** start with `docs/api/FRONTEND_API_GUIDE.md` — the frontend API guide. It explains the gateway base URL, authentication, request and response shapes, and the public endpoints.
+
+| Guide | Purpose |
+|---|---|
+| `docs/api/FRONTEND_API_GUIDE.md` | Frontend API guide: base URL, auth, endpoints, request/response examples, and known gaps |
+| `docs/architecture/02-api-security-and-integration-standards.md` | Backend API conventions, roles, gateway security, and internal contracts |
+
 - `docs/architecture/01-architecture-overview-and-service-reconciliation.md` — architecture, module ownership, role model, retired M02, target-vs-current status, architecture/communication diagrams
 - `docs/architecture/02-api-security-and-integration-standards.md` — API conventions, auth/roles, gateway/internal security, uploads, auth flow diagram, security gap register
 - `docs/architecture/03-data-events-and-distributed-workflows.md` — DB ownership, migrations, integrations, state machines, transactions, database/Kafka diagrams

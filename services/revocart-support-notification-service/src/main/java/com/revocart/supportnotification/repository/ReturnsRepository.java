@@ -452,6 +452,7 @@ public class ReturnsRepository {
         return getReturn(returnId, null);
     }
 
+    @Transactional
     public ReturnDetail processRefund(UUID actorId, UUID returnId) {
         ReturnDetail current = getReturn(returnId, null);
         if (!Set.of("APPROVED", "REFUND_PROCESSING").contains(current.status())) {

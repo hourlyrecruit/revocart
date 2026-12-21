@@ -54,7 +54,7 @@ spring:
             - id: support-notification-service
               uri: ${REVOCART_SUPPORT_URI:lb://revocart-support-notification-service}
               predicates:
-                - Path=/api/v1/support/**,/api/v1/admin/support/**,/api/v1/returns/**,/api/v1/admin/returns/**,/api/v1/warranty/**,/api/v1/admin/warranty/**,/api/v1/admin/notifications/**,/api/v1/admin/notification-delivery-logs/**,/api/v1/notifications/**,/api/v1/webhooks/notifications/**
+                - Path=/api/v1/support/**,/api/v1/admin/support/**,/api/v1/returns/**,/api/v1/admin/returns/**,/api/v1/return-policies/**,/api/v1/admin/return-policies/**,/api/v1/warranty/**,/api/v1/admin/warranty/**,/api/v1/admin/notifications/**,/api/v1/admin/notification-delivery-logs/**,/api/v1/notifications/**,/api/v1/webhooks/notifications/**
             - id: reporting-service
               uri: ${REVOCART_REPORTING_URI:lb://revocart-reporting-service}
               predicates:
