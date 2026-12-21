@@ -14,7 +14,8 @@ public record OrderResponse(UUID id, String orderNumber, UUID userId, String sta
                             Instant createdAt, Instant updatedAt,
                             BigDecimal discountAmount, BigDecimal couponDiscountAmount,
                             BigDecimal taxAmount, BigDecimal cgstAmount, BigDecimal sgstAmount,
-                            BigDecimal igstAmount, String couponCode, String fulfillmentMode, UUID storeId) {
+                            BigDecimal igstAmount, String couponCode, String fulfillmentMode, UUID storeId,
+                            String paymentStatus, String refundStatus) {
     public OrderResponse(UUID id, String orderNumber, UUID userId, String status, BigDecimal subtotal,
                          BigDecimal shippingFee, BigDecimal total, String currency,
                          String reservationReference, ShippingAddress shippingAddress,
@@ -23,6 +24,6 @@ public record OrderResponse(UUID id, String orderNumber, UUID userId, String sta
         this(id, orderNumber, userId, status, subtotal, shippingFee, total, currency,
                 reservationReference, shippingAddress, items, timeline, createdAt, updatedAt,
                 BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
-                BigDecimal.ZERO, null, "DELIVERY", null);
+                BigDecimal.ZERO, null, "DELIVERY", null, null, null);
     }
 }

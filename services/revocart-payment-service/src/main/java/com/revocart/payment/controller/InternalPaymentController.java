@@ -39,6 +39,14 @@ public class InternalPaymentController {
         return ResponseEntity.ok(paymentService.stats());
     }
 
+    @GetMapping("/payments/order-status")
+    public ResponseEntity<Map<String, Object>> paymentStatusByOrder(
+            @RequestHeader(value = "X-Internal-Token", required = false) String token,
+            @RequestParam UUID orderId) {
+        verify(token);
+        return ResponseEntity.ok(paymentService.getPaymentStatusByOrder(orderId));
+    }
+
     @PostMapping("/selling-payments")
     public ResponseEntity<com.revocart.payment.dto.response.SellingPaymentResponse> recordSellingPayment(
             @RequestHeader(value = "X-Internal-Token", required = false) String token,

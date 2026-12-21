@@ -119,4 +119,9 @@ public class PaymentServiceImpl implements PaymentService {
     public Map<String, Object> stats() {
         return repository.stats();
     }
+
+    @Override
+    public Map<String, Object> getPaymentStatusByOrder(UUID orderId) {
+        return repository.getPaymentStatusByOrder(orderId);
+    }
 }

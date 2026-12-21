@@ -13,6 +13,7 @@ import com.revocart.orderfulfillment.dto.response.PageResponse;
 
 import com.revocart.orderfulfillment.client.InventoryInternalClient;
 import com.revocart.orderfulfillment.client.NotificationInternalClient;
+import com.revocart.orderfulfillment.client.PaymentInternalClient;
 import com.revocart.orderfulfillment.exception.ApiException;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Query;
@@ -42,13 +43,16 @@ public class OrderRepository {
     private final EntityManager em;
     private final InventoryInternalClient inventoryClient;
     private final NotificationInternalClient notificationClient;
+    private final PaymentInternalClient paymentClient;
 
     public OrderRepository(EntityManager em,
                         InventoryInternalClient inventoryClient,
-                        NotificationInternalClient notificationClient) {
+                        NotificationInternalClient notificationClient,
+                        PaymentInternalClient paymentClient) {
         this.em = em;
         this.inventoryClient = inventoryClient;
         this.notificationClient = notificationClient;
+        this.paymentClient = paymentClient;
     }
 
     @Transactional
@@ -413,8 +417,14 @@ public class OrderRepository {
         List<Tuple> rows = q.getResultList();
         List<OrderSummary> content = new ArrayList<>();
         for (Tuple t : rows) {
+            UUID orderId = t.get("id", UUID.class);
+            Map<String, Object> paymentData = paymentClient.getPaymentStatusByOrder(orderId);
+            String paymentStatus = paymentData.get("paymentStatus") == null ? null
+                    : String.valueOf(paymentData.get("paymentStatus"));
+            String refundStatus = paymentData.get("refundStatus") == null ? null
+                    : String.valueOf(paymentData.get("refundStatus"));
             content.add(new OrderSummary(
-                    t.get("id", UUID.class),
+                    orderId,
                     t.get("order_number", String.class),
                     t.get("user_id", UUID.class),
                     t.get("status", String.class),
@@ -422,7 +432,9 @@ public class OrderRepository {
                     t.get("currency", String.class),
                     ((Number) t.get("item_count")).intValue(),
                     toInstant(t.get("created_at")),
-                    toInstant(t.get("updated_at"))
+                    toInstant(t.get("updated_at")),
+                    paymentStatus,
+                    refundStatus
             ));
         }
         int totalPages = totalElements == 0 ? 0 : (int) Math.ceil((double) totalElements / safeSize);
@@ -460,6 +472,11 @@ public class OrderRepository {
                     hr.get("actor_id", UUID.class), hr.get("actor_role", String.class), hr.get("note", String.class),
                     toInstant(hr.get("occurred_at"))));
         }
+        Map<String, Object> paymentData = paymentClient.getPaymentStatusByOrder(id);
+        String paymentStatus = paymentData.get("paymentStatus") == null ? null
+                : String.valueOf(paymentData.get("paymentStatus"));
+        String refundStatus = paymentData.get("refundStatus") == null ? null
+                : String.valueOf(paymentData.get("refundStatus"));
         return new OrderResponse(
                 id,
                 t.get("order_number", String.class),
@@ -486,7 +503,9 @@ public class OrderRepository {
                 t.get("igst_amount", BigDecimal.class),
                 t.get("coupon_code", String.class),
                 t.get("fulfillment_mode", String.class),
-                t.get("store_id", UUID.class)
+                t.get("store_id", UUID.class),
+                paymentStatus,
+                refundStatus
         );
     }
 
