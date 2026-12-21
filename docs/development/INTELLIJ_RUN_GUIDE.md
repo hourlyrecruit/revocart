@@ -23,6 +23,26 @@ This guide shows how to import, configure, and run the RevoCart backend in Intel
 
 If modules are missing, right-click the root `pom.xml` and choose **Maven > Reload Project**.
 
+Before opening or building any service module, install the shared library once:
+
+- Windows: `install-common.cmd`
+- Git Bash: `./install-common.sh`
+
+This runs `mvnw -q -pl infrastructure/revocart-common install -DskipTests` with JDK 25 and makes `com.revocart.common.error` resolve reliably.
+
+## 2.5 Fresh clone setup (run once)
+
+1. Set `JAVA_HOME` to JDK 25.
+2. Run the one-command setup: `install-common.cmd` (Windows) or `./install-common.sh` (Git Bash).
+3. Open IntelliJ and choose **File > Open**, then select the folder that contains the root `pom.xml`.
+4. When IntelliJ asks, click **Load Maven Project**.
+5. Wait until the Maven import finishes and all 13 modules appear.
+6. If any module is missing, right-click the root `pom.xml` and choose **Maven > Reload Project**.
+7. Run **Build > Rebuild Project** (Ctrl+Shift+F9) to compile every module from source.
+8. Confirm the Project SDK and the Maven runner JRE are both JDK 25 (Settings > Build, Execution, Deployment > Build Tools > Maven > Runner).
+
+Do not open a single service folder directly; always open the repository root so `revocart-common` resolves as a module.
+
 ## 3. Configure the JDK
 
 1. Open **File > Project Structure** (Ctrl+Alt+Shift+S).
@@ -210,6 +230,8 @@ IntelliJ starts them in parallel by default. If you need strict ordering, start 
 
 ## 10. Build and tests in IntelliJ
 
+- Set IntelliJ's Maven runner JDK to JDK 25: **Settings > Build, Execution, Deployment > Build Tools > Maven > Runner > JRE** = Project SDK (JDK 25). Otherwise Maven uses JDK 21 and fails with `release version 25 not supported`, and `revocart-common` classes (including `ApiException`) may resolve to a stale or incompatible version.
+
 - **Build project**: `Build > Build Project` (Ctrl+F9). Maven must be imported first.
 - **Run tests**: right-click a test class or method and choose **Run**. IntelliJ uses JUnit 5.
 - **Run all tests for a module**: right-click the module's `src/test` folder.
@@ -226,6 +248,7 @@ IntelliJ starts them in parallel by default. If you need strict ordering, start 
 - **Service not in Eureka**: check `EUREKA_SERVER_URL` and that Eureka is running. Services retry registration.
 - **Kafka consumer errors**: ensure Kafka container is healthy and `KAFKA_BOOTSTRAP_SERVERS=localhost:9092`.
 - **Tests fail with Testcontainers**: Docker must be running and accessible. Increase Docker memory if needed.
+- **`ApiException cannot be converted to Throwable` / `getMessage()` not found**: `revocart-common` was built with the wrong JDK or a stale jar is in the local Maven repo. Set JAVA_HOME and the IntelliJ Maven runner to JDK 25, then run `mvn -q -pl infrastructure/revocart-common clean install -DskipTests` and reload the Maven project.
 - **Reporting service startup failure**: historical issue; Phase C added a `RestClient.Builder` bean. If it still fails, check its logs.
 
 ## 12. Stop everything
