@@ -1,5 +1,7 @@
 # RevoCart Backend (`revocart-backend`)
 
+> **Update 2026-12-21:** see `CHANGES.md`. Local OTP codes (`devCode`) are now off unless `REVOCART_OTP_EXPOSE_CODE=true`. Razorpay code is present in the payment service, so older statements below that payments are only simulated are out of date.
+
 **Status (documentation verified 2026-12-15):** This repository contains the implemented **backend source baseline** for the finalized RevoCart business model — **9 active business modules (M01, M03–M10) and 2 infrastructure applications** — plus an expanded set of approved business and technical requirements that are **not fully implemented**. See `docs/traceability/REQUIREMENTS_TRACEABILITY.md` for requirement-by-requirement status and evidence.
 
 > **Verification statement:** This documentation update was static and read-only. No automated tests, Maven builds, Testcontainers, API tests, or microservices were executed for it; all execution status is **`NOT VERIFIED`**. Historical verification results from the prior audit are labeled below and must not be read as a fresh verification.

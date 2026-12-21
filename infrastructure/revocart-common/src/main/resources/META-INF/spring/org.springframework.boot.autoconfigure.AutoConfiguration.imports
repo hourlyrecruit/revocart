@@ -1,1 +1,2 @@
 com.revocart.common.idempotency.IdempotencyAutoConfiguration
+com.revocart.common.security.InternalTokenGuardAutoConfiguration

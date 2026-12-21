@@ -39,12 +39,9 @@ import java.util.UUID;
 public class PricingController {
 
     private final PricingService pricingService;
-    private final String internalToken;
 
-    public PricingController(PricingService pricingService,
-                             @org.springframework.beans.factory.annotation.Value("${revocart.internal.token:revocart-local-internal-token}") String internalToken) {
+    public PricingController(PricingService pricingService) {
         this.pricingService = pricingService;
-        this.internalToken = internalToken;
     }
 
     @PreAuthorize("hasAnyAuthority('PRICING_WRITE', 'PROMO_WRITE')")
@@ -171,30 +168,6 @@ public class PricingController {
     @GetMapping("/pricing/gst-configuration")
     public ResponseEntity<GstRegistrationResponse> publicGst() {
         return ResponseEntity.ok(pricingService.getGstRegistration());
-    }
-
-    @GetMapping("/internal/v1/pricing/gst-configuration")
-    public ResponseEntity<GstRegistrationResponse> internalGst(
-            @org.springframework.web.bind.annotation.RequestHeader(value = "X-Internal-Token", required = false) String token) {
-        verifyInternal(token);
-        return ResponseEntity.ok(pricingService.getGstRegistration());
-    }
-
-    @GetMapping("/internal/v1/pricing/tax-configurations")
-    public ResponseEntity<List<TaxConfigurationResponse>> internalTax(
-            @org.springframework.web.bind.annotation.RequestHeader(value = "X-Internal-Token", required = false) String token) {
-        verifyInternal(token);
-        return ResponseEntity.ok(pricingService.listTaxConfigurations());
-    }
-
-    private void verifyInternal(String token) {
-        if (token == null || !java.security.MessageDigest.isEqual(
-                internalToken.getBytes(java.nio.charset.StandardCharsets.UTF_8),
-                token.getBytes(java.nio.charset.StandardCharsets.UTF_8))) {
-            throw new com.revocart.pricingcheckout.exception.ApiException(
-                    org.springframework.http.HttpStatus.FORBIDDEN, "INTERNAL_TOKEN_INVALID",
-                    "Internal service token is invalid.");
-        }
     }
 
     private UUID actor(Jwt jwt) {

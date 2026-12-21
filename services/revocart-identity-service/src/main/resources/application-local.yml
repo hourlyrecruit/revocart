@@ -5,9 +5,10 @@ spring:
 revocart:
   identity:
     otp:
-      # Local development convenience: the OTP request response includes devCode so the
+      # Off by default. Set REVOCART_OTP_EXPOSE_CODE=true on a developer machine only, so the
+      # OTP request response includes devCode and the
       # verification flow can be exercised without an SMS/email provider.
-      expose-code: ${REVOCART_OTP_EXPOSE_CODE:true}
+      expose-code: ${REVOCART_OTP_EXPOSE_CODE:false}
 
 eureka:
   client:
