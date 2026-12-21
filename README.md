@@ -190,7 +190,7 @@ docker compose -f docker/docker-compose.yml down
   - `PARTIALLY IMPLEMENTED`: password policy is BCrypt with length `8–128` only; granular permission checks are enforced only on identity admin endpoints, are not cached in Redis, and other services check role only; permanent audit logs exist only for `identity_audit_logs` at database level.
   - `PLANNED`: failed-login lockout (rate limiting is not account lockout), password complexity/breach policy, Super Admin privilege flag, permission groups with Redis caching, unified/cross-service audit guarantees.
   - `OPEN BUSINESS DECISION`: semantics of Super Admin privilege, permission groups/enforcement/cache, password/lockout policy.
-- **Acquisition uploads (approved scope: product photos only):** implementation validates `IMAGE` attachment type and JPEG/PNG/WebP content types, stores files on local filesystem (`REVOCART_UPLOAD_DIR`, default `./data/uploads/acquisition`) with authenticated download checks. `DOCUMENT`/PDF uploads are rejected. MinIO SDK is not in POMs; S3/private-bucket storage is `PLANNED` (OD-02).
+- **Acquisition uploads (approved scope: product photos only):** implementation validates `IMAGE` attachment type and JPEG/PNG/WebP content types, stores files through a storage abstraction (`StorageService`). The default provider is local filesystem (`REVOCART_UPLOAD_DIR`, default `./data/uploads/acquisition`). MinIO or AWS S3 can be enabled with `REVOCART_STORAGE_TYPE=s3` and the `MINIO_*` or AWS settings. Authenticated download checks are preserved. `DOCUMENT`/PDF uploads are rejected.
 
 ---
 
@@ -224,9 +224,9 @@ See `docs/traceability/REQUIREMENTS_TRACEABILITY.md` and Section 7 of `docs/arch
 
 - Online offer/customer accept-decline workflow has been removed; acquisition pricing is face-to-face only (OD-01 IMPLEMENTED at source).
 - Buyer notification inbox/read-unread endpoints have been removed; email/SMS delivery remains `PLANNED` (OD-03).
-- Acquisition uploads now accept product photos only (JPEG/PNG/WebP); local filesystem storage remains in place pending private S3 decision (OD-02).
+- Acquisition uploads now accept product photos only (JPEG/PNG/WebP); storage uses a provider abstraction with local filesystem by default and optional MinIO/S3 support (OD-02 partially advanced).
 - Purchase payments are simulated (`SIM-...`) and selling payouts are direct admin-recorded; Razorpay/webhooks/refunds/reconciliation and COD are not implemented (`SELECTED`/`PLANNED`).
 - Buyer notification inbox aside, email/SMS delivery, templates, delivery logs, retries, and escalation are not implemented (`PLANNED`).
 - Many expanded commerce/inventory/acquisition/security/observability requirements are partial or planned — see traceability matrix.
 - Reporting failed startup in prior audit evidence (`RestClient.Builder` missing); Phase C added an explicit builder bean, but runtime remains `NOT VERIFIED`. Catalog `/actuator/health` is DOWN due unused Elasticsearch client; neither was re-verified.
-- Local filesystem uploads (MinIO SDK/private S3 pending decision), read-only reporting aggregation with degraded sections, placeholder/simplified payment flow, no frontend application in this repository, and shared static internal service token remain known gaps/decisions.
+- Storage supports local filesystem by default and optional MinIO/S3 through `REVOCART_STORAGE_TYPE=s3`; production AWS deployment and migration of existing files remain pending (OD-02). Read-only reporting aggregation with degraded sections, placeholder/simplified payment flow, no frontend application in this repository, and shared static internal service token remain known gaps/decisions.

@@ -80,7 +80,9 @@ The retired `services/revocart-partner-procurement-service` directory was remove
 | `REVOCART_INVENTORY_URL`, `REVOCART_PAYMENT_URL`, `REVOCART_SUPPORT_URL`, `REVOCART_CATALOG_URL`, `REVOCART_ORDER_URL`, `REVOCART_IDENTITY_URL`, `REVOCART_OPERATIONS_URL` | Internal REST client/reporting base URLs | `http://localhost:808x` (**note operations notification client uses `REVOCART_SUPPORT_URL` as configured**) |
 | `REVOCART_RESERVATION_TTL`, `REVOCART_RESERVATION_SCAN_MS` | M04 checkout reservation expiry TTL (ISO-8601) and expiry-job scan interval | `PT15M`, `60000`; the TTL is an operational default pending business approval (OD-08) |
 | `REVOCART_UPLOAD_DIR` | Local acquisition attachment storage | `./data/uploads/acquisition` |
-| `MINIO_ENDPOINT`, `MINIO_BUCKET`, `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY` | MinIO/S3 placeholders in catalog, inventory, orders, operations, support and reporting YAML | `http://localhost:9000`, `revocart-local-media`; **no MinIO SDK/use in code** |
+| `REVOCART_STORAGE_TYPE` | Storage provider for operations uploads (`local` or `s3`) | `local` |
+| `MINIO_ENDPOINT`, `MINIO_BUCKET`, `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY` | MinIO/S3 settings for the operations storage provider | `http://localhost:9000`, `revocart-local-media` |
+| `AWS_REGION`, `MINIO_PATH_STYLE_ACCESS` | AWS region and path-style access for S3-compatible storage | `us-east-1`, `true` |
 | `REVOCART_OTP_TTL`, `REVOCART_OTP_MAX_ATTEMPTS`, `REVOCART_OTP_EXPOSE_CODE` | OTP behavior | 10m, 5; `expose-code` false in base `application.yml`, overridden to `true` by `application-local.yml` (default profile `local`) unless env overrides |
 | `REVOCART_RATE_LIMIT_ENABLED/MAX_REQUESTS/WINDOW` | Identity auth rate limit | true, 10, 1m |
 | `REVOCART_OUTBOX_*`, `REVOCART_KAFKA_*` | Identity outbox relay and consumer/DLT settings | enabled defaults (see identity YAML) |

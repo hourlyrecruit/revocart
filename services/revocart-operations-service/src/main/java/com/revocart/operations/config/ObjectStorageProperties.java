@@ -12,6 +12,43 @@ public class ObjectStorageProperties {
     private String accessKey;
     private String secretKey;
 
+    private String type = "local";
+    private String region = "us-east-1";
+    private boolean pathStyleAccess = true;
+    private String localUploadDir = "./data/uploads/acquisition";
+
+    public String getType() {
+        return type;
+    }
+
+    public void setType(String type) {
+        this.type = type;
+    }
+
+    public String getRegion() {
+        return region;
+    }
+
+    public void setRegion(String region) {
+        this.region = region;
+    }
+
+    public boolean isPathStyleAccess() {
+        return pathStyleAccess;
+    }
+
+    public void setPathStyleAccess(boolean pathStyleAccess) {
+        this.pathStyleAccess = pathStyleAccess;
+    }
+
+    public String getLocalUploadDir() {
+        return localUploadDir;
+    }
+
+    public void setLocalUploadDir(String localUploadDir) {
+        this.localUploadDir = localUploadDir;
+    }
+
     public String getEndpoint() {
         return endpoint;
     }

@@ -1,19 +1,15 @@
 package com.revocart.operations.service;
 
+import com.revocart.operations.config.ObjectStorageProperties;
 import com.revocart.operations.dto.response.StoredFile;
-
 import com.revocart.operations.exception.ApiException;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.core.io.FileSystemResource;
+import com.revocart.operations.storage.StorageService;
 import org.springframework.core.io.Resource;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
@@ -25,11 +21,10 @@ public class AcquisitionUploadService {
     private static final Set<String> ALLOWED_CONTENT_TYPES = Set.of(
             "image/jpeg", "image/png", "image/webp");
 
-    private final Path uploadRoot;
+    private final StorageService storageService;
 
-    public AcquisitionUploadService(
-            @Value("${revocart.storage.local-upload-dir:./data/uploads/acquisition}") String uploadDir) {
-        this.uploadRoot = Paths.get(uploadDir).toAbsolutePath().normalize();
+    public AcquisitionUploadService(StorageService storageService) {
+        this.storageService = storageService;
     }
 
     public StoredFile store(MultipartFile file) {
@@ -46,7 +41,7 @@ public class AcquisitionUploadService {
                     "Only JPEG, PNG and WebP product photos are accepted.");
         }
         String original = file.getOriginalFilename() == null || file.getOriginalFilename().isBlank()
-                ? "upload" : Paths.get(file.getOriginalFilename()).getFileName().toString();
+                ? "upload" : java.nio.file.Paths.get(file.getOriginalFilename()).getFileName().toString();
         if (original.length() > 255) {
             original = original.substring(original.length() - 255);
         }
@@ -57,14 +52,10 @@ public class AcquisitionUploadService {
             default -> ".bin";
         };
         String storageKey = UUID.randomUUID().toString().replace("-", "") + extension;
-        try {
-            Files.createDirectories(uploadRoot);
-            Path target = uploadRoot.resolve(storageKey).normalize();
-            if (!target.startsWith(uploadRoot)) {
-                throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_FILE", "Invalid upload path.");
-            }
-            file.transferTo(target);
-        } catch (IOException ex) {
+        try (java.io.InputStream inputStream = file.getInputStream()) {
+            storageService.store(storageKey, inputStream, file.getSize(), contentType);
+        } catch (IOException | RuntimeException ex) {
+            storageService.delete(storageKey);
             throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "UPLOAD_FAILED",
                     "Unable to store the uploaded file. Please try again.");
         }
@@ -72,23 +63,14 @@ public class AcquisitionUploadService {
     }
 
     public Resource load(String storageKey) {
-        Path target = uploadRoot.resolve(storageKey).normalize();
-        if (!target.startsWith(uploadRoot) || !Files.exists(target)) {
-            throw new ApiException(HttpStatus.NOT_FOUND, "FILE_NOT_FOUND", "Attachment file was not found.");
+        try {
+            return storageService.load(storageKey);
+        } catch (RuntimeException ex) {
+            throw ex;
         }
-        return new FileSystemResource(target);
     }
 
     public void deleteQuietly(String storageKey) {
-        try {
-            Path target = uploadRoot.resolve(storageKey).normalize();
-            if (target.startsWith(uploadRoot)) {
-                Files.deleteIfExists(target);
-            }
-        } catch (IOException ignored) {
-            // Best-effort cleanup after a failed metadata insert.
-        }
+        storageService.delete(storageKey);
     }
-
-    
 }
