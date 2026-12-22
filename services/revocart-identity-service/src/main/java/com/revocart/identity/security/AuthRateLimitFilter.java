@@ -28,7 +28,9 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
     static final Set<String> LIMITED_PATHS = Set.of(
             "/api/v1/auth/login",
             "/api/v1/auth/otp/request",
-            "/api/v1/auth/otp/verify"
+            "/api/v1/auth/otp/verify",
+            "/api/v1/auth/password-reset/request",
+            "/api/v1/auth/password-reset/confirm"
     );
 
     private final AuthRateLimiter rateLimiter;

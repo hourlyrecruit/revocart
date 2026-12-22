@@ -59,6 +59,8 @@ class RolePermissionServiceImplTest {
     private AdminLockoutGuard adminLockoutGuard;
     @Mock
     private IdentityAuditRecorder identityAuditRecorder;
+    @Mock
+    private PermissionGroupService permissionGroupService;
 
     private RolePermissionServiceImpl service;
     private final Role adminRole = role(PublicRole.ADMIN);
@@ -74,7 +76,8 @@ class RolePermissionServiceImplTest {
                 auditLogRepository,
                 adminLockoutGuard,
                 identityAuditRecorder,
-                null
+                null,
+                permissionGroupService
         );
         when(adminLockoutGuard.activeAdministratorCanManagePermissions()).thenReturn(true);
         when(roleRepository.findByCode(PublicRole.ADMIN)).thenReturn(Optional.of(adminRole));
@@ -125,8 +128,12 @@ class RolePermissionServiceImplTest {
     @Test
     void replacementDeduplicatesCodesInvalidatesSessionsAndAudits() {
         Permission permission = permission("IDENTITY_STAFF_CREATE");
+        UUID firstUserId = UUID.randomUUID();
+        UUID secondUserId = UUID.randomUUID();
         when(permissionRepository.findByCodeIn(anyCollection())).thenReturn(List.of(permission));
-        when(userAccountRepository.incrementTokenVersionForRole(adminRole.getId())).thenReturn(3);
+        when(userAccountRepository.findUserIdsByRoleId(adminRole.getId()))
+                .thenReturn(List.of(firstUserId, secondUserId));
+        when(userAccountRepository.incrementTokenVersionForRole(adminRole.getId())).thenReturn(2);
 
         service.replacePermissions(UUID.randomUUID(), PublicRole.ADMIN,
                 List.of("IDENTITY_STAFF_CREATE", "IDENTITY_STAFF_CREATE"));
@@ -138,6 +145,8 @@ class RolePermissionServiceImplTest {
 
         verify(userAccountRepository).incrementTokenVersionForRole(adminRole.getId());
         verify(refreshSessionRepository).revokeAllForRole(eq(adminRole.getId()), any(Instant.class));
+        verify(permissionGroupService).invalidateEffectivePermissions(firstUserId);
+        verify(permissionGroupService).invalidateEffectivePermissions(secondUserId);
         verify(auditLogRepository).save(any());
     }
 

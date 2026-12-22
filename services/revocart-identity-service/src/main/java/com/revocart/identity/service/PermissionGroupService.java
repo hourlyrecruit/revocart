@@ -23,6 +23,8 @@ public interface PermissionGroupService {
 
     List<String> effectivePermissions(UUID userId);
 
+    void invalidateEffectivePermissions(UUID userId);
+
     boolean isSuperAdmin(UUID userId);
 
     void ensureSuperAdminGroup();

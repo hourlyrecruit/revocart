@@ -8,8 +8,8 @@ import org.springframework.stereotype.Component;
  *
  * <p>After a permission or role change is applied inside the current transaction, the guard
  * checks that at least one ACTIVE user with the ADMIN role still holds
- * {@code IDENTITY_ROLE_PERM_MANAGE}, either through role mappings or a direct grant.
- * When none is left, the caller throws and the transaction rolls back.</p>
+ * {@code IDENTITY_ROLE_PERM_MANAGE}, either through role mappings, a direct grant, or a
+ * permission group. When none is left, the caller throws and the transaction rolls back.</p>
  *
  * <p>A PostgreSQL advisory lock serialises permission-management writes so that two
  * concurrent requests cannot each rely on the other's permissions and remove both.</p>
@@ -59,6 +59,11 @@ public class AdminLockoutGuard {
                                        JOIN role_permissions rp ON rp.role_id = ur2.role_id
                                        JOIN permissions p2 ON p2.id = rp.permission_id
                                        WHERE ur2.user_id = u.id AND p2.code = :code)
+                            OR EXISTS (SELECT 1
+                                       FROM user_permission_groups upg
+                                       JOIN group_permissions gp ON gp.group_id = upg.group_id
+                                       JOIN permissions p3 ON p3.id = gp.permission_id
+                                       WHERE upg.user_id = u.id AND p3.code = :code)
                           )
                         """)
                 .setParameter("code", PERMISSION_MANAGE_CODE)

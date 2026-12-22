@@ -18,7 +18,8 @@ public class RateLimitConfig {
             ObjectMapper objectMapper) {
         FilterRegistrationBean<AuthRateLimitFilter> registration =
                 new FilterRegistrationBean<>(new AuthRateLimitFilter(rateLimiter, properties, objectMapper));
-        registration.addUrlPatterns("/api/v1/auth/login", "/api/v1/auth/otp/request", "/api/v1/auth/otp/verify");
+        registration.addUrlPatterns("/api/v1/auth/login", "/api/v1/auth/otp/request", "/api/v1/auth/otp/verify",
+                "/api/v1/auth/password-reset/request", "/api/v1/auth/password-reset/confirm");
         registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 10);
         return registration;
     }

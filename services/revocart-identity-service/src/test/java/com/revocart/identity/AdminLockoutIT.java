@@ -84,6 +84,7 @@ class AdminLockoutIT {
                 ON CONFLICT (role_id, permission_id) DO NOTHING
                 """, adminRoleId, MANAGE);
         jdbcTemplate.update("DELETE FROM user_permissions WHERE user_id = ?", adminBId);
+        jdbcTemplate.update("DELETE FROM user_permission_groups WHERE user_id IN (?, ?)", adminAId, adminBId);
     }
 
     @Test
@@ -130,6 +131,29 @@ class AdminLockoutIT {
 
         assertThat(activeManagers()).isEqualTo(1);
         assertThat(countAudit("USER_PERMISSIONS_UPDATE_REJECTED")).isPositive();
+    }
+
+    @Test
+    void permissionGroupGrantSatisfiesLockoutGuard() {
+        removeManageFromAdminRole();
+        UUID groupId = UUID.randomUUID();
+        jdbcTemplate.update(
+                "INSERT INTO permission_groups (id, code, name) VALUES (?, ?, ?)",
+                groupId, "LOCKOUT_GRP_" + groupId.toString().substring(0, 8), "Lockout guard test group");
+        jdbcTemplate.update(
+                "INSERT INTO group_permissions (group_id, permission_id) "
+                        + "SELECT ?, p.id FROM permissions p WHERE p.code = ?",
+                groupId, MANAGE);
+        jdbcTemplate.update(
+                "INSERT INTO user_permission_groups (user_id, group_id) VALUES (?, ?)", adminAId, groupId);
+
+        assertThat(activeManagers()).isEqualTo(1);
+
+        var response = rolePermissionService.replacePermissions(adminAId, PublicRole.ADMIN,
+                List.of("IDENTITY_STAFF_CREATE"));
+
+        assertThat(response.permissions()).containsExactly("IDENTITY_STAFF_CREATE");
+        assertThat(activeManagers()).isEqualTo(1);
     }
 
     @Test
@@ -239,8 +263,13 @@ class AdminLockoutIT {
                                    FROM user_roles ur2
                                    JOIN role_permissions rp ON rp.role_id = ur2.role_id
                                    JOIN permissions p2 ON p2.id = rp.permission_id
-                                   WHERE p2.code = ?))
-                """, Integer.class, MANAGE, MANAGE);
+                                   WHERE p2.code = ?)
+                       OR u.id IN (SELECT upg.user_id
+                                   FROM user_permission_groups upg
+                                   JOIN group_permissions gp ON gp.group_id = upg.group_id
+                                   JOIN permissions p3 ON p3.id = gp.permission_id
+                                   WHERE p3.code = ?))
+                """, Integer.class, MANAGE, MANAGE, MANAGE);
         return count == null ? 0 : count;
     }
 

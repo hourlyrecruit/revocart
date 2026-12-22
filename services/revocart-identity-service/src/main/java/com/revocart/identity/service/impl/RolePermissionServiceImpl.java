@@ -17,6 +17,7 @@ import com.revocart.identity.repository.UserAccountRepository;
 import com.revocart.identity.security.PublicRole;
 import com.revocart.identity.service.AdminLockoutGuard;
 import com.revocart.identity.service.IdentityAuditRecorder;
+import com.revocart.identity.service.PermissionGroupService;
 import com.revocart.identity.service.RolePermissionService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -47,6 +48,7 @@ public class RolePermissionServiceImpl implements RolePermissionService {
     private final AdminLockoutGuard adminLockoutGuard;
     private final IdentityAuditRecorder identityAuditRecorder;
     private final TokenRevocationService tokenRevocationService;
+    private final PermissionGroupService permissionGroupService;
 
     public RolePermissionServiceImpl(RoleRepository roleRepository,
                                      PermissionRepository permissionRepository,
@@ -56,7 +58,8 @@ public class RolePermissionServiceImpl implements RolePermissionService {
                                      IdentityAuditLogRepository auditLogRepository,
                                      AdminLockoutGuard adminLockoutGuard,
                                      IdentityAuditRecorder identityAuditRecorder,
-                                     TokenRevocationService tokenRevocationService) {
+                                     TokenRevocationService tokenRevocationService,
+                                     PermissionGroupService permissionGroupService) {
         this.roleRepository = roleRepository;
         this.permissionRepository = permissionRepository;
         this.rolePermissionRepository = rolePermissionRepository;
@@ -66,6 +69,7 @@ public class RolePermissionServiceImpl implements RolePermissionService {
         this.adminLockoutGuard = adminLockoutGuard;
         this.identityAuditRecorder = identityAuditRecorder;
         this.tokenRevocationService = tokenRevocationService;
+        this.permissionGroupService = permissionGroupService;
     }
 
     @Override
@@ -116,10 +120,12 @@ public class RolePermissionServiceImpl implements RolePermissionService {
         }
 
         Instant now = Instant.now();
+        List<UUID> affectedUserIds = userAccountRepository.findUserIdsByRoleId(role.getId());
         int affectedUsers = userAccountRepository.incrementTokenVersionForRole(role.getId());
         refreshSessionRepository.revokeAllForRole(role.getId(), now);
-        if (tokenRevocationService != null) {
-            for (UUID affectedUserId : userAccountRepository.findUserIdsByRoleId(role.getId())) {
+        for (UUID affectedUserId : affectedUserIds) {
+            permissionGroupService.invalidateEffectivePermissions(affectedUserId);
+            if (tokenRevocationService != null) {
                 userAccountRepository.findById(affectedUserId).ifPresent(u ->
                         tokenRevocationService.publishTokenVersion(affectedUserId, u.getTokenVersion()));
             }

@@ -76,6 +76,35 @@ class AuthRateLimitIT {
         assertThat(limited.body).contains("RATE_LIMIT_EXCEEDED");
     }
 
+    @Test
+    void repeatedPasswordResetRequestsReturn429() throws Exception {
+        Map<String, Object> payload = Map.of("email", "missing-reset@example.com");
+
+        assertThat(post("/api/v1/auth/password-reset/request", payload).status).isEqualTo(200);
+        assertThat(post("/api/v1/auth/password-reset/request", payload).status).isEqualTo(200);
+
+        Response limited = post("/api/v1/auth/password-reset/request", payload);
+
+        assertThat(limited.status).isEqualTo(429);
+        assertThat(limited.body).contains("RATE_LIMIT_EXCEEDED");
+    }
+
+    @Test
+    void repeatedPasswordResetConfirmAttemptsReturn429() throws Exception {
+        Map<String, Object> payload = Map.of(
+                "target", "missing-reset@example.com",
+                "otpCode", "123456",
+                "newPassword", "StrongPassword!456");
+
+        assertThat(post("/api/v1/auth/password-reset/confirm", payload).status).isEqualTo(400);
+        assertThat(post("/api/v1/auth/password-reset/confirm", payload).status).isEqualTo(400);
+
+        Response limited = post("/api/v1/auth/password-reset/confirm", payload);
+
+        assertThat(limited.status).isEqualTo(429);
+        assertThat(limited.body).contains("RATE_LIMIT_EXCEEDED");
+    }
+
     private Response post(String path, Map<String, Object> payload) throws Exception {
         HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
                 .header("Content-Type", "application/json")

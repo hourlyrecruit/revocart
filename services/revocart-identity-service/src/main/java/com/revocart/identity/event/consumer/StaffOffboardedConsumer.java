@@ -11,6 +11,7 @@ import com.revocart.identity.repository.RefreshSessionRepository;
 import com.revocart.identity.repository.UserAccountRepository;
 import com.revocart.identity.security.TokenRevocationService;
 import com.revocart.identity.repository.UserPermissionRepository;
+import com.revocart.identity.service.PermissionGroupService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.kafka.annotation.KafkaListener;
@@ -39,6 +40,7 @@ public class StaffOffboardedConsumer {
     private final IdentityAuditLogRepository auditLogRepository;
     private final OutboxService outboxService;
     private final TokenRevocationService tokenRevocationService;
+    private final PermissionGroupService permissionGroupService;
 
     public StaffOffboardedConsumer(ObjectMapper objectMapper,
                                    ProcessedEventRepository processedEventRepository,
@@ -47,7 +49,8 @@ public class StaffOffboardedConsumer {
                                    RefreshSessionRepository refreshSessionRepository,
                                    IdentityAuditLogRepository auditLogRepository,
                                    OutboxService outboxService,
-                                   TokenRevocationService tokenRevocationService) {
+                                   TokenRevocationService tokenRevocationService,
+                                   PermissionGroupService permissionGroupService) {
         this.objectMapper = objectMapper;
         this.processedEventRepository = processedEventRepository;
         this.userAccountRepository = userAccountRepository;
@@ -56,6 +59,7 @@ public class StaffOffboardedConsumer {
         this.auditLogRepository = auditLogRepository;
         this.outboxService = outboxService;
         this.tokenRevocationService = tokenRevocationService;
+        this.permissionGroupService = permissionGroupService;
     }
 
     @KafkaListener(
@@ -104,6 +108,7 @@ public class StaffOffboardedConsumer {
 
         userAccountRepository.findById(userId).ifPresent(user -> {
                 userPermissionRepository.deleteByUserId(userId);
+                permissionGroupService.invalidateEffectivePermissions(userId);
                 user.setAccountStatus(AccountStatus.DEACTIVATED);
                 user.setTokenVersion(user.getTokenVersion() + 1);
                 userAccountRepository.save(user);

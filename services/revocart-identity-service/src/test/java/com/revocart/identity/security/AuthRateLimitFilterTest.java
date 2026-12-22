@@ -54,6 +54,25 @@ class AuthRateLimitFilterTest {
     }
 
     @Test
+    void passwordResetEndpointsAreLimited() throws Exception {
+        for (String path : new String[]{
+                "/api/v1/auth/password-reset/request",
+                "/api/v1/auth/password-reset/confirm"}) {
+            MockHttpServletRequest first = new MockHttpServletRequest("POST", path);
+            first.setRemoteAddr("203.0.113.20");
+            MockHttpServletResponse firstResponse = new MockHttpServletResponse();
+            filter.doFilter(first, firstResponse, new MockFilterChain());
+            assertThat(firstResponse.getStatus()).isEqualTo(HttpStatus.OK.value());
+
+            MockHttpServletRequest second = new MockHttpServletRequest("POST", path);
+            second.setRemoteAddr("203.0.113.20");
+            MockHttpServletResponse secondResponse = new MockHttpServletResponse();
+            filter.doFilter(second, secondResponse, new MockFilterChain());
+            assertThat(secondResponse.getStatus()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS.value());
+        }
+    }
+
+    @Test
     void otherPathsAreNotLimited() throws Exception {
         properties.getRateLimit().setMaxRequests(0);
 

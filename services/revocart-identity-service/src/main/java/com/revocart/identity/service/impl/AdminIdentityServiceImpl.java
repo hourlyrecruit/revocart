@@ -27,6 +27,7 @@ import com.revocart.identity.security.PublicRole;
 import com.revocart.identity.service.AdminIdentityService;
 import com.revocart.identity.service.AdminLockoutGuard;
 import com.revocart.identity.service.IdentityAuditRecorder;
+import com.revocart.identity.service.PermissionGroupService;
 import org.slf4j.MDC;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -58,6 +59,7 @@ public class AdminIdentityServiceImpl implements AdminIdentityService {
     private final AdminLockoutGuard adminLockoutGuard;
     private final IdentityAuditRecorder identityAuditRecorder;
     private final TokenRevocationService tokenRevocationService;
+    private final PermissionGroupService permissionGroupService;
 
     public AdminIdentityServiceImpl(UserAccountRepository userAccountRepository,
                                     RoleRepository roleRepository,
@@ -71,7 +73,8 @@ public class AdminIdentityServiceImpl implements AdminIdentityService {
                                     IdentityMapper identityMapper,
                                     AdminLockoutGuard adminLockoutGuard,
                                     IdentityAuditRecorder identityAuditRecorder,
-                                    TokenRevocationService tokenRevocationService) {
+                                    TokenRevocationService tokenRevocationService,
+                                    PermissionGroupService permissionGroupService) {
         this.userAccountRepository = userAccountRepository;
         this.roleRepository = roleRepository;
         this.userRoleRepository = userRoleRepository;
@@ -85,6 +88,7 @@ public class AdminIdentityServiceImpl implements AdminIdentityService {
         this.adminLockoutGuard = adminLockoutGuard;
         this.identityAuditRecorder = identityAuditRecorder;
         this.tokenRevocationService = tokenRevocationService;
+        this.permissionGroupService = permissionGroupService;
     }
 
     @Override
@@ -168,6 +172,7 @@ public class AdminIdentityServiceImpl implements AdminIdentityService {
         user.setTokenVersion(user.getTokenVersion() + 1);
         userAccountRepository.save(user);
         refreshSessionRepository.revokeAllForUser(targetUserId, Instant.now());
+        permissionGroupService.invalidateEffectivePermissions(targetUserId);
         if (tokenRevocationService != null) {
             tokenRevocationService.publishTokenVersion(targetUserId, user.getTokenVersion());
         }

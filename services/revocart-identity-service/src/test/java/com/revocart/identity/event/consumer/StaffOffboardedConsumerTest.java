@@ -49,6 +49,8 @@ class StaffOffboardedConsumerTest {
     private IdentityAuditLogRepository auditLogRepository;
     @Mock
     private OutboxService outboxService;
+    @Mock
+    private com.revocart.identity.service.PermissionGroupService permissionGroupService;
 
     private StaffOffboardedConsumer consumer;
 
@@ -62,7 +64,8 @@ class StaffOffboardedConsumerTest {
                 refreshSessionRepository,
                 auditLogRepository,
                 outboxService,
-                null
+                null,
+                permissionGroupService
         );
     }
 
@@ -79,6 +82,7 @@ class StaffOffboardedConsumerTest {
         assertThat(staff.getAccountStatus()).isEqualTo(AccountStatus.DEACTIVATED);
         assertThat(staff.getTokenVersion()).isEqualTo(1);
         verify(userPermissionRepository).deleteByUserId(userId);
+        verify(permissionGroupService).invalidateEffectivePermissions(userId);
         verify(refreshSessionRepository).revokeAllForUser(eq(userId), any(Instant.class));
         verify(auditLogRepository).save(any());
         verify(outboxService).enqueue(eq(OutboxService.TOPIC_ACCOUNT_STATUS), eq("UserAccountStatusChanged"),

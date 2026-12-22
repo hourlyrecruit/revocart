@@ -76,6 +76,8 @@ class AdminIdentityServiceImplTest {
     private AdminLockoutGuard adminLockoutGuard;
     @Mock
     private IdentityAuditRecorder identityAuditRecorder;
+    @Mock
+    private PermissionGroupService permissionGroupService;
 
     private AdminIdentityServiceImpl adminService;
     private final UUID adminId = UUID.randomUUID();
@@ -95,7 +97,8 @@ class AdminIdentityServiceImplTest {
                 identityMapper,
                 adminLockoutGuard,
                 identityAuditRecorder,
-                null
+                null,
+                permissionGroupService
         );
 
         when(adminLockoutGuard.activeAdministratorCanManagePermissions()).thenReturn(true);
@@ -222,6 +225,7 @@ class AdminIdentityServiceImplTest {
         verify(userPermissionRepository).save(any(UserPermission.class));
         assertThat(user.getTokenVersion()).isEqualTo(1);
         verify(refreshSessionRepository).revokeAllForUser(eq(user.getId()), any(Instant.class));
+        verify(permissionGroupService).invalidateEffectivePermissions(user.getId());
         verify(outboxService).enqueue(eq(OutboxService.TOPIC_ACCOUNT_STATUS), eq("UserPermissionsChanged"),
                 eq(user.getId().toString()), anyMap());
     }
@@ -246,6 +250,7 @@ class AdminIdentityServiceImplTest {
         verify(identityAuditRecorder).recordRejected(eq(adminId), eq(user.getId()),
                 eq("USER_PERMISSIONS_UPDATE_REJECTED"), anyMap());
         verify(adminLockoutGuard).lockPermissionManagement();
+        verify(permissionGroupService, never()).invalidateEffectivePermissions(any());
         verify(userAccountRepository, never()).save(any(UserAccount.class));
     }
 

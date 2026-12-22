@@ -216,6 +216,48 @@ class AuthServiceImplTest {
     }
 
     @Test
+    void wrongPasswordIncrementsFailedLoginCount() {
+        UserAccount user = activeUser();
+        when(userAccountRepository.findByEmailIgnoreCase(user.getEmail())).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches("wrong-password", "stored-hash")).thenReturn(false);
+
+        assertThatThrownBy(() -> authService.login(new LoginRequest(user.getEmail(), "wrong-password", null)))
+                .isInstanceOf(IdentityException.class);
+
+        assertThat(user.getFailedLoginCount()).isEqualTo(1);
+        assertThat(user.getLockedUntil()).isNull();
+        verify(userAccountRepository).save(user);
+    }
+
+    @Test
+    void fifthWrongPasswordLocksAccount() {
+        UserAccount user = activeUser();
+        user.setFailedLoginCount(4);
+        when(userAccountRepository.findByEmailIgnoreCase(user.getEmail())).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches("wrong-password", "stored-hash")).thenReturn(false);
+
+        assertThatThrownBy(() -> authService.login(new LoginRequest(user.getEmail(), "wrong-password", null)))
+                .isInstanceOf(IdentityException.class);
+
+        assertThat(user.getFailedLoginCount()).isZero();
+        assertThat(user.getLockedUntil()).isAfter(Instant.now());
+        verify(userAccountRepository).save(user);
+    }
+
+    @Test
+    void lockedAccountIsRejectedWithLockedStatus() {
+        UserAccount user = activeUser();
+        user.setLockedUntil(Instant.now().plusSeconds(60));
+        when(userAccountRepository.findByEmailIgnoreCase(user.getEmail())).thenReturn(Optional.of(user));
+
+        assertThatThrownBy(() -> authService.login(new LoginRequest(user.getEmail(), "StrongPassword!123", null)))
+                .isInstanceOfSatisfying(IdentityException.class, ex -> {
+                    assertThat(ex.getStatus()).isEqualTo(HttpStatus.LOCKED);
+                    assertThat(ex.getCode()).isEqualTo("AUTH_ACCOUNT_LOCKED");
+                });
+    }
+
+    @Test
     void suspendedAccountCannotLogin() {
         UserAccount user = activeUser();
         user.setAccountStatus(AccountStatus.SUSPENDED);
@@ -391,6 +433,47 @@ class AuthServiceImplTest {
         assertThat(response.refreshToken()).isNotBlank();
         verify(outboxService).enqueue(eq(OutboxService.TOPIC_ACCOUNT_STATUS), eq("UserAccountStatusChanged"),
                 eq(user.getId().toString()), anyMap());
+    }
+
+    @Test
+    void otpVerificationRejectsPasswordResetPurpose() {
+        assertThatThrownBy(() -> authService.verifyOtp(new com.revocart.identity.dto.request.OtpVerifyRequest(
+                "aarav@example.com", OtpPurpose.PASSWORD_RESET, "123456", null)))
+                .isInstanceOfSatisfying(IdentityException.class, ex -> {
+                    assertThat(ex.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+                    assertThat(ex.getCode()).isEqualTo("AUTH_OTP_INVALID_OR_EXPIRED");
+                });
+
+        verify(otpChallengeRepository, never())
+                .findTopByTargetIgnoreCaseAndPurposeAndVerifiedFalseOrderByCreatedAtDesc(anyString(), any());
+        verify(jwtTokenProvider, never()).issueAccessToken(any(UserAccount.class), anyList(), anyList());
+        verify(refreshSessionRepository, never()).save(any(RefreshSession.class));
+    }
+
+    @Test
+    void otpVerificationIssuesTokensForRegistrationPurpose() {
+        UserAccount user = activeUser();
+        user.setAccountStatus(AccountStatus.PENDING_VERIFICATION);
+        OtpChallenge challenge = new OtpChallenge();
+        challenge.setTarget(user.getEmail());
+        challenge.setPurpose(OtpPurpose.REGISTRATION);
+        challenge.setOtpHash("otp-hash");
+        challenge.setExpiresAt(Instant.now().plusSeconds(300));
+        when(otpChallengeRepository
+                .findTopByTargetIgnoreCaseAndPurposeAndVerifiedFalseOrderByCreatedAtDesc(
+                        user.getEmail(), OtpPurpose.REGISTRATION))
+                .thenReturn(Optional.of(challenge));
+        when(passwordEncoder.matches("123456", "otp-hash")).thenReturn(true);
+        when(userAccountRepository.findByEmailIgnoreCase(user.getEmail())).thenReturn(Optional.of(user));
+        when(userRoleRepository.findByUserIdWithRole(user.getId())).thenReturn(List.of());
+        when(userPermissionRepository.findByUserIdWithPermission(user.getId())).thenReturn(List.of());
+
+        AuthTokenResponse response = authService.verifyOtp(new com.revocart.identity.dto.request.OtpVerifyRequest(
+                user.getEmail(), OtpPurpose.REGISTRATION, "123456", null));
+
+        assertThat(challenge.isVerified()).isTrue();
+        assertThat(user.getAccountStatus()).isEqualTo(AccountStatus.ACTIVE);
+        assertThat(response.accessToken()).isEqualTo("signed-access-token");
     }
 
     @Test

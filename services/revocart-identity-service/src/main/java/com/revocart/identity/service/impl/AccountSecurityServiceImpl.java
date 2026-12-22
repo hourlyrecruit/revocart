@@ -1,6 +1,7 @@
 package com.revocart.identity.service.impl;
 
 import com.revocart.identity.client.NotificationInternalClient;
+import com.revocart.identity.config.IdentityProperties;
 import com.revocart.identity.dto.request.PasswordResetConfirmRequest;
 import com.revocart.identity.dto.request.PasswordResetRequest;
 import com.revocart.identity.dto.response.OtpRequestResponse;
@@ -13,7 +14,9 @@ import com.revocart.identity.entity.UserAccount;
 import com.revocart.identity.exception.IdentityException;
 import com.revocart.identity.repository.OtpChallengeRepository;
 import com.revocart.identity.repository.PasswordHistoryRepository;
+import com.revocart.identity.repository.RefreshSessionRepository;
 import com.revocart.identity.repository.UserAccountRepository;
+import com.revocart.identity.security.TokenRevocationService;
 import com.revocart.identity.service.AccountSecurityService;
 import com.revocart.identity.service.PasswordBreachService;
 import com.revocart.identity.service.TokenHashUtil;
@@ -43,6 +46,9 @@ public class AccountSecurityServiceImpl implements AccountSecurityService {
     private final PasswordBreachService passwordBreachService;
     private final boolean exposeCode;
     private final NotificationInternalClient notificationClient;
+    private final IdentityProperties properties;
+    private final RefreshSessionRepository refreshSessionRepository;
+    private final TokenRevocationService tokenRevocationService;
 
     public AccountSecurityServiceImpl(UserAccountRepository userAccountRepository,
                                       PasswordHistoryRepository passwordHistoryRepository,
@@ -50,6 +56,9 @@ public class AccountSecurityServiceImpl implements AccountSecurityService {
                                       PasswordEncoder passwordEncoder,
                                       PasswordBreachService passwordBreachService,
                                       NotificationInternalClient notificationClient,
+                                      IdentityProperties properties,
+                                      RefreshSessionRepository refreshSessionRepository,
+                                      TokenRevocationService tokenRevocationService,
                                       @Value("${revocart.identity.otp.expose-code:false}") boolean exposeCode) {
         this.userAccountRepository = userAccountRepository;
         this.passwordHistoryRepository = passwordHistoryRepository;
@@ -57,6 +66,9 @@ public class AccountSecurityServiceImpl implements AccountSecurityService {
         this.passwordEncoder = passwordEncoder;
         this.passwordBreachService = passwordBreachService;
         this.notificationClient = notificationClient;
+        this.properties = properties;
+        this.refreshSessionRepository = refreshSessionRepository;
+        this.tokenRevocationService = tokenRevocationService;
         this.exposeCode = exposeCode;
     }
 
@@ -106,12 +118,15 @@ public class AccountSecurityServiceImpl implements AccountSecurityService {
                 .orElseThrow(() -> new IdentityException(HttpStatus.BAD_REQUEST, "AUTH_OTP_INVALID_OR_EXPIRED",
                         "OTP challenge is invalid or expired."));
 
-        if (challenge.getExpiresAt().isBefore(Instant.now())) {
+        if (challenge.getExpiresAt().isBefore(Instant.now())
+                || challenge.getAttempts() >= properties.getOtp().getMaxAttempts()) {
             throw new IdentityException(HttpStatus.BAD_REQUEST, "AUTH_OTP_INVALID_OR_EXPIRED",
-                    "OTP challenge has expired.");
+                    "OTP challenge has expired or exceeded maximum attempts.");
         }
 
         if (!passwordEncoder.matches(request.otpCode(), challenge.getOtpHash())) {
+            challenge.setAttempts(challenge.getAttempts() + 1);
+            otpChallengeRepository.save(challenge);
             throw new IdentityException(HttpStatus.BAD_REQUEST, "AUTH_OTP_INVALID_OR_EXPIRED", "Invalid OTP code.");
         }
 
@@ -122,6 +137,11 @@ public class AccountSecurityServiceImpl implements AccountSecurityService {
                 .orElseThrow(() -> new IdentityException(HttpStatus.BAD_REQUEST, "USER_NOT_FOUND", "User not found."));
 
         validatePasswordPolicy(request.newPassword());
+
+        if (passwordEncoder.matches(request.newPassword(), user.getPasswordHash())) {
+            throw new IdentityException(HttpStatus.BAD_REQUEST, "IDENTITY_PASSWORD_REUSED",
+                    "New password must not reuse a recent password.");
+        }
 
         List<PasswordHistory> recent = passwordHistoryRepository
                 .findTop5ByUserIdOrderByCreatedAtDesc(user.getId());
@@ -135,16 +155,23 @@ public class AccountSecurityServiceImpl implements AccountSecurityService {
             checked++;
         }
 
+        String newPasswordHash = passwordEncoder.encode(request.newPassword());
         PasswordHistory history = new PasswordHistory();
         history.setUserId(user.getId());
-        history.setPasswordHash(user.getPasswordHash());
+        history.setPasswordHash(newPasswordHash);
         passwordHistoryRepository.save(history);
 
-        user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
+        user.setPasswordHash(newPasswordHash);
         user.setPasswordChangedAt(Instant.now());
         user.setFailedLoginCount(0);
         user.setLockedUntil(null);
+        user.setTokenVersion(user.getTokenVersion() + 1);
         userAccountRepository.save(user);
+
+        refreshSessionRepository.revokeAllForUser(user.getId(), Instant.now());
+        if (tokenRevocationService != null) {
+            tokenRevocationService.publishTokenVersion(user.getId(), user.getTokenVersion());
+        }
     }
 
     @Override

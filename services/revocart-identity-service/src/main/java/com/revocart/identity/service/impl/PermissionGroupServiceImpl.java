@@ -15,6 +15,8 @@ import com.revocart.identity.repository.UserPermissionGroupRepository;
 import com.revocart.identity.repository.UserPermissionRepository;
 import com.revocart.identity.repository.UserRoleRepository;
 import com.revocart.identity.service.PermissionGroupService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import com.revocart.identity.security.TokenRevocationService;
 import org.springframework.stereotype.Service;
@@ -30,6 +32,7 @@ import java.util.concurrent.TimeUnit;
 @Service
 public class PermissionGroupServiceImpl implements PermissionGroupService {
 
+    private static final Logger log = LoggerFactory.getLogger(PermissionGroupServiceImpl.class);
     private static final String CACHE_PREFIX = "perm:effective:";
     private static final long CACHE_TTL_SECONDS = 300;
 
@@ -223,6 +226,19 @@ public class PermissionGroupServiceImpl implements PermissionGroupService {
         List<String> result = new ArrayList<>(codes);
         redis.opsForValue().set(cacheKey, String.join(",", result), CACHE_TTL_SECONDS, TimeUnit.SECONDS);
         return result;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public void invalidateEffectivePermissions(UUID userId) {
+        if (userId == null) {
+            return;
+        }
+        try {
+            invalidateCache(userId);
+        } catch (RuntimeException ex) {
+            log.warn("Failed to invalidate effective-permission cache for user {}", userId, ex);
+        }
     }
 
     private void invalidateCache(UUID userId) {

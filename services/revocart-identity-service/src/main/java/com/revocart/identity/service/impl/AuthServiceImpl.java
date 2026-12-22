@@ -241,6 +241,10 @@ public class AuthServiceImpl implements AuthService {
     @Override
     @Transactional(noRollbackFor = IdentityException.class)
     public AuthTokenResponse verifyOtp(OtpVerifyRequest request) {
+        if (!isTokenIssuingPurpose(request.purpose())) {
+            throw new IdentityException(HttpStatus.BAD_REQUEST, "AUTH_OTP_INVALID_OR_EXPIRED",
+                    "OTP purpose is not valid for this operation.");
+        }
         String target = request.target().trim();
         OtpChallenge challenge = otpChallengeRepository
                 .findTopByTargetIgnoreCaseAndPurposeAndVerifiedFalseOrderByCreatedAtDesc(target, request.purpose())
@@ -288,7 +292,7 @@ public class AuthServiceImpl implements AuthService {
     }
 
     @Override
-    @Transactional
+    @Transactional(noRollbackFor = IdentityException.class)
     public AuthTokenResponse login(LoginRequest request) {
         UserAccount user = findByIdentifier(request.identifier().trim())
                 .orElseThrow(() -> new IdentityException(HttpStatus.UNAUTHORIZED, "AUTH_INVALID_CREDENTIALS",
@@ -386,6 +390,10 @@ public class AuthServiceImpl implements AuthService {
                     });
         }
         recordAudit(userId, userId, "USER_LOGOUT", Map.of());
+    }
+
+    private boolean isTokenIssuingPurpose(OtpPurpose purpose) {
+        return purpose == OtpPurpose.REGISTRATION || purpose == OtpPurpose.LOGIN;
     }
 
     private void validatePasswordPolicy(String password) {
