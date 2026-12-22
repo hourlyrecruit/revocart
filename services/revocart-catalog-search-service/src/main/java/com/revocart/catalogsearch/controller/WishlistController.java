@@ -1,4 +1,6 @@
 package com.revocart.catalogsearch.controller;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.revocart.catalogsearch.dto.request.AddWishlistItemRequest;
 import com.revocart.catalogsearch.dto.response.WishlistItemResponse;
@@ -20,6 +22,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 import java.util.UUID;
 
+@Tag(name = "05 - Wishlist", description = "Manages Wishlist operations for this service.")
 @RestController
 @RequestMapping("/api/v1/wishlist")
 @PreAuthorize("hasRole('BUYER')")
@@ -31,11 +34,13 @@ public class WishlistController {
         this.wishlistService = wishlistService;
     }
 
+    @Operation(summary = "List")
     @GetMapping
     public ResponseEntity<List<WishlistItemResponse>> list(@AuthenticationPrincipal Jwt jwt) {
         return ResponseEntity.ok(wishlistService.list(userId(jwt)));
     }
 
+    @Operation(summary = "Add")
     @PostMapping("/items")
     public ResponseEntity<WishlistItemResponse> add(
             @AuthenticationPrincipal Jwt jwt,
@@ -44,6 +49,7 @@ public class WishlistController {
                 .body(wishlistService.add(userId(jwt), request.productId()));
     }
 
+    @Operation(summary = "Remove")
     @DeleteMapping("/items/{productId}")
     public ResponseEntity<Void> remove(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID productId) {
         wishlistService.remove(userId(jwt), productId);

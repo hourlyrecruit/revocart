@@ -1,4 +1,6 @@
 package com.revocart.orderfulfillment.controller;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.revocart.orderfulfillment.exception.ApiException;
 import com.revocart.orderfulfillment.service.InvoiceService;
@@ -15,6 +17,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Map;
 
+@Tag(name = "03 - Internal Gst Report", description = "Manages Internal Gst Report operations for this service.")
 @RestController
 @RequestMapping("/internal/v1/gst")
 public class InternalGstReportController {

@@ -1,4 +1,6 @@
 package com.revocart.orderfulfillment.controller;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.revocart.orderfulfillment.service.FulfillmentService;
 import com.revocart.orderfulfillment.service.InvoiceService;
@@ -18,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+@Tag(name = "02 - Fulfillment", description = "Manages Fulfillment operations for this service.")
 @RestController
 public class FulfillmentController {
 
@@ -30,6 +33,7 @@ public class FulfillmentController {
     }
 
     @PreAuthorize("hasRole('BUYER')")
+    @Operation(summary = "Own shipments")
     @GetMapping("/api/v1/orders/{orderId}/shipments")
     public ResponseEntity<List<com.revocart.orderfulfillment.dto.response.ShipmentResponse>> ownShipments(
             @AuthenticationPrincipal Jwt jwt, @PathVariable UUID orderId) {
@@ -37,6 +41,7 @@ public class FulfillmentController {
     }
 
     @PreAuthorize("hasRole('BUYER')")
+    @Operation(summary = "Cancel items own")
     @PostMapping("/api/v1/orders/{orderId}/cancel-items")
     public ResponseEntity<com.revocart.orderfulfillment.dto.response.CancellationResponse> cancelItemsOwn(
             @AuthenticationPrincipal Jwt jwt,
@@ -46,6 +51,7 @@ public class FulfillmentController {
     }
 
     @PreAuthorize("hasRole('BUYER')")
+    @Operation(summary = "Own invoice")
     @GetMapping("/api/v1/orders/{orderId}/invoice")
     public ResponseEntity<com.revocart.orderfulfillment.dto.response.InvoiceResponse> ownInvoice(
             @AuthenticationPrincipal Jwt jwt, @PathVariable UUID orderId) {
@@ -53,12 +59,14 @@ public class FulfillmentController {
     }
 
     @PreAuthorize("hasAnyAuthority('ORDER_READ', 'ORDER_CANCEL', 'RETURN_APPROVE')")
+    @Operation(summary = "Admin shipments")
     @GetMapping("/api/v1/admin/orders/{orderId}/shipments")
     public ResponseEntity<List<com.revocart.orderfulfillment.dto.response.ShipmentResponse>> adminShipments(@PathVariable UUID orderId) {
         return ResponseEntity.ok(fulfillmentService.listAdminShipments(orderId));
     }
 
     @PreAuthorize("hasAnyAuthority('ORDER_READ', 'ORDER_CANCEL', 'RETURN_APPROVE')")
+    @Operation(summary = "Create shipment")
     @PostMapping("/api/v1/admin/orders/{orderId}/shipments")
     public ResponseEntity<com.revocart.orderfulfillment.dto.response.ShipmentResponse> createShipment(
             @AuthenticationPrincipal Jwt jwt,
@@ -69,6 +77,7 @@ public class FulfillmentController {
     }
 
     @PreAuthorize("hasAnyAuthority('ORDER_READ', 'ORDER_CANCEL', 'RETURN_APPROVE')")
+    @Operation(summary = "Update shipment")
     @PostMapping("/api/v1/admin/orders/shipments/{shipmentId}/status")
     public ResponseEntity<com.revocart.orderfulfillment.dto.response.ShipmentResponse> updateShipment(
             @AuthenticationPrincipal Jwt jwt,
@@ -78,12 +87,14 @@ public class FulfillmentController {
     }
 
     @PreAuthorize("hasAnyAuthority('ORDER_READ', 'ORDER_CANCEL', 'RETURN_APPROVE')")
+    @Operation(summary = "Cancellations")
     @GetMapping("/api/v1/admin/orders/{orderId}/cancellations")
     public ResponseEntity<List<com.revocart.orderfulfillment.dto.response.CancellationResponse>> cancellations(@PathVariable UUID orderId) {
         return ResponseEntity.ok(fulfillmentService.listCancellations(orderId));
     }
 
     @PreAuthorize("hasAnyAuthority('ORDER_READ', 'ORDER_CANCEL', 'RETURN_APPROVE')")
+    @Operation(summary = "Cancel items admin")
     @PostMapping("/api/v1/admin/orders/{orderId}/cancel-items")
     public ResponseEntity<com.revocart.orderfulfillment.dto.response.CancellationResponse> cancelItemsAdmin(
             @AuthenticationPrincipal Jwt jwt,
@@ -93,6 +104,7 @@ public class FulfillmentController {
     }
 
     @PreAuthorize("hasAnyAuthority('ORDER_READ', 'ORDER_CANCEL', 'RETURN_APPROVE')")
+    @Operation(summary = "Retry refund")
     @PostMapping("/api/v1/admin/orders/cancellations/{cancellationId}/refund")
     public ResponseEntity<com.revocart.orderfulfillment.dto.response.CancellationResponse> retryRefund(
             @AuthenticationPrincipal Jwt jwt, @PathVariable UUID cancellationId) {
@@ -100,6 +112,7 @@ public class FulfillmentController {
     }
 
     @PreAuthorize("hasAnyAuthority('ORDER_READ', 'ORDER_CANCEL', 'RETURN_APPROVE')")
+    @Operation(summary = "Issue invoice")
     @PostMapping("/api/v1/admin/orders/{orderId}/invoice")
     public ResponseEntity<com.revocart.orderfulfillment.dto.response.InvoiceResponse> issueInvoice(
             @AuthenticationPrincipal Jwt jwt, @PathVariable UUID orderId) {
@@ -108,6 +121,7 @@ public class FulfillmentController {
     }
 
     @PreAuthorize("hasAnyAuthority('ORDER_READ', 'ORDER_CANCEL', 'RETURN_APPROVE')")
+    @Operation(summary = "Admin invoice")
     @GetMapping("/api/v1/admin/orders/{orderId}/invoice")
     public ResponseEntity<com.revocart.orderfulfillment.dto.response.InvoiceResponse> adminInvoice(@PathVariable UUID orderId) {
         return ResponseEntity.ok(invoiceService.getInvoiceByOrder(orderId));
@@ -123,12 +137,14 @@ public class FulfillmentController {
     }
 
     @PreAuthorize("hasAnyAuthority('ORDER_READ', 'ORDER_CANCEL', 'RETURN_APPROVE')")
+    @Operation(summary = "Get invoice")
     @GetMapping("/api/v1/admin/invoices/{invoiceId}")
     public ResponseEntity<com.revocart.orderfulfillment.dto.response.InvoiceResponse> getInvoice(@PathVariable UUID invoiceId) {
         return ResponseEntity.ok(invoiceService.getInvoice(invoiceId));
     }
 
     @PreAuthorize("hasAnyAuthority('ORDER_READ', 'ORDER_CANCEL', 'RETURN_APPROVE')")
+    @Operation(summary = "Cancel invoice")
     @PostMapping("/api/v1/admin/invoices/{invoiceId}/cancel")
     public ResponseEntity<com.revocart.orderfulfillment.dto.response.InvoiceResponse> cancelInvoice(
             @AuthenticationPrincipal Jwt jwt,

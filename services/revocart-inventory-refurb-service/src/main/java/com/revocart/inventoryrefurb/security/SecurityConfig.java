@@ -36,6 +36,9 @@ public class SecurityConfig {
 
     private final ObjectMapper objectMapper;
 
+    @Value("${revocart.security.allowed-origin-patterns:${REVOCART_ALLOWED_ORIGIN_PATTERNS:http://localhost:*}}")
+    private String allowedOriginPatterns = "http://localhost:*";
+
     public SecurityConfig(ObjectMapper objectMapper) {
         this.objectMapper = objectMapper;
     }
@@ -74,7 +77,7 @@ public class SecurityConfig {
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration config = new CorsConfiguration();
-        config.setAllowedOriginPatterns(List.of("http://localhost:*"));
+        config.setAllowedOriginPatterns(allowedOriginPatterns());
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         config.setAllowedHeaders(List.of("*"));
         config.setExposedHeaders(List.of(CorrelationIdFilter.CORRELATION_ID_HEADER));
@@ -82,6 +85,14 @@ public class SecurityConfig {
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", config);
         return source;
+    }
+
+    private List<String> allowedOriginPatterns() {
+        List<String> origins = java.util.Arrays.stream((allowedOriginPatterns == null ? "" : allowedOriginPatterns).split(","))
+                .map(String::trim)
+                .filter(value -> !value.isBlank())
+                .toList();
+        return origins.isEmpty() ? List.of("http://localhost:*") : origins;
     }
 
     private void writeError(HttpServletRequest request,

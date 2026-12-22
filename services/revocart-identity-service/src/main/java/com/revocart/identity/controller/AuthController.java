@@ -1,4 +1,6 @@
 package com.revocart.identity.controller;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.revocart.identity.dto.request.LoginRequest;
 import com.revocart.identity.dto.request.LogoutRequest;
@@ -27,6 +29,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.UUID;
 
+@Tag(name = "05 - Auth", description = "Manages Auth operations for this service.")
 @RestController
 @RequestMapping("/api/v1/auth")
 public class AuthController {
@@ -43,6 +46,7 @@ public class AuthController {
             @ApiResponse(responseCode = "403", description = "IDENTITY_INVALID_ROLE_REQUEST (ADMIN cannot self-register).", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "409", description = "IDENTITY_DUPLICATE_EMAIL_OR_PHONE.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
+    @Operation(summary = "Register")
     @PostMapping("/register")
     public ResponseEntity<RegisterResponse> register(@Valid @RequestBody RegisterRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(authService.register(request));
@@ -53,6 +57,7 @@ public class AuthController {
             @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "429", description = "RATE_LIMIT_EXCEEDED; see the Retry-After header.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
+    @Operation(summary = "Request otp")
     @PostMapping("/otp/request")
     public ResponseEntity<OtpRequestResponse> requestOtp(@Valid @RequestBody OtpRequest request) {
         return ResponseEntity.ok(authService.requestOtp(request));
@@ -64,6 +69,7 @@ public class AuthController {
             @ApiResponse(responseCode = "403", description = "AUTH_ACCOUNT_SUSPENDED or AUTH_ACCOUNT_DEACTIVATED.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "429", description = "RATE_LIMIT_EXCEEDED; see the Retry-After header.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
+    @Operation(summary = "Verify otp")
     @PostMapping("/otp/verify")
     public ResponseEntity<AuthTokenResponse> verifyOtp(@Valid @RequestBody OtpVerifyRequest request) {
         return ResponseEntity.ok(authService.verifyOtp(request));
@@ -76,6 +82,7 @@ public class AuthController {
             @ApiResponse(responseCode = "403", description = "AUTH_ACCOUNT_SUSPENDED, AUTH_ACCOUNT_DEACTIVATED or AUTH_ACCOUNT_PENDING_VERIFICATION.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "429", description = "RATE_LIMIT_EXCEEDED; see the Retry-After header.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
+    @Operation(summary = "Login")
     @PostMapping("/login")
     public ResponseEntity<AuthTokenResponse> login(@Valid @RequestBody LoginRequest request) {
         return ResponseEntity.ok(authService.login(request));
@@ -86,6 +93,7 @@ public class AuthController {
             @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "401", description = "AUTH_INVALID_REFRESH_TOKEN or AUTH_REFRESH_TOKEN_REUSE_DETECTED.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
+    @Operation(summary = "Refresh")
     @PostMapping("/token/refresh")
     public ResponseEntity<AuthTokenResponse> refresh(@Valid @RequestBody RefreshTokenRequest request) {
         return ResponseEntity.ok(authService.refresh(request));
@@ -95,6 +103,7 @@ public class AuthController {
             @ApiResponse(responseCode = "204", description = "Session revoked (one session or all sessions)."),
             @ApiResponse(responseCode = "401", description = "UNAUTHORIZED; a valid access token is required.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
+    @Operation(summary = "Logout")
     @PostMapping("/logout")
     public ResponseEntity<Void> logout(@AuthenticationPrincipal Jwt jwt,
                                        @RequestBody(required = false) LogoutRequest request) {

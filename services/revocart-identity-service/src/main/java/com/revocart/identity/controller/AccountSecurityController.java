@@ -1,4 +1,6 @@
 package com.revocart.identity.controller;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.revocart.identity.dto.request.PasswordResetConfirmRequest;
 import com.revocart.identity.dto.request.PasswordResetRequest;
@@ -20,6 +22,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.UUID;
 
+@Tag(name = "01 - Account Security", description = "Manages Account Security operations for this service.")
 @RestController
 @RequestMapping("/api/v1")
 public class AccountSecurityController {
@@ -33,6 +36,7 @@ public class AccountSecurityController {
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Password reset OTP sent (if email exists). Local development may return the code.")
     })
+    @Operation(summary = "Request password reset")
     @PostMapping("/auth/password-reset/request")
     public ResponseEntity<OtpRequestResponse> requestPasswordReset(@Valid @RequestBody PasswordResetRequest request) {
         return ResponseEntity.ok(accountSecurityService.requestPasswordReset(request));
@@ -42,6 +46,7 @@ public class AccountSecurityController {
             @ApiResponse(responseCode = "204", description = "Password reset completed."),
             @ApiResponse(responseCode = "400", description = "Invalid OTP or weak password.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
+    @Operation(summary = "Confirm password reset")
     @PostMapping("/auth/password-reset/confirm")
     public ResponseEntity<Void> confirmPasswordReset(@Valid @RequestBody PasswordResetConfirmRequest request) {
         accountSecurityService.confirmPasswordReset(request);
@@ -53,6 +58,7 @@ public class AccountSecurityController {
             @ApiResponse(responseCode = "404", description = "User not found.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
     @PreAuthorize("hasAuthority('IDENTITY_USER_STATUS')")
+    @Operation(summary = "Admin unlock")
     @PostMapping("/admin/users/{userId}/unlock")
     public ResponseEntity<Void> adminUnlock(@PathVariable UUID userId) {
         accountSecurityService.adminUnlock(userId);

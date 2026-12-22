@@ -1,4 +1,6 @@
 package com.revocart.identity.controller;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.revocart.identity.service.AdminCustomerService;
 import org.springframework.beans.factory.annotation.Value;
@@ -14,6 +16,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Map;
 
+@Tag(name = "06 - Internal Identity", description = "Manages Internal Identity operations for this service.")
 @RestController
 @RequestMapping("/internal/v1/identity")
 public class InternalIdentityController {

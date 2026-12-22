@@ -1,4 +1,6 @@
 package com.revocart.orderfulfillment.controller;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.revocart.orderfulfillment.exception.ApiException;
 import com.revocart.orderfulfillment.service.OrderService;
@@ -18,6 +20,7 @@ import java.security.MessageDigest;
 import java.util.Map;
 import java.util.UUID;
 
+@Tag(name = "04 - Internal Order", description = "Manages Internal Order operations for this service.")
 @RestController
 @RequestMapping("/internal/v1/orders")
 public class InternalOrderController {
@@ -31,6 +34,7 @@ public class InternalOrderController {
         this.internalToken = internalToken;
     }
 
+    @Operation(summary = "Create")
     @PostMapping
     public ResponseEntity<com.revocart.orderfulfillment.dto.response.OrderResponse> create(
             @RequestHeader(value = "X-Internal-Token", required = false) String token,
@@ -41,6 +45,7 @@ public class InternalOrderController {
                 .body(orderService.createInternal(request, idempotencyKey));
     }
 
+    @Operation(summary = "Get")
     @GetMapping("/{id}")
     public ResponseEntity<com.revocart.orderfulfillment.dto.response.OrderResponse> get(
             @RequestHeader(value = "X-Internal-Token", required = false) String token,
@@ -49,6 +54,7 @@ public class InternalOrderController {
         return ResponseEntity.ok(orderService.getInternal(id));
     }
 
+    @Operation(summary = "Payment confirmed")
     @PostMapping("/{id}/payment-confirmed")
     public ResponseEntity<com.revocart.orderfulfillment.dto.response.OrderResponse> paymentConfirmed(
             @RequestHeader(value = "X-Internal-Token", required = false) String token,
@@ -59,6 +65,7 @@ public class InternalOrderController {
                 ? new com.revocart.orderfulfillment.dto.request.PaymentConfirmationRequest(null, null, null) : request));
     }
 
+    @Operation(summary = "Cancel")
     @PostMapping("/{id}/cancel")
     public ResponseEntity<com.revocart.orderfulfillment.dto.response.OrderResponse> cancel(
             @RequestHeader(value = "X-Internal-Token", required = false) String token,

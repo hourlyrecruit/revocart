@@ -1,4 +1,6 @@
 package com.revocart.inventoryrefurb.controller;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.revocart.inventoryrefurb.dto.response.AvailabilityResponse;
 import com.revocart.inventoryrefurb.service.InventoryStockService;
@@ -12,6 +14,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 import java.util.UUID;
 
+@Tag(name = "03 - Inventory Availability", description = "Manages Inventory Availability operations for this service.")
 @RestController
 @RequestMapping("/api/v1/inventory/availability")
 public class InventoryAvailabilityController {
@@ -22,6 +25,7 @@ public class InventoryAvailabilityController {
         this.inventoryStockService = inventoryStockService;
     }
 
+    @Operation(summary = "Availability")
     @GetMapping("/{catalogProductId}")
     public ResponseEntity<AvailabilityResponse> availability(
             @PathVariable UUID catalogProductId,
@@ -29,6 +33,7 @@ public class InventoryAvailabilityController {
         return ResponseEntity.ok(inventoryStockService.availability(catalogProductId, storeId));
     }
 
+    @Operation(summary = "Availability for")
     @GetMapping
     public ResponseEntity<List<AvailabilityResponse>> availabilityFor(
             @RequestParam List<UUID> productIds,

@@ -1,4 +1,6 @@
 package com.revocart.inventoryrefurb.controller;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.revocart.inventoryrefurb.dto.request.ApproveRequest;
 import com.revocart.inventoryrefurb.dto.request.InspectionRequest;
@@ -45,6 +47,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 import java.util.UUID;
 
+@Tag(name = "01 - Admin Inventory", description = "Manages Admin Inventory operations for this service.")
 @RestController
 @RequestMapping("/api/v1/admin/inventory")
 @PreAuthorize("hasAnyAuthority('INVENTORY_ADJUST', 'INVENTORY_TRANSFER', 'REFURB_INTAKE', 'REFURB_TECH', 'QUALITY_APPROVE')")
@@ -59,6 +62,7 @@ public class AdminInventoryController {
         this.inventoryStockService = inventoryStockService;
     }
 
+    @Operation(summary = "List devices")
     @GetMapping("/devices")
     public ResponseEntity<PageResponse<DeviceSummary>> listDevices(
             @RequestParam(required = false) String status,
@@ -73,16 +77,19 @@ public class AdminInventoryController {
                 status, sourceType, conditionGrade, warehouseId, catalogProductId, query, page, size));
     }
 
+    @Operation(summary = "Get device")
     @GetMapping("/devices/{id}")
     public ResponseEntity<DeviceDetail> getDevice(@PathVariable UUID id) {
         return ResponseEntity.ok(inventoryService.getDevice(id));
     }
 
+    @Operation(summary = "Stats")
     @GetMapping("/stats")
     public ResponseEntity<InventoryStatsResponse> stats() {
         return ResponseEntity.ok(inventoryService.stats());
     }
 
+    @Operation(summary = "Create supplier stock")
     @PostMapping("/supplier-stock")
     public ResponseEntity<SupplierReceiptResponse> createSupplierStock(
             @AuthenticationPrincipal Jwt jwt,
@@ -91,6 +98,7 @@ public class AdminInventoryController {
                 inventoryService.createSupplierStock(actorId(jwt), request));
     }
 
+    @Operation(summary = "Inspect device")
     @PostMapping("/devices/{id}/inspection")
     public ResponseEntity<DeviceDetail> inspectDevice(
             @AuthenticationPrincipal Jwt jwt,
@@ -99,6 +107,7 @@ public class AdminInventoryController {
         return ResponseEntity.ok(inventoryService.inspectDevice(actorId(jwt), id, request));
     }
 
+    @Operation(summary = "Record quality check")
     @PostMapping("/devices/{id}/quality-checks")
     public ResponseEntity<DeviceDetail> recordQualityCheck(
             @AuthenticationPrincipal Jwt jwt,
@@ -107,6 +116,7 @@ public class AdminInventoryController {
         return ResponseEntity.ok(inventoryService.recordQualityCheck(actorId(jwt), id, request));
     }
 
+    @Operation(summary = "Start refurbishment")
     @PostMapping("/devices/{id}/refurbishment/start")
     public ResponseEntity<DeviceDetail> startRefurbishment(
             @AuthenticationPrincipal Jwt jwt,
@@ -115,6 +125,7 @@ public class AdminInventoryController {
         return ResponseEntity.ok(inventoryService.startRefurbishment(actorId(jwt), id, request));
     }
 
+    @Operation(summary = "Complete refurbishment")
     @PostMapping("/devices/{id}/refurbishment/complete")
     public ResponseEntity<DeviceDetail> completeRefurbishment(
             @AuthenticationPrincipal Jwt jwt,
@@ -123,6 +134,7 @@ public class AdminInventoryController {
         return ResponseEntity.ok(inventoryService.completeRefurbishment(actorId(jwt), id, request));
     }
 
+    @Operation(summary = "Approve for availability")
     @PostMapping("/devices/{id}/approve")
     public ResponseEntity<DeviceDetail> approveForAvailability(
             @AuthenticationPrincipal Jwt jwt,
@@ -131,6 +143,7 @@ public class AdminInventoryController {
         return ResponseEntity.ok(inventoryService.approveForAvailability(actorId(jwt), id, request));
     }
 
+    @Operation(summary = "Scrap device")
     @PostMapping("/devices/{id}/scrap")
     public ResponseEntity<DeviceDetail> scrapDevice(
             @AuthenticationPrincipal Jwt jwt,
@@ -139,6 +152,7 @@ public class AdminInventoryController {
         return ResponseEntity.ok(inventoryService.scrapDevice(actorId(jwt), id, request));
     }
 
+    @Operation(summary = "Move device")
     @PostMapping("/devices/{id}/move")
     public ResponseEntity<DeviceDetail> moveDevice(
             @AuthenticationPrincipal Jwt jwt,
@@ -147,17 +161,20 @@ public class AdminInventoryController {
         return ResponseEntity.ok(inventoryService.moveDevice(actorId(jwt), id, request));
     }
 
+    @Operation(summary = "List warehouses")
     @GetMapping("/warehouses")
     public ResponseEntity<List<WarehouseResponse>> listWarehouses() {
         return ResponseEntity.ok(inventoryService.listWarehouses());
     }
 
+    @Operation(summary = "Create warehouse")
     @PostMapping("/warehouses")
     public ResponseEntity<WarehouseResponse> createWarehouse(
             @Valid @RequestBody WarehouseRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(inventoryService.createWarehouse(request));
     }
 
+    @Operation(summary = "Map store location")
     @PostMapping("/warehouses/{id}/store-mapping")
     public ResponseEntity<WarehouseResponse> mapStoreLocation(
             @PathVariable UUID id,
@@ -167,6 +184,7 @@ public class AdminInventoryController {
 
     // ---------------------------------------------------------------- Quantity stock
 
+    @Operation(summary = "List stock")
     @GetMapping("/stock")
     public ResponseEntity<List<StockItemResponse>> listStock(
             @RequestParam(required = false) UUID catalogProductId,
@@ -175,12 +193,14 @@ public class AdminInventoryController {
         return ResponseEntity.ok(inventoryStockService.listStock(catalogProductId, warehouseId, storeId));
     }
 
+    @Operation(summary = "Low stock")
     @GetMapping("/stock/low-stock")
     public ResponseEntity<List<StockItemResponse>> lowStock(
             @RequestParam(required = false) UUID storeId) {
         return ResponseEntity.ok(inventoryStockService.lowStock(storeId));
     }
 
+    @Operation(summary = "Receive quantity stock")
     @PostMapping("/stock/receipts")
     public ResponseEntity<QuantityReceiptResponse> receiveQuantityStock(
             @AuthenticationPrincipal Jwt jwt,
@@ -189,6 +209,7 @@ public class AdminInventoryController {
                 inventoryStockService.receiveQuantityStock(actorId(jwt), request));
     }
 
+    @Operation(summary = "Adjust quantity stock")
     @PostMapping("/stock/adjustments")
     public ResponseEntity<StockItemResponse> adjustQuantityStock(
             @AuthenticationPrincipal Jwt jwt,
@@ -196,6 +217,7 @@ public class AdminInventoryController {
         return ResponseEntity.ok(inventoryStockService.adjustQuantityStock(actorId(jwt), request));
     }
 
+    @Operation(summary = "Transfer quantity stock")
     @PostMapping("/stock/transfers")
     public ResponseEntity<StockTransferResponse> transferQuantityStock(
             @AuthenticationPrincipal Jwt jwt,
@@ -204,6 +226,7 @@ public class AdminInventoryController {
                 inventoryStockService.transferQuantityStock(actorId(jwt), request));
     }
 
+    @Operation(summary = "Update stock threshold")
     @PutMapping("/stock/thresholds")
     public ResponseEntity<StockItemResponse> updateStockThreshold(
             @AuthenticationPrincipal Jwt jwt,
@@ -211,12 +234,14 @@ public class AdminInventoryController {
         return ResponseEntity.ok(inventoryStockService.updateStockThreshold(actorId(jwt), request));
     }
 
+    @Operation(summary = "Get product config")
     @GetMapping("/stock/product-configs/{catalogProductId}")
     public ResponseEntity<ProductConfigResponse> getProductConfig(
             @PathVariable UUID catalogProductId) {
         return ResponseEntity.ok(inventoryStockService.getProductConfig(catalogProductId));
     }
 
+    @Operation(summary = "Configure product")
     @PutMapping("/stock/product-configs/{catalogProductId}")
     public ResponseEntity<ProductConfigResponse> configureProduct(
             @PathVariable UUID catalogProductId,

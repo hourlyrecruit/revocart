@@ -1,4 +1,6 @@
 package com.revocart.identity.controller;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.revocart.identity.dto.request.OutboxReplayRequest;
 import com.revocart.identity.dto.response.OutboxEventDetailResponse;
@@ -25,6 +27,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.time.Instant;
 import java.util.UUID;
 
+@Tag(name = "04 - Admin Outbox", description = "Manages Admin Outbox operations for this service.")
 @RestController
 @RequestMapping("/api/v1/admin/outbox-events")
 public class AdminOutboxController {
@@ -36,6 +39,7 @@ public class AdminOutboxController {
     }
 
     @PreAuthorize("hasAuthority('IDENTITY_OUTBOX_READ')")
+    @Operation(summary = "List failed events")
     @GetMapping("/failed")
     public ResponseEntity<Page<OutboxEventSummaryResponse>> listFailedEvents(
             @RequestParam(required = false) String eventType,
@@ -49,12 +53,14 @@ public class AdminOutboxController {
     }
 
     @PreAuthorize("hasAuthority('IDENTITY_OUTBOX_READ')")
+    @Operation(summary = "Get outbox event")
     @GetMapping("/{eventId}")
     public ResponseEntity<OutboxEventDetailResponse> getOutboxEvent(@PathVariable UUID eventId) {
         return ResponseEntity.ok(outboxAdminService.getFailedEvent(eventId));
     }
 
     @PreAuthorize("hasAuthority('IDENTITY_OUTBOX_REPLAY')")
+    @Operation(summary = "Replay outbox event")
     @PostMapping("/{eventId}/replay")
     public ResponseEntity<OutboxReplayResponse> replayOutboxEvent(
             @AuthenticationPrincipal Jwt jwt,

@@ -1,4 +1,6 @@
 package com.revocart.supportnotification.controller;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.revocart.supportnotification.service.SupportService;
 import org.springframework.http.ResponseEntity;
@@ -16,6 +18,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.UUID;
 
+@Tag(name = "01 - Admin Support", description = "Manages Admin Support operations for this service.")
 @RestController
 @RequestMapping("/api/v1/admin/support/tickets")
 @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
@@ -27,6 +30,7 @@ public class AdminSupportController {
         this.supportService = supportService;
     }
 
+    @Operation(summary = "List")
     @GetMapping
     public ResponseEntity<com.revocart.supportnotification.dto.response.PageResponse<com.revocart.supportnotification.dto.response.TicketSummary>> list(
             @RequestParam(required = false) String status,
@@ -36,11 +40,13 @@ public class AdminSupportController {
         return ResponseEntity.ok(supportService.listAdmin(status, query, page, size));
     }
 
+    @Operation(summary = "Get")
     @GetMapping("/{id}")
     public ResponseEntity<com.revocart.supportnotification.dto.response.TicketDetail> get(@PathVariable UUID id) {
         return ResponseEntity.ok(supportService.getAdmin(id));
     }
 
+    @Operation(summary = "Update status")
     @PatchMapping("/{id}/status")
     public ResponseEntity<com.revocart.supportnotification.dto.response.TicketDetail> updateStatus(
             @AuthenticationPrincipal Jwt jwt,
@@ -50,6 +56,7 @@ public class AdminSupportController {
                 id, request.status(), request.note()));
     }
 
+    @Operation(summary = "Add message")
     @PostMapping("/{id}/messages")
     public ResponseEntity<com.revocart.supportnotification.dto.response.TicketDetail> addMessage(
             @AuthenticationPrincipal Jwt jwt,

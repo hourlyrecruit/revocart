@@ -1,4 +1,6 @@
 package com.revocart.operations.controller;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.revocart.operations.dto.request.CourierProviderRequest;
 import com.revocart.operations.dto.request.CourierRegionRequest;
@@ -33,6 +35,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+@Tag(name = "05 - Courier", description = "Manages Courier operations for this service.")
 @RestController
 public class CourierController {
 
@@ -46,12 +49,14 @@ public class CourierController {
     }
 
     @PreAuthorize("hasAnyAuthority('STORE_MANAGE', 'WORKFORCE_MANAGE', 'WORKFORCE_SCHEDULE', 'REPAIR_ASSIGN', 'REPAIR_DIAGNOSE', 'REPAIR_QC')")
+    @Operation(summary = "List providers")
     @GetMapping("/api/v1/admin/shipping/couriers")
     public ResponseEntity<List<CourierProviderResponse>> listProviders() {
         return ResponseEntity.ok(service.listProviders());
     }
 
     @PreAuthorize("hasAnyAuthority('STORE_MANAGE', 'WORKFORCE_MANAGE', 'WORKFORCE_SCHEDULE', 'REPAIR_ASSIGN', 'REPAIR_DIAGNOSE', 'REPAIR_QC')")
+    @Operation(summary = "Create provider")
     @PostMapping("/api/v1/admin/shipping/couriers")
     public ResponseEntity<CourierProviderResponse> createProvider(
             @AuthenticationPrincipal Jwt jwt, @RequestBody CourierProviderRequest request) {
@@ -59,12 +64,14 @@ public class CourierController {
     }
 
     @PreAuthorize("hasAnyAuthority('STORE_MANAGE', 'WORKFORCE_MANAGE', 'WORKFORCE_SCHEDULE', 'REPAIR_ASSIGN', 'REPAIR_DIAGNOSE', 'REPAIR_QC')")
+    @Operation(summary = "Get provider")
     @GetMapping("/api/v1/admin/shipping/couriers/{id}")
     public ResponseEntity<CourierProviderResponse> getProvider(@PathVariable UUID id) {
         return ResponseEntity.ok(service.getProvider(id));
     }
 
     @PreAuthorize("hasAnyAuthority('STORE_MANAGE', 'WORKFORCE_MANAGE', 'WORKFORCE_SCHEDULE', 'REPAIR_ASSIGN', 'REPAIR_DIAGNOSE', 'REPAIR_QC')")
+    @Operation(summary = "Update provider")
     @PutMapping("/api/v1/admin/shipping/couriers/{id}")
     public ResponseEntity<CourierProviderResponse> updateProvider(
             @AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
@@ -73,6 +80,7 @@ public class CourierController {
     }
 
     @PreAuthorize("hasAnyAuthority('STORE_MANAGE', 'WORKFORCE_MANAGE', 'WORKFORCE_SCHEDULE', 'REPAIR_ASSIGN', 'REPAIR_DIAGNOSE', 'REPAIR_QC')")
+    @Operation(summary = "Set provider active")
     @PatchMapping("/api/v1/admin/shipping/couriers/{id}/active")
     public ResponseEntity<CourierProviderResponse> setProviderActive(
             @AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @RequestBody Map<String, Object> body) {
@@ -80,6 +88,7 @@ public class CourierController {
     }
 
     @PreAuthorize("hasAnyAuthority('STORE_MANAGE', 'WORKFORCE_MANAGE', 'WORKFORCE_SCHEDULE', 'REPAIR_ASSIGN', 'REPAIR_DIAGNOSE', 'REPAIR_QC')")
+    @Operation(summary = "List regions")
     @GetMapping("/api/v1/admin/shipping/couriers/{id}/regions")
     public ResponseEntity<List<CourierRegionResponse>> listRegions(@PathVariable UUID id) {
         service.getProvider(id);
@@ -87,6 +96,7 @@ public class CourierController {
     }
 
     @PreAuthorize("hasAnyAuthority('STORE_MANAGE', 'WORKFORCE_MANAGE', 'WORKFORCE_SCHEDULE', 'REPAIR_ASSIGN', 'REPAIR_DIAGNOSE', 'REPAIR_QC')")
+    @Operation(summary = "Add region")
     @PostMapping("/api/v1/admin/shipping/couriers/{id}/regions")
     public ResponseEntity<CourierRegionResponse> addRegion(
             @PathVariable UUID id, @RequestBody CourierRegionRequest request) {
@@ -94,12 +104,14 @@ public class CourierController {
     }
 
     @PreAuthorize("hasAnyAuthority('STORE_MANAGE', 'WORKFORCE_MANAGE', 'WORKFORCE_SCHEDULE', 'REPAIR_ASSIGN', 'REPAIR_DIAGNOSE', 'REPAIR_QC')")
+    @Operation(summary = "List all regions")
     @GetMapping("/api/v1/admin/shipping/courier-regions")
     public ResponseEntity<List<CourierRegionResponse>> listAllRegions() {
         return ResponseEntity.ok(service.listRegions(null));
     }
 
     @PreAuthorize("hasAnyAuthority('STORE_MANAGE', 'WORKFORCE_MANAGE', 'WORKFORCE_SCHEDULE', 'REPAIR_ASSIGN', 'REPAIR_DIAGNOSE', 'REPAIR_QC')")
+    @Operation(summary = "Set region active")
     @PatchMapping("/api/v1/admin/shipping/courier-regions/{regionId}/active")
     public ResponseEntity<CourierRegionResponse> setRegionActive(
             @AuthenticationPrincipal Jwt jwt, @PathVariable UUID regionId, @RequestBody Map<String, Object> body) {
@@ -107,6 +119,7 @@ public class CourierController {
     }
 
     @PreAuthorize("hasAnyAuthority('STORE_MANAGE', 'WORKFORCE_MANAGE', 'WORKFORCE_SCHEDULE', 'REPAIR_ASSIGN', 'REPAIR_DIAGNOSE', 'REPAIR_QC')")
+    @Operation(summary = "Select")
     @PostMapping("/api/v1/admin/shipping/couriers/select")
     public ResponseEntity<CourierSelectionResponse> select(
             @RequestBody CourierSelectionRequest request) {
@@ -114,6 +127,7 @@ public class CourierController {
     }
 
     @PreAuthorize("hasAnyAuthority('STORE_MANAGE', 'WORKFORCE_MANAGE', 'WORKFORCE_SCHEDULE', 'REPAIR_ASSIGN', 'REPAIR_DIAGNOSE', 'REPAIR_QC')")
+    @Operation(summary = "Record tracking")
     @PostMapping("/api/v1/admin/shipping/tracking")
     public ResponseEntity<TrackingEventResponse> recordTracking(
             @AuthenticationPrincipal Jwt jwt, @RequestBody TrackingUpdateRequest request) {
@@ -121,11 +135,13 @@ public class CourierController {
     }
 
     @PreAuthorize("hasAnyAuthority('STORE_MANAGE', 'WORKFORCE_MANAGE', 'WORKFORCE_SCHEDULE', 'REPAIR_ASSIGN', 'REPAIR_DIAGNOSE', 'REPAIR_QC')")
+    @Operation(summary = "Tracking history")
     @GetMapping("/api/v1/admin/shipping/tracking")
     public ResponseEntity<List<TrackingEventResponse>> trackingHistory(@RequestParam UUID shipmentId) {
         return ResponseEntity.ok(service.listTracking(shipmentId));
     }
 
+    @Operation(summary = "Provider webhook")
     @PostMapping("/api/v1/webhooks/shipping/{providerCode}")
     public ResponseEntity<TrackingEventResponse> providerWebhook(
             @PathVariable String providerCode,

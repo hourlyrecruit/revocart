@@ -1,4 +1,6 @@
 package com.revocart.supportnotification.controller;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.revocart.supportnotification.service.SupportService;
 import org.springframework.http.HttpStatus;
@@ -16,6 +18,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.UUID;
 
+@Tag(name = "05 - Support", description = "Manages Support operations for this service.")
 @RestController
 @RequestMapping("/api/v1/support/tickets")
 @PreAuthorize("hasRole('BUYER')")
@@ -27,6 +30,7 @@ public class SupportController {
         this.supportService = supportService;
     }
 
+    @Operation(summary = "List")
     @GetMapping
     public ResponseEntity<com.revocart.supportnotification.dto.response.PageResponse<com.revocart.supportnotification.dto.response.TicketSummary>> list(
             @AuthenticationPrincipal Jwt jwt,
@@ -36,6 +40,7 @@ public class SupportController {
         return ResponseEntity.ok(supportService.listOwn(UUID.fromString(jwt.getSubject()), status, page, size));
     }
 
+    @Operation(summary = "Create")
     @PostMapping
     public ResponseEntity<com.revocart.supportnotification.dto.response.TicketDetail> create(
             @AuthenticationPrincipal Jwt jwt,
@@ -44,6 +49,7 @@ public class SupportController {
                 .body(supportService.createTicket(UUID.fromString(jwt.getSubject()), request));
     }
 
+    @Operation(summary = "Get")
     @GetMapping("/{id}")
     public ResponseEntity<com.revocart.supportnotification.dto.response.TicketDetail> get(
             @AuthenticationPrincipal Jwt jwt,
@@ -51,6 +57,7 @@ public class SupportController {
         return ResponseEntity.ok(supportService.getOwn(UUID.fromString(jwt.getSubject()), id));
     }
 
+    @Operation(summary = "Add message")
     @PostMapping("/{id}/messages")
     public ResponseEntity<com.revocart.supportnotification.dto.response.TicketDetail> addMessage(
             @AuthenticationPrincipal Jwt jwt,

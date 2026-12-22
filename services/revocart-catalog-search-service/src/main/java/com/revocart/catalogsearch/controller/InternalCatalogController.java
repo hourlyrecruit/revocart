@@ -1,4 +1,6 @@
 package com.revocart.catalogsearch.controller;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.revocart.catalogsearch.exception.ApiException;
 import com.revocart.catalogsearch.dto.response.ProductResponse;
@@ -17,6 +19,7 @@ import java.security.MessageDigest;
 import java.util.Map;
 import java.util.UUID;
 
+@Tag(name = "04 - Internal Catalog", description = "Manages Internal Catalog operations for this service.")
 @RestController
 @RequestMapping("/internal/v1/catalog")
 public class InternalCatalogController {
@@ -37,6 +40,7 @@ public class InternalCatalogController {
         return ResponseEntity.ok(catalogService.stats());
     }
 
+    @Operation(summary = "Get product")
     @GetMapping("/products/{id}")
     public ResponseEntity<ProductResponse> getProduct(
             @RequestHeader(value = "X-Internal-Token", required = false) String providedToken,

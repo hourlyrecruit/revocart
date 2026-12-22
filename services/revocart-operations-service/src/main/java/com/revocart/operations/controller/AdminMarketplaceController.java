@@ -1,4 +1,6 @@
 package com.revocart.operations.controller;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.revocart.operations.client.PricingInternalClient;
 import com.revocart.operations.dto.response.RepairBookingResponse;
@@ -22,6 +24,7 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+@Tag(name = "02 - Admin Marketplace", description = "Manages Admin Marketplace operations for this service.")
 @RestController
 @RequestMapping("/api/v1/admin/marketplace")
 @PreAuthorize("hasRole('ADMIN')")
@@ -48,6 +51,7 @@ public class AdminMarketplaceController {
         return ResponseEntity.ok(data);
     }
 
+    @Operation(summary = "Advance repair")
     @PostMapping("/repairs/{id}")
     public ResponseEntity<RepairBookingResponse> advanceRepair(
             @PathVariable UUID id,

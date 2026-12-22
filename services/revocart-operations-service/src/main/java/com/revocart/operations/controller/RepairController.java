@@ -1,4 +1,6 @@
 package com.revocart.operations.controller;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.revocart.operations.dto.request.RepairBookingRequest;
 import com.revocart.operations.dto.request.RepairEstimateRequest;
@@ -19,6 +21,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 import java.util.UUID;
 
+@Tag(name = "10 - Repair", description = "Manages Repair operations for this service.")
 @RestController
 @RequestMapping("/api/v1/repairs")
 public class RepairController {
@@ -30,6 +33,7 @@ public class RepairController {
     }
 
     @PreAuthorize("hasRole('BUYER')")
+    @Operation(summary = "Book")
     @PostMapping
     public ResponseEntity<RepairBookingResponse> book(
             @AuthenticationPrincipal Jwt jwt,
@@ -39,12 +43,14 @@ public class RepairController {
     }
 
     @PreAuthorize("hasRole('BUYER')")
+    @Operation(summary = "Mine")
     @GetMapping("/mine")
     public ResponseEntity<List<RepairBookingResponse>> mine(@AuthenticationPrincipal Jwt jwt) {
         return ResponseEntity.ok(repairService.listMine(UUID.fromString(jwt.getSubject())));
     }
 
     @PreAuthorize("hasRole('BUYER')")
+    @Operation(summary = "Estimate")
     @PostMapping("/{id}/estimate")
     public ResponseEntity<RepairBookingResponse> estimate(
             @AuthenticationPrincipal Jwt jwt,

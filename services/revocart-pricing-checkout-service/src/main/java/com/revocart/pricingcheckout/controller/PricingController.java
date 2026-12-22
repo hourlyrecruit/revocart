@@ -1,4 +1,6 @@
 package com.revocart.pricingcheckout.controller;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.revocart.pricingcheckout.dto.request.CouponRequest;
 import com.revocart.pricingcheckout.dto.request.GstRegistrationRequest;
@@ -34,6 +36,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+@Tag(name = "03 - Pricing", description = "Manages Pricing operations for this service.")
 @RestController
 @RequestMapping("/api/v1")
 public class PricingController {
@@ -48,12 +51,14 @@ public class PricingController {
     }
 
     @PreAuthorize("hasAnyAuthority('PRICING_WRITE', 'PROMO_WRITE')")
+    @Operation(summary = "List tax")
     @GetMapping("/admin/pricing/tax-configurations")
     public ResponseEntity<List<TaxConfigurationResponse>> listTax() {
         return ResponseEntity.ok(pricingService.listTaxConfigurations());
     }
 
     @PreAuthorize("hasAnyAuthority('PRICING_WRITE', 'PROMO_WRITE')")
+    @Operation(summary = "Save tax")
     @PostMapping("/admin/pricing/tax-configurations")
     public ResponseEntity<TaxConfigurationResponse> saveTax(
             @AuthenticationPrincipal Jwt jwt,
@@ -63,6 +68,7 @@ public class PricingController {
     }
 
     @PreAuthorize("hasAnyAuthority('PRICING_WRITE', 'PROMO_WRITE')")
+    @Operation(summary = "Set tax active")
     @PatchMapping("/admin/pricing/tax-configurations/{id}/active")
     public ResponseEntity<TaxConfigurationResponse> setTaxActive(
             @PathVariable UUID id,
@@ -71,12 +77,14 @@ public class PricingController {
     }
 
     @PreAuthorize("hasAnyAuthority('PRICING_WRITE', 'PROMO_WRITE')")
+    @Operation(summary = "Get gst")
     @GetMapping("/admin/pricing/gst-configuration")
     public ResponseEntity<GstRegistrationResponse> getGst() {
         return ResponseEntity.ok(pricingService.getGstRegistration());
     }
 
     @PreAuthorize("hasAnyAuthority('PRICING_WRITE', 'PROMO_WRITE')")
+    @Operation(summary = "Save gst")
     @PutMapping("/admin/pricing/gst-configuration")
     public ResponseEntity<GstRegistrationResponse> saveGst(
             @AuthenticationPrincipal Jwt jwt,
@@ -85,12 +93,14 @@ public class PricingController {
     }
 
     @PreAuthorize("hasAnyAuthority('PRICING_WRITE', 'PROMO_WRITE')")
+    @Operation(summary = "List coupons")
     @GetMapping("/admin/promotions/coupons")
     public ResponseEntity<List<CouponResponse>> listCoupons() {
         return ResponseEntity.ok(pricingService.listCoupons());
     }
 
     @PreAuthorize("hasAnyAuthority('PRICING_WRITE', 'PROMO_WRITE')")
+    @Operation(summary = "Create coupon")
     @PostMapping("/admin/promotions/coupons")
     public ResponseEntity<CouponResponse> createCoupon(
             @AuthenticationPrincipal Jwt jwt,
@@ -100,6 +110,7 @@ public class PricingController {
     }
 
     @PreAuthorize("hasAnyAuthority('PRICING_WRITE', 'PROMO_WRITE')")
+    @Operation(summary = "Set coupon active")
     @PatchMapping("/admin/promotions/coupons/{id}/active")
     public ResponseEntity<CouponResponse> setCouponActive(
             @PathVariable UUID id,
@@ -108,12 +119,14 @@ public class PricingController {
     }
 
     @PreAuthorize("hasAnyAuthority('PRICING_WRITE', 'PROMO_WRITE')")
+    @Operation(summary = "List promotions")
     @GetMapping("/admin/promotions/rules")
     public ResponseEntity<List<PromotionResponse>> listPromotions() {
         return ResponseEntity.ok(pricingService.listPromotions());
     }
 
     @PreAuthorize("hasAnyAuthority('PRICING_WRITE', 'PROMO_WRITE')")
+    @Operation(summary = "Create promotion")
     @PostMapping("/admin/promotions/rules")
     public ResponseEntity<PromotionResponse> createPromotion(
             @AuthenticationPrincipal Jwt jwt,
@@ -123,6 +136,7 @@ public class PricingController {
     }
 
     @PreAuthorize("hasAnyAuthority('PRICING_WRITE', 'PROMO_WRITE')")
+    @Operation(summary = "Set promotion active")
     @PatchMapping("/admin/promotions/rules/{id}/active")
     public ResponseEntity<PromotionResponse> setPromotionActive(
             @PathVariable UUID id,
@@ -131,12 +145,14 @@ public class PricingController {
     }
 
     @PreAuthorize("hasAnyAuthority('PRICING_WRITE', 'PROMO_WRITE')")
+    @Operation(summary = "List zones")
     @GetMapping("/admin/pricing/shipping-zones")
     public ResponseEntity<List<ShippingZoneResponse>> listZones() {
         return ResponseEntity.ok(pricingService.listShippingZones());
     }
 
     @PreAuthorize("hasAnyAuthority('PRICING_WRITE', 'PROMO_WRITE')")
+    @Operation(summary = "Create zone")
     @PostMapping("/admin/pricing/shipping-zones")
     public ResponseEntity<ShippingZoneResponse> createZone(
             @RequestBody ShippingZoneRequest request) {
@@ -144,6 +160,7 @@ public class PricingController {
     }
 
     @PreAuthorize("hasAnyAuthority('PRICING_WRITE', 'PROMO_WRITE')")
+    @Operation(summary = "List rates")
     @GetMapping("/admin/pricing/shipping-rates")
     public ResponseEntity<List<ShippingRateResponse>> listRates(
             @RequestParam(required = false) UUID zoneId) {
@@ -151,6 +168,7 @@ public class PricingController {
     }
 
     @PreAuthorize("hasAnyAuthority('PRICING_WRITE', 'PROMO_WRITE')")
+    @Operation(summary = "Create rate")
     @PostMapping("/admin/pricing/shipping-rates")
     public ResponseEntity<ShippingRateResponse> createRate(
             @RequestBody ShippingRateRequest request) {
@@ -168,11 +186,13 @@ public class PricingController {
                 request.subtotal()));
     }
 
+    @Operation(summary = "Public gst")
     @GetMapping("/pricing/gst-configuration")
     public ResponseEntity<GstRegistrationResponse> publicGst() {
         return ResponseEntity.ok(pricingService.getGstRegistration());
     }
 
+    @Operation(summary = "Internal gst")
     @GetMapping("/internal/v1/pricing/gst-configuration")
     public ResponseEntity<GstRegistrationResponse> internalGst(
             @org.springframework.web.bind.annotation.RequestHeader(value = "X-Internal-Token", required = false) String token) {
@@ -180,6 +200,7 @@ public class PricingController {
         return ResponseEntity.ok(pricingService.getGstRegistration());
     }
 
+    @Operation(summary = "Internal tax")
     @GetMapping("/internal/v1/pricing/tax-configurations")
     public ResponseEntity<List<TaxConfigurationResponse>> internalTax(
             @org.springframework.web.bind.annotation.RequestHeader(value = "X-Internal-Token", required = false) String token) {

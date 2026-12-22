@@ -1,4 +1,6 @@
 package com.revocart.inventoryrefurb.controller;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.revocart.inventoryrefurb.dto.request.AcquiredDeviceIntakeRequest;
 import com.revocart.inventoryrefurb.dto.request.ReservationActionRequest;
@@ -29,6 +31,7 @@ import java.security.MessageDigest;
 import java.util.List;
 import java.util.UUID;
 
+@Tag(name = "02 - Internal Inventory", description = "Manages Internal Inventory operations for this service.")
 @RestController
 @RequestMapping("/internal/v1/inventory")
 public class InternalInventoryController {
@@ -45,6 +48,7 @@ public class InternalInventoryController {
         this.internalToken = internalToken;
     }
 
+    @Operation(summary = "Stats")
     @GetMapping("/stats")
     public ResponseEntity<InventoryStatsResponse> stats(
             @RequestHeader(value = "X-Internal-Token", required = false) String token) {
@@ -52,6 +56,7 @@ public class InternalInventoryController {
         return ResponseEntity.ok(inventoryService.stats());
     }
 
+    @Operation(summary = "Availability")
     @GetMapping("/availability/{catalogProductId}")
     public ResponseEntity<AvailabilityResponse> availability(
             @RequestHeader(value = "X-Internal-Token", required = false) String token,
@@ -61,6 +66,7 @@ public class InternalInventoryController {
         return ResponseEntity.ok(inventoryStockService.availability(catalogProductId, storeId));
     }
 
+    @Operation(summary = "Stock")
     @GetMapping("/stock")
     public ResponseEntity<List<StockItemResponse>> stock(
             @RequestHeader(value = "X-Internal-Token", required = false) String token,
@@ -71,6 +77,7 @@ public class InternalInventoryController {
         return ResponseEntity.ok(inventoryStockService.listStock(catalogProductId, warehouseId, storeId));
     }
 
+    @Operation(summary = "Reserve")
     @PostMapping("/reservations")
     public ResponseEntity<ReservationResponse> reserve(
             @RequestHeader(value = "X-Internal-Token", required = false) String token,
@@ -79,6 +86,7 @@ public class InternalInventoryController {
         return ResponseEntity.status(HttpStatus.CREATED).body(inventoryStockService.reserve(request));
     }
 
+    @Operation(summary = "Get reservation")
     @GetMapping("/reservations/{reservationReference}")
     public ResponseEntity<ReservationResponse> getReservation(
             @RequestHeader(value = "X-Internal-Token", required = false) String token,
@@ -87,6 +95,7 @@ public class InternalInventoryController {
         return ResponseEntity.ok(inventoryStockService.getReservation(reservationReference));
     }
 
+    @Operation(summary = "Release reservation")
     @PostMapping("/reservations/{reservationReference}/release")
     public ResponseEntity<ReservationResponse> releaseReservation(
             @RequestHeader(value = "X-Internal-Token", required = false) String token,
@@ -98,6 +107,7 @@ public class InternalInventoryController {
                 reservationReference, reason, null));
     }
 
+    @Operation(summary = "Commit reservation")
     @PostMapping("/reservations/{reservationReference}/commit")
     public ResponseEntity<ReservationResponse> commitReservation(
             @RequestHeader(value = "X-Internal-Token", required = false) String token,
@@ -109,6 +119,7 @@ public class InternalInventoryController {
                 reservationReference, reason, null));
     }
 
+    @Operation(summary = "Create supplier stock")
     @PostMapping("/supplier-stock")
     public ResponseEntity<com.revocart.inventoryrefurb.dto.response.SupplierReceiptResponse> createSupplierStock(
             @RequestHeader(value = "X-Internal-Token", required = false) String token,
@@ -118,6 +129,7 @@ public class InternalInventoryController {
                 inventoryService.createSupplierStock(null, request));
     }
 
+    @Operation(summary = "Intake acquired device")
     @PostMapping("/acquired-devices")
     public ResponseEntity<DeviceDetail> intakeAcquiredDevice(
             @RequestHeader(value = "X-Internal-Token", required = false) String token,
@@ -127,6 +139,7 @@ public class InternalInventoryController {
                 inventoryService.intakeAcquiredDeviceInternal(request));
     }
 
+    @Operation(summary = "Get acquired device")
     @GetMapping("/acquired-devices/{sellingRequestId}")
     public ResponseEntity<DeviceDetail> getAcquiredDevice(
             @RequestHeader(value = "X-Internal-Token", required = false) String token,

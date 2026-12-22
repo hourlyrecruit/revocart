@@ -1,4 +1,6 @@
 package com.revocart.pricingcheckout.controller;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.revocart.pricingcheckout.dto.request.AddItemRequest;
 import com.revocart.pricingcheckout.dto.request.CheckoutRequest;
@@ -23,6 +25,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.Map;
 import java.util.UUID;
 
+@Tag(name = "01 - Cart", description = "Manages Cart operations for this service.")
 @RestController
 @RequestMapping("/api/v1")
 public class CartController {
@@ -34,12 +37,14 @@ public class CartController {
     }
 
     @PreAuthorize("hasRole('BUYER')")
+    @Operation(summary = "Get cart")
     @GetMapping("/carts")
     public ResponseEntity<CartResponse> getCart(@AuthenticationPrincipal Jwt jwt) {
         return ResponseEntity.ok(cartCheckoutService.getCart(userId(jwt)));
     }
 
     @PreAuthorize("hasRole('BUYER')")
+    @Operation(summary = "Add item")
     @PostMapping("/carts/items")
     public ResponseEntity<CartResponse> addItem(@AuthenticationPrincipal Jwt jwt,
                                                                     @RequestBody AddItemRequest request) {
@@ -53,6 +58,7 @@ public class CartController {
     }
 
     @PreAuthorize("hasRole('BUYER')")
+    @Operation(summary = "Update item")
     @PatchMapping("/carts/items/{itemId}")
     public ResponseEntity<CartResponse> updateItem(@AuthenticationPrincipal Jwt jwt,
                                                                        @PathVariable UUID itemId,
@@ -62,6 +68,7 @@ public class CartController {
     }
 
     @PreAuthorize("hasRole('BUYER')")
+    @Operation(summary = "Remove item")
     @DeleteMapping("/carts/items/{itemId}")
     public ResponseEntity<CartResponse> removeItem(@AuthenticationPrincipal Jwt jwt,
                                                                        @PathVariable UUID itemId) {
@@ -69,12 +76,14 @@ public class CartController {
     }
 
     @PreAuthorize("hasRole('BUYER')")
+    @Operation(summary = "Clear cart")
     @DeleteMapping("/carts")
     public ResponseEntity<CartResponse> clearCart(@AuthenticationPrincipal Jwt jwt) {
         return ResponseEntity.ok(cartCheckoutService.clearCart(userId(jwt)));
     }
 
     @PreAuthorize("hasRole('BUYER')")
+    @Operation(summary = "Preview")
     @GetMapping("/checkout/preview")
     public ResponseEntity<CheckoutPreviewResponse> preview(
             @AuthenticationPrincipal Jwt jwt,

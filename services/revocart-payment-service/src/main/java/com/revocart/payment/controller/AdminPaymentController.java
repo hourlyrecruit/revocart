@@ -1,4 +1,6 @@
 package com.revocart.payment.controller;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.revocart.payment.service.PaymentService;
 import org.springframework.http.HttpStatus;
@@ -20,6 +22,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+@Tag(name = "01 - Admin Payment", description = "Manages Admin Payment operations for this service.")
 @RestController
 @RequestMapping("/api/v1/admin/payments")
 @PreAuthorize("hasAnyAuthority('PAYMENT_READ', 'PAYMENT_REFUND', 'PAYMENT_RECONCILE', 'PAYOUT_EXECUTE')")
@@ -31,6 +34,7 @@ public class AdminPaymentController {
         this.paymentService = paymentService;
     }
 
+    @Operation(summary = "List")
     @GetMapping
     public ResponseEntity<com.revocart.payment.dto.response.PageResponse<com.revocart.payment.dto.response.AdminPaymentRow>> list(
             @RequestParam(required = false) String type,
@@ -41,6 +45,7 @@ public class AdminPaymentController {
         return ResponseEntity.ok(paymentService.listAdminPayments(type, status, query, page, size));
     }
 
+    @Operation(summary = "Create refund")
     @PostMapping("/{paymentId}/refunds")
     public ResponseEntity<com.revocart.payment.dto.response.RefundResponse> createRefund(
             @AuthenticationPrincipal Jwt jwt,
@@ -54,6 +59,7 @@ public class AdminPaymentController {
                 .body(paymentService.createRefund(actor(jwt), paymentId, effective));
     }
 
+    @Operation(summary = "List refunds")
     @GetMapping("/refunds")
     public ResponseEntity<com.revocart.payment.dto.response.PageResponse<com.revocart.payment.dto.response.RefundResponse>> listRefunds(
             @RequestParam(required = false) String status,
@@ -63,6 +69,7 @@ public class AdminPaymentController {
         return ResponseEntity.ok(paymentService.listAdminRefunds(status, paymentId, page, size));
     }
 
+    @Operation(summary = "Update refund status")
     @PatchMapping("/refunds/{refundId}/status")
     public ResponseEntity<com.revocart.payment.dto.response.RefundResponse> updateRefundStatus(
             @AuthenticationPrincipal Jwt jwt,
@@ -71,6 +78,7 @@ public class AdminPaymentController {
         return ResponseEntity.ok(paymentService.updateRefundStatus(actor(jwt), refundId, request));
     }
 
+    @Operation(summary = "Audit")
     @GetMapping("/audit")
     public ResponseEntity<List<com.revocart.payment.dto.response.PaymentAuditResponse>> audit(
             @RequestParam(required = false) UUID paymentId,

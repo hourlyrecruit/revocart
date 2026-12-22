@@ -9,24 +9,23 @@ eureka:
 
 springdoc:
   swagger-ui:
+    disable-swagger-default-url: true
     urls:
-      - name: Gateway
-        url: /v3/api-docs
-      - name: M01 Identity & Access
-        url: http://localhost:8081/v3/api-docs
-      - name: M03 Catalog & Search
-        url: http://localhost:8083/v3/api-docs
-      - name: M04 Inventory & Refurbishment
-        url: http://localhost:8084/v3/api-docs
-      - name: M05 Pricing & Checkout
-        url: http://localhost:8085/v3/api-docs
-      - name: M06 Order & Fulfillment
-        url: http://localhost:8086/v3/api-docs
-      - name: M07 Payment & Settlement
-        url: http://localhost:8087/v3/api-docs
-      - name: M08 Operations (Repair/Store/Workforce)
-        url: http://localhost:8088/v3/api-docs
-      - name: M09 Support & Notification
-        url: http://localhost:8089/v3/api-docs
-      - name: M10 Reporting & Analytics
-        url: http://localhost:8090/v3/api-docs
+      - name: Identity
+        url: /v3/api-docs/identity
+      - name: Catalog & Search
+        url: /v3/api-docs/catalog
+      - name: Inventory & Refurbishment
+        url: /v3/api-docs/inventory
+      - name: Pricing & Checkout
+        url: /v3/api-docs/pricing
+      - name: Order & Fulfillment
+        url: /v3/api-docs/order
+      - name: Payment
+        url: /v3/api-docs/payment
+      - name: Operations
+        url: /v3/api-docs/operations
+      - name: Support & Notifications
+        url: /v3/api-docs/support
+      - name: Reporting
+        url: /v3/api-docs/reporting

@@ -1,4 +1,6 @@
 package com.revocart.supportnotification.controller;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.revocart.supportnotification.exception.ApiException;
 import com.revocart.supportnotification.service.NotificationService;
@@ -17,6 +19,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Map;
 
+@Tag(name = "02 - Internal Support", description = "Manages Internal Support operations for this service.")
 @RestController
 @RequestMapping("/internal/v1")
 public class InternalSupportController {
@@ -33,6 +36,7 @@ public class InternalSupportController {
         this.internalToken = internalToken;
     }
 
+    @Operation(summary = "Create notification")
     @PostMapping("/notifications")
     public ResponseEntity<com.revocart.supportnotification.dto.response.NotificationResponse> createNotification(
             @RequestHeader(value = "X-Internal-Token", required = false) String token,

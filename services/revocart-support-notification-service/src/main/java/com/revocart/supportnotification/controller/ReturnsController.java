@@ -1,4 +1,6 @@
 package com.revocart.supportnotification.controller;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.revocart.supportnotification.service.ReturnsService;
 import org.springframework.http.HttpStatus;
@@ -17,6 +19,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+@Tag(name = "04 - Returns", description = "Manages Returns operations for this service.")
 @RestController
 public class ReturnsController {
 
@@ -27,6 +30,7 @@ public class ReturnsController {
     }
 
     @PreAuthorize("hasRole('BUYER')")
+    @Operation(summary = "Create")
     @PostMapping("/api/v1/returns")
     public ResponseEntity<com.revocart.supportnotification.dto.response.ReturnDetail> create(
             @AuthenticationPrincipal Jwt jwt,
@@ -45,6 +49,7 @@ public class ReturnsController {
     }
 
     @PreAuthorize("hasRole('BUYER')")
+    @Operation(summary = "Get own")
     @GetMapping("/api/v1/returns/{id}")
     public ResponseEntity<com.revocart.supportnotification.dto.response.ReturnDetail> getOwn(
             @AuthenticationPrincipal Jwt jwt,
@@ -53,6 +58,7 @@ public class ReturnsController {
     }
 
     @PreAuthorize("hasRole('BUYER')")
+    @Operation(summary = "Cancel own")
     @PostMapping("/api/v1/returns/{id}/cancel")
     public ResponseEntity<com.revocart.supportnotification.dto.response.ReturnDetail> cancelOwn(
             @AuthenticationPrincipal Jwt jwt,
@@ -60,6 +66,7 @@ public class ReturnsController {
         return ResponseEntity.ok(returnsService.cancelOwn(UUID.fromString(jwt.getSubject()), id));
     }
 
+    @Operation(summary = "Effective policy")
     @GetMapping("/api/v1/return-policies/effective")
     public ResponseEntity<com.revocart.supportnotification.dto.response.ReturnPolicyResponse> effectivePolicy(
             @RequestParam UUID categoryId,
@@ -68,6 +75,7 @@ public class ReturnsController {
     }
 
     @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
+    @Operation(summary = "List policies")
     @GetMapping("/api/v1/admin/return-policies")
     public ResponseEntity<List<com.revocart.supportnotification.dto.response.ReturnPolicyResponse>> listPolicies(
             @RequestParam(required = false) UUID categoryId) {
@@ -75,6 +83,7 @@ public class ReturnsController {
     }
 
     @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
+    @Operation(summary = "Create policy")
     @PostMapping("/api/v1/admin/return-policies")
     public ResponseEntity<com.revocart.supportnotification.dto.response.ReturnPolicyResponse> createPolicy(
             @AuthenticationPrincipal Jwt jwt,
@@ -84,6 +93,7 @@ public class ReturnsController {
     }
 
     @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
+    @Operation(summary = "Set policy active")
     @PostMapping("/api/v1/admin/return-policies/{id}/active")
     public ResponseEntity<com.revocart.supportnotification.dto.response.ReturnPolicyResponse> setPolicyActive(
             @AuthenticationPrincipal Jwt jwt,
@@ -104,12 +114,14 @@ public class ReturnsController {
     }
 
     @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
+    @Operation(summary = "Get admin")
     @GetMapping("/api/v1/admin/returns/{id}")
     public ResponseEntity<com.revocart.supportnotification.dto.response.ReturnDetail> getAdmin(@PathVariable UUID id) {
         return ResponseEntity.ok(returnsService.getAdmin(id));
     }
 
     @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
+    @Operation(summary = "Schedule pickup")
     @PostMapping("/api/v1/admin/returns/{id}/pickup")
     public ResponseEntity<com.revocart.supportnotification.dto.response.ReturnDetail> schedulePickup(
             @AuthenticationPrincipal Jwt jwt,
@@ -119,6 +131,7 @@ public class ReturnsController {
     }
 
     @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
+    @Operation(summary = "Mark received")
     @PostMapping("/api/v1/admin/returns/{id}/received")
     public ResponseEntity<com.revocart.supportnotification.dto.response.ReturnDetail> markReceived(
             @AuthenticationPrincipal Jwt jwt,
@@ -129,6 +142,7 @@ public class ReturnsController {
     }
 
     @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
+    @Operation(summary = "Inspect")
     @PostMapping("/api/v1/admin/returns/{id}/inspections")
     public ResponseEntity<com.revocart.supportnotification.dto.response.ReturnDetail> inspect(
             @AuthenticationPrincipal Jwt jwt,
@@ -138,6 +152,7 @@ public class ReturnsController {
     }
 
     @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
+    @Operation(summary = "Decide")
     @PostMapping("/api/v1/admin/returns/{id}/decision")
     public ResponseEntity<com.revocart.supportnotification.dto.response.ReturnDetail> decide(
             @AuthenticationPrincipal Jwt jwt,
@@ -147,6 +162,7 @@ public class ReturnsController {
     }
 
     @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
+    @Operation(summary = "Process refund")
     @PostMapping("/api/v1/admin/returns/{id}/refund")
     public ResponseEntity<com.revocart.supportnotification.dto.response.ReturnDetail> processRefund(
             @AuthenticationPrincipal Jwt jwt,

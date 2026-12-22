@@ -1,4 +1,6 @@
 package com.revocart.operations.controller;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.revocart.operations.dto.response.AdminDetail;
 
@@ -18,6 +20,7 @@ import java.security.MessageDigest;
 import java.util.Map;
 import java.util.UUID;
 
+@Tag(name = "08 - Internal Selling Request", description = "Manages Internal Selling Request operations for this service.")
 @RestController
 @RequestMapping("/internal/v1/selling-requests")
 public class InternalSellingRequestController {
@@ -38,6 +41,7 @@ public class InternalSellingRequestController {
         return ResponseEntity.ok(sellingRequestService.stats());
     }
 
+    @Operation(summary = "Get")
     @GetMapping("/{id}")
     public ResponseEntity<AdminDetail> get(
             @RequestHeader(value = "X-Internal-Token", required = false) String token,

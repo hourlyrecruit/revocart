@@ -1,4 +1,6 @@
 package com.revocart.pricingcheckout.controller;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.revocart.pricingcheckout.dto.response.CouponResponse;
 import com.revocart.pricingcheckout.dto.response.PromotionResponse;
@@ -23,6 +25,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+@Tag(name = "02 - Internal Promotion", description = "Manages Internal Promotion operations for this service.")
 @RestController
 @RequestMapping("/internal/v1/promotions")
 public class InternalPromotionController {

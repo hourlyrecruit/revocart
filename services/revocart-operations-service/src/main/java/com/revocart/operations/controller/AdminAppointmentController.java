@@ -1,4 +1,6 @@
 package com.revocart.operations.controller;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.revocart.operations.dto.request.RescheduleRequest;
 import com.revocart.operations.dto.request.UpdateStatusRequest;
@@ -26,6 +28,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 
+@Tag(name = "01 - Admin Appointment", description = "Manages Admin Appointment operations for this service.")
 @RestController
 @RequestMapping("/api/v1/admin/appointments")
 @PreAuthorize("hasAnyAuthority('STORE_MANAGE', 'WORKFORCE_MANAGE', 'WORKFORCE_SCHEDULE', 'REPAIR_ASSIGN', 'REPAIR_DIAGNOSE', 'REPAIR_QC')")
@@ -40,6 +43,7 @@ public class AdminAppointmentController {
         this.sellingRequestService = sellingRequestService;
     }
 
+    @Operation(summary = "List")
     @GetMapping
     public ResponseEntity<PageResponse<AppointmentSummary>> list(
             @RequestParam(required = false) String status,
@@ -52,11 +56,13 @@ public class AdminAppointmentController {
         return ResponseEntity.ok(appointmentService.listAdmin(status, storeId, from, to, query, page, size));
     }
 
+    @Operation(summary = "Get")
     @GetMapping("/{id}")
     public ResponseEntity<AppointmentResponse> get(@PathVariable UUID id) {
         return ResponseEntity.ok(appointmentService.getAdmin(id));
     }
 
+    @Operation(summary = "Reschedule")
     @PatchMapping("/{id}/reschedule")
     public ResponseEntity<AppointmentResponse> reschedule(
             @AuthenticationPrincipal Jwt jwt,
@@ -81,6 +87,7 @@ public class AdminAppointmentController {
         return ResponseEntity.ok(response);
     }
 
+    @Operation(summary = "Update status")
     @PatchMapping("/{id}/status")
     public ResponseEntity<AppointmentResponse> updateStatus(
             @AuthenticationPrincipal Jwt jwt,

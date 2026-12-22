@@ -1,4 +1,6 @@
 package com.revocart.identity.controller;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.revocart.identity.dto.request.UpdateProfileRequest;
 import com.revocart.identity.dto.response.UserProfileResponse;
@@ -20,6 +22,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.UUID;
 
+@Tag(name = "08 - User", description = "Manages User operations for this service.")
 @RestController
 @RequestMapping("/api/v1/users")
 public class UserController {
@@ -35,11 +38,13 @@ public class UserController {
             @ApiResponse(responseCode = "401", description = "UNAUTHORIZED.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "404", description = "IDENTITY_USER_NOT_FOUND.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
+    @Operation(summary = "Get current user")
     @GetMapping("/me")
     public ResponseEntity<UserProfileResponse> getCurrentUser(@AuthenticationPrincipal Jwt jwt) {
         return ResponseEntity.ok(userProfileService.getProfile(UUID.fromString(jwt.getSubject())));
     }
 
+    @Operation(summary = "Update current user")
     @PutMapping("/me")
     public ResponseEntity<UserProfileResponse> updateCurrentUser(
             @AuthenticationPrincipal Jwt jwt,

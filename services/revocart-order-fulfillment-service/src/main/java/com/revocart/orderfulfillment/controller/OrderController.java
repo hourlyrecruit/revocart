@@ -1,4 +1,6 @@
 package com.revocart.orderfulfillment.controller;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.revocart.orderfulfillment.service.OrderService;
 import org.springframework.http.ResponseEntity;
@@ -14,6 +16,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.UUID;
 
+@Tag(name = "05 - Order", description = "Manages Order operations for this service.")
 @RestController
 @RequestMapping("/api/v1/orders")
 public class OrderController {
@@ -25,6 +28,7 @@ public class OrderController {
     }
 
     @PreAuthorize("hasRole('BUYER')")
+    @Operation(summary = "List own")
     @GetMapping
     public ResponseEntity<com.revocart.orderfulfillment.dto.response.PageResponse<com.revocart.orderfulfillment.dto.response.OrderSummary>> listOwn(
             @AuthenticationPrincipal Jwt jwt,
@@ -36,6 +40,7 @@ public class OrderController {
     }
 
     @PreAuthorize("hasRole('BUYER')")
+    @Operation(summary = "Get own")
     @GetMapping("/{id}")
     public ResponseEntity<com.revocart.orderfulfillment.dto.response.OrderResponse> getOwn(@AuthenticationPrincipal Jwt jwt,
                                                              @PathVariable UUID id) {
@@ -43,6 +48,7 @@ public class OrderController {
     }
 
     @PreAuthorize("hasRole('BUYER')")
+    @Operation(summary = "Cancel own")
     @PostMapping("/{id}/cancel")
     public ResponseEntity<com.revocart.orderfulfillment.dto.response.OrderResponse> cancelOwn(@AuthenticationPrincipal Jwt jwt,
                                                                 @PathVariable UUID id) {

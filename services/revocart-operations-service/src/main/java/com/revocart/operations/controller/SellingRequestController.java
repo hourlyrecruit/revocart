@@ -1,4 +1,6 @@
 package com.revocart.operations.controller;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.revocart.operations.dto.request.CancelRequest;
 import com.revocart.operations.dto.request.CreateSellingRequest;
@@ -26,6 +28,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 import java.util.UUID;
 
+@Tag(name = "11 - Selling Request", description = "Manages Selling Request operations for this service.")
 @RestController
 @RequestMapping("/api/v1/selling-requests")
 public class SellingRequestController {
@@ -37,6 +40,7 @@ public class SellingRequestController {
     }
 
     @PreAuthorize("hasRole('BUYER')")
+    @Operation(summary = "Create")
     @PostMapping
     public ResponseEntity<CustomerDetail> create(
             @AuthenticationPrincipal Jwt jwt,
@@ -46,6 +50,7 @@ public class SellingRequestController {
     }
 
     @PreAuthorize("hasRole('BUYER')")
+    @Operation(summary = "List")
     @GetMapping
     public ResponseEntity<PageResponse<CustomerSummary>> list(
             @AuthenticationPrincipal Jwt jwt,
@@ -58,6 +63,7 @@ public class SellingRequestController {
     }
 
     @PreAuthorize("hasRole('BUYER')")
+    @Operation(summary = "Get")
     @GetMapping("/{id}")
     public ResponseEntity<CustomerDetail> get(
             @AuthenticationPrincipal Jwt jwt,
@@ -66,6 +72,7 @@ public class SellingRequestController {
     }
 
     @PreAuthorize("hasRole('BUYER')")
+    @Operation(summary = "Cancel")
     @PostMapping("/{id}/cancel")
     public ResponseEntity<CustomerDetail> cancel(
             @AuthenticationPrincipal Jwt jwt,
@@ -75,6 +82,7 @@ public class SellingRequestController {
     }
 
     @PreAuthorize("hasRole('BUYER')")
+    @Operation(summary = "Upload attachment")
     @PostMapping(value = "/{id}/attachments", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<AttachmentResponse> uploadAttachment(
             @AuthenticationPrincipal Jwt jwt,
@@ -86,6 +94,7 @@ public class SellingRequestController {
     }
 
     @PreAuthorize("hasRole('BUYER')")
+    @Operation(summary = "Download attachment")
     @GetMapping("/{id}/attachments/{attachmentId}/download")
     public ResponseEntity<org.springframework.core.io.Resource> downloadAttachment(
             @AuthenticationPrincipal Jwt jwt,

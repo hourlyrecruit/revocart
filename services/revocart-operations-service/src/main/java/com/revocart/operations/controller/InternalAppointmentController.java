@@ -1,4 +1,6 @@
 package com.revocart.operations.controller;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.revocart.operations.dto.request.UpsertAppointmentRequest;
 import com.revocart.operations.dto.response.AppointmentResponse;
@@ -27,6 +29,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+@Tag(name = "07 - Internal Appointment", description = "Manages Internal Appointment operations for this service.")
 @RestController
 @RequestMapping("/internal/v1")
 public class InternalAppointmentController {
@@ -43,6 +46,7 @@ public class InternalAppointmentController {
         this.internalToken = internalToken;
     }
 
+    @Operation(summary = "Upsert")
     @PostMapping("/appointments")
     public ResponseEntity<AppointmentResponse> upsert(
             @RequestHeader(value = "X-Internal-Token", required = false) String token,
@@ -51,6 +55,7 @@ public class InternalAppointmentController {
         return ResponseEntity.status(HttpStatus.CREATED).body(appointmentService.upsertInternal(request));
     }
 
+    @Operation(summary = "By request")
     @GetMapping("/appointments/by-request/{sellingRequestId}")
     public ResponseEntity<AppointmentResponse> byRequest(
             @RequestHeader(value = "X-Internal-Token", required = false) String token,
@@ -67,6 +72,7 @@ public class InternalAppointmentController {
         return ResponseEntity.ok(appointmentService.stats());
     }
 
+    @Operation(summary = "Store")
     @GetMapping("/stores/{id}")
     public ResponseEntity<StoreResponse> store(
             @RequestHeader(value = "X-Internal-Token", required = false) String token,
@@ -75,6 +81,7 @@ public class InternalAppointmentController {
         return ResponseEntity.ok(storeService.get(id));
     }
 
+    @Operation(summary = "Slots")
     @GetMapping("/stores/{id}/slots")
     public ResponseEntity<List<SlotResponse>> slots(
             @RequestHeader(value = "X-Internal-Token", required = false) String token,

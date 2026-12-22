@@ -1,4 +1,6 @@
 package com.revocart.operations.controller;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.revocart.operations.dto.request.BannerRequest;
 import com.revocart.operations.dto.request.CampaignRequest;
@@ -36,6 +38,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+@Tag(name = "09 - Media Content", description = "Manages Media Content operations for this service.")
 @RestController
 public class MediaContentController {
 
@@ -46,6 +49,7 @@ public class MediaContentController {
     }
 
     @PreAuthorize("hasAnyAuthority('STORE_MANAGE', 'WORKFORCE_MANAGE', 'WORKFORCE_SCHEDULE', 'REPAIR_ASSIGN', 'REPAIR_DIAGNOSE', 'REPAIR_QC')")
+    @Operation(summary = "Upload")
     @PostMapping(value = "/api/v1/admin/media", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<MediaResponse> upload(
             @AuthenticationPrincipal Jwt jwt,
@@ -70,12 +74,14 @@ public class MediaContentController {
     }
 
     @PreAuthorize("hasAnyAuthority('STORE_MANAGE', 'WORKFORCE_MANAGE', 'WORKFORCE_SCHEDULE', 'REPAIR_ASSIGN', 'REPAIR_DIAGNOSE', 'REPAIR_QC')")
+    @Operation(summary = "Get")
     @GetMapping("/api/v1/admin/media/{id}")
     public ResponseEntity<MediaResponse> get(@PathVariable UUID id) {
         return ResponseEntity.ok(service.getMedia(id));
     }
 
     @PreAuthorize("hasAnyAuthority('STORE_MANAGE', 'WORKFORCE_MANAGE', 'WORKFORCE_SCHEDULE', 'REPAIR_ASSIGN', 'REPAIR_DIAGNOSE', 'REPAIR_QC')")
+    @Operation(summary = "Update metadata")
     @PutMapping("/api/v1/admin/media/{id}")
     public ResponseEntity<MediaResponse> updateMetadata(
             @AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
@@ -84,6 +90,7 @@ public class MediaContentController {
     }
 
     @PreAuthorize("hasAnyAuthority('STORE_MANAGE', 'WORKFORCE_MANAGE', 'WORKFORCE_SCHEDULE', 'REPAIR_ASSIGN', 'REPAIR_DIAGNOSE', 'REPAIR_QC')")
+    @Operation(summary = "Set active")
     @PatchMapping("/api/v1/admin/media/{id}/active")
     public ResponseEntity<MediaResponse> setActive(
             @AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @RequestBody Map<String, Object> body) {
@@ -91,12 +98,14 @@ public class MediaContentController {
     }
 
     @PreAuthorize("hasAnyAuthority('STORE_MANAGE', 'WORKFORCE_MANAGE', 'WORKFORCE_SCHEDULE', 'REPAIR_ASSIGN', 'REPAIR_DIAGNOSE', 'REPAIR_QC')")
+    @Operation(summary = "Delete")
     @DeleteMapping("/api/v1/admin/media/{id}")
     public ResponseEntity<Void> delete(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
         service.deleteMedia(actor(jwt), id);
         return ResponseEntity.noContent().build();
     }
 
+    @Operation(summary = "Content")
     @GetMapping("/api/v1/media/{id}/content")
     public ResponseEntity<Resource> content(@PathVariable UUID id, @AuthenticationPrincipal Jwt jwt) {
         boolean admin = jwt != null && jwt.getClaimAsStringList("roles") != null
@@ -111,12 +120,14 @@ public class MediaContentController {
     }
 
     @PreAuthorize("hasAnyAuthority('STORE_MANAGE', 'WORKFORCE_MANAGE', 'WORKFORCE_SCHEDULE', 'REPAIR_ASSIGN', 'REPAIR_DIAGNOSE', 'REPAIR_QC')")
+    @Operation(summary = "Admin banners")
     @GetMapping("/api/v1/admin/homepage/banners")
     public ResponseEntity<List<BannerResponse>> adminBanners() {
         return ResponseEntity.ok(service.listBanners(false));
     }
 
     @PreAuthorize("hasAnyAuthority('STORE_MANAGE', 'WORKFORCE_MANAGE', 'WORKFORCE_SCHEDULE', 'REPAIR_ASSIGN', 'REPAIR_DIAGNOSE', 'REPAIR_QC')")
+    @Operation(summary = "Create banner")
     @PostMapping("/api/v1/admin/homepage/banners")
     public ResponseEntity<BannerResponse> createBanner(
             @AuthenticationPrincipal Jwt jwt, @RequestBody BannerRequest request) {
@@ -124,6 +135,7 @@ public class MediaContentController {
     }
 
     @PreAuthorize("hasAnyAuthority('STORE_MANAGE', 'WORKFORCE_MANAGE', 'WORKFORCE_SCHEDULE', 'REPAIR_ASSIGN', 'REPAIR_DIAGNOSE', 'REPAIR_QC')")
+    @Operation(summary = "Update banner")
     @PutMapping("/api/v1/admin/homepage/banners/{id}")
     public ResponseEntity<BannerResponse> updateBanner(
             @AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
@@ -132,6 +144,7 @@ public class MediaContentController {
     }
 
     @PreAuthorize("hasAnyAuthority('STORE_MANAGE', 'WORKFORCE_MANAGE', 'WORKFORCE_SCHEDULE', 'REPAIR_ASSIGN', 'REPAIR_DIAGNOSE', 'REPAIR_QC')")
+    @Operation(summary = "Set banner active")
     @PatchMapping("/api/v1/admin/homepage/banners/{id}/active")
     public ResponseEntity<BannerResponse> setBannerActive(
             @AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @RequestBody Map<String, Object> body) {
@@ -139,12 +152,14 @@ public class MediaContentController {
     }
 
     @PreAuthorize("hasAnyAuthority('STORE_MANAGE', 'WORKFORCE_MANAGE', 'WORKFORCE_SCHEDULE', 'REPAIR_ASSIGN', 'REPAIR_DIAGNOSE', 'REPAIR_QC')")
+    @Operation(summary = "Admin campaigns")
     @GetMapping("/api/v1/admin/homepage/campaigns")
     public ResponseEntity<List<CampaignResponse>> adminCampaigns() {
         return ResponseEntity.ok(service.listCampaigns(false));
     }
 
     @PreAuthorize("hasAnyAuthority('STORE_MANAGE', 'WORKFORCE_MANAGE', 'WORKFORCE_SCHEDULE', 'REPAIR_ASSIGN', 'REPAIR_DIAGNOSE', 'REPAIR_QC')")
+    @Operation(summary = "Create campaign")
     @PostMapping("/api/v1/admin/homepage/campaigns")
     public ResponseEntity<CampaignResponse> createCampaign(
             @AuthenticationPrincipal Jwt jwt, @RequestBody CampaignRequest request) {
@@ -152,6 +167,7 @@ public class MediaContentController {
     }
 
     @PreAuthorize("hasAnyAuthority('STORE_MANAGE', 'WORKFORCE_MANAGE', 'WORKFORCE_SCHEDULE', 'REPAIR_ASSIGN', 'REPAIR_DIAGNOSE', 'REPAIR_QC')")
+    @Operation(summary = "Update campaign")
     @PutMapping("/api/v1/admin/homepage/campaigns/{id}")
     public ResponseEntity<CampaignResponse> updateCampaign(
             @AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
@@ -160,6 +176,7 @@ public class MediaContentController {
     }
 
     @PreAuthorize("hasAnyAuthority('STORE_MANAGE', 'WORKFORCE_MANAGE', 'WORKFORCE_SCHEDULE', 'REPAIR_ASSIGN', 'REPAIR_DIAGNOSE', 'REPAIR_QC')")
+    @Operation(summary = "Set campaign active")
     @PatchMapping("/api/v1/admin/homepage/campaigns/{id}/active")
     public ResponseEntity<CampaignResponse> setCampaignActive(
             @AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @RequestBody Map<String, Object> body) {
@@ -167,12 +184,14 @@ public class MediaContentController {
     }
 
     @PreAuthorize("hasAnyAuthority('STORE_MANAGE', 'WORKFORCE_MANAGE', 'WORKFORCE_SCHEDULE', 'REPAIR_ASSIGN', 'REPAIR_DIAGNOSE', 'REPAIR_QC')")
+    @Operation(summary = "Admin sections")
     @GetMapping("/api/v1/admin/homepage/sections")
     public ResponseEntity<List<SectionResponse>> adminSections() {
         return ResponseEntity.ok(service.listSections(false));
     }
 
     @PreAuthorize("hasAnyAuthority('STORE_MANAGE', 'WORKFORCE_MANAGE', 'WORKFORCE_SCHEDULE', 'REPAIR_ASSIGN', 'REPAIR_DIAGNOSE', 'REPAIR_QC')")
+    @Operation(summary = "Create section")
     @PostMapping("/api/v1/admin/homepage/sections")
     public ResponseEntity<SectionResponse> createSection(
             @AuthenticationPrincipal Jwt jwt, @RequestBody SectionRequest request) {
@@ -180,6 +199,7 @@ public class MediaContentController {
     }
 
     @PreAuthorize("hasAnyAuthority('STORE_MANAGE', 'WORKFORCE_MANAGE', 'WORKFORCE_SCHEDULE', 'REPAIR_ASSIGN', 'REPAIR_DIAGNOSE', 'REPAIR_QC')")
+    @Operation(summary = "Update section")
     @PutMapping("/api/v1/admin/homepage/sections/{id}")
     public ResponseEntity<SectionResponse> updateSection(
             @AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
@@ -188,6 +208,7 @@ public class MediaContentController {
     }
 
     @PreAuthorize("hasAnyAuthority('STORE_MANAGE', 'WORKFORCE_MANAGE', 'WORKFORCE_SCHEDULE', 'REPAIR_ASSIGN', 'REPAIR_DIAGNOSE', 'REPAIR_QC')")
+    @Operation(summary = "Set section active")
     @PatchMapping("/api/v1/admin/homepage/sections/{id}/active")
     public ResponseEntity<SectionResponse> setSectionActive(
             @AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @RequestBody Map<String, Object> body) {
@@ -195,6 +216,7 @@ public class MediaContentController {
     }
 
     @PreAuthorize("hasAnyAuthority('STORE_MANAGE', 'WORKFORCE_MANAGE', 'WORKFORCE_SCHEDULE', 'REPAIR_ASSIGN', 'REPAIR_DIAGNOSE', 'REPAIR_QC')")
+    @Operation(summary = "Add item")
     @PostMapping("/api/v1/admin/homepage/sections/{id}/items")
     public ResponseEntity<SectionResponse> addItem(
             @AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
@@ -203,6 +225,7 @@ public class MediaContentController {
     }
 
     @PreAuthorize("hasAnyAuthority('STORE_MANAGE', 'WORKFORCE_MANAGE', 'WORKFORCE_SCHEDULE', 'REPAIR_ASSIGN', 'REPAIR_DIAGNOSE', 'REPAIR_QC')")
+    @Operation(summary = "Remove item")
     @DeleteMapping("/api/v1/admin/homepage/sections/{sectionId}/items/{itemId}")
     public ResponseEntity<SectionResponse> removeItem(
             @AuthenticationPrincipal Jwt jwt, @PathVariable UUID sectionId, @PathVariable UUID itemId) {
@@ -210,6 +233,7 @@ public class MediaContentController {
     }
 
     @PreAuthorize("hasAnyAuthority('STORE_MANAGE', 'WORKFORCE_MANAGE', 'WORKFORCE_SCHEDULE', 'REPAIR_ASSIGN', 'REPAIR_DIAGNOSE', 'REPAIR_QC')")
+    @Operation(summary = "Set item active")
     @PatchMapping("/api/v1/admin/homepage/sections/{sectionId}/items/{itemId}/active")
     public ResponseEntity<SectionResponse> setItemActive(
             @AuthenticationPrincipal Jwt jwt, @PathVariable UUID sectionId, @PathVariable UUID itemId,
@@ -218,16 +242,19 @@ public class MediaContentController {
                 Boolean.TRUE.equals(body.get("active"))));
     }
 
+    @Operation(summary = "Public homepage")
     @GetMapping("/api/v1/homepage")
     public ResponseEntity<List<SectionResponse>> publicHomepage() {
         return ResponseEntity.ok(service.publicHomepage());
     }
 
+    @Operation(summary = "Public banners")
     @GetMapping("/api/v1/homepage/banners")
     public ResponseEntity<List<BannerResponse>> publicBanners() {
         return ResponseEntity.ok(service.listBanners(true));
     }
 
+    @Operation(summary = "Public campaigns")
     @GetMapping("/api/v1/homepage/campaigns")
     public ResponseEntity<List<CampaignResponse>> publicCampaigns() {
         return ResponseEntity.ok(service.listCampaigns(true));

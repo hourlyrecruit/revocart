@@ -1,5 +1,6 @@
 server:
   port: 8080
+  forward-headers-strategy: framework
   max-http-request-header-size: 16KB
 
 spring:
@@ -18,7 +19,7 @@ spring:
         webflux:
           httpclient:
             connect-timeout: 3000
-            response-timeout: 15s
+            response-timeout: 30s
           default-filters:
             - RemoveRequestHeader=Cookie
             - DedupeResponseHeader=Access-Control-Allow-Origin Access-Control-Allow-Credentials, RETAIN_FIRST
@@ -59,6 +60,60 @@ spring:
               uri: ${REVOCART_REPORTING_URI:lb://revocart-reporting-service}
               predicates:
                 - Path=/api/v1/admin/analytics/**,/api/v1/admin/reports/**
+            - id: identity-service-openapi
+              uri: ${REVOCART_IDENTITY_URI:lb://revocart-identity-service}
+              predicates:
+                - Path=/v3/api-docs/identity
+              filters:
+                - SetPath=/v3/api-docs
+            - id: catalog-search-service-openapi
+              uri: ${REVOCART_CATALOG_URI:lb://revocart-catalog-search-service}
+              predicates:
+                - Path=/v3/api-docs/catalog
+              filters:
+                - SetPath=/v3/api-docs
+            - id: inventory-refurb-service-openapi
+              uri: ${REVOCART_INVENTORY_URI:lb://revocart-inventory-refurb-service}
+              predicates:
+                - Path=/v3/api-docs/inventory
+              filters:
+                - SetPath=/v3/api-docs
+            - id: pricing-checkout-service-openapi
+              uri: ${REVOCART_PRICING_URI:lb://revocart-pricing-checkout-service}
+              predicates:
+                - Path=/v3/api-docs/pricing
+              filters:
+                - SetPath=/v3/api-docs
+            - id: order-fulfillment-service-openapi
+              uri: ${REVOCART_ORDER_URI:lb://revocart-order-fulfillment-service}
+              predicates:
+                - Path=/v3/api-docs/order
+              filters:
+                - SetPath=/v3/api-docs
+            - id: payment-service-openapi
+              uri: ${REVOCART_PAYMENT_URI:lb://revocart-payment-service}
+              predicates:
+                - Path=/v3/api-docs/payment
+              filters:
+                - SetPath=/v3/api-docs
+            - id: operations-service-openapi
+              uri: ${REVOCART_OPERATIONS_URI:lb://revocart-operations-service}
+              predicates:
+                - Path=/v3/api-docs/operations
+              filters:
+                - SetPath=/v3/api-docs
+            - id: support-notification-service-openapi
+              uri: ${REVOCART_SUPPORT_URI:lb://revocart-support-notification-service}
+              predicates:
+                - Path=/v3/api-docs/support
+              filters:
+                - SetPath=/v3/api-docs
+            - id: reporting-service-openapi
+              uri: ${REVOCART_REPORTING_URI:lb://revocart-reporting-service}
+              predicates:
+                - Path=/v3/api-docs/reporting
+              filters:
+                - SetPath=/v3/api-docs
 
 revocart:
   security:
@@ -66,8 +121,7 @@ revocart:
       jwk-set-uri: ${REVOCART_JWT_PUBLIC_KEY_JWK_URI:http://localhost:8081/api/v1/auth/.well-known/jwks.json}
   gateway:
     security:
-      allowed-origin-patterns:
-        - http://localhost:*
+      allowed-origin-patterns: ${REVOCART_ALLOWED_ORIGIN_PATTERNS:http://localhost:*}
     rate-limit:
       enabled: true
       provider: ${REVOCART_RATE_LIMIT_PROVIDER:auto}
@@ -108,6 +162,26 @@ management:
 springdoc:
   swagger-ui:
     path: /swagger-ui.html
+    disable-swagger-default-url: true
+    urls:
+      - name: Identity
+        url: /v3/api-docs/identity
+      - name: Catalog & Search
+        url: /v3/api-docs/catalog
+      - name: Inventory & Refurbishment
+        url: /v3/api-docs/inventory
+      - name: Pricing & Checkout
+        url: /v3/api-docs/pricing
+      - name: Order & Fulfillment
+        url: /v3/api-docs/order
+      - name: Payment
+        url: /v3/api-docs/payment
+      - name: Operations
+        url: /v3/api-docs/operations
+      - name: Support & Notifications
+        url: /v3/api-docs/support
+      - name: Reporting
+        url: /v3/api-docs/reporting
 
 logging:
   pattern:

@@ -1,4 +1,6 @@
 package com.revocart.payment.controller;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.revocart.payment.exception.ApiException;
 import com.revocart.payment.service.PaymentService;
@@ -14,6 +16,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 
+@Tag(name = "03 - Internal Refund", description = "Manages Internal Refund operations for this service.")
 @RestController
 @RequestMapping("/internal/v1/payments/refunds")
 public class InternalRefundController {
@@ -27,6 +30,7 @@ public class InternalRefundController {
         this.internalToken = internalToken;
     }
 
+    @Operation(summary = "Create refund")
     @PostMapping
     public ResponseEntity<com.revocart.payment.dto.response.RefundResponse> createRefund(
             @RequestHeader(value = "X-Internal-Token", required = false) String token,

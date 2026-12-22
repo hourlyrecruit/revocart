@@ -1,4 +1,6 @@
 package com.revocart.payment.controller;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.revocart.payment.exception.ApiException;
 import com.revocart.payment.service.PaymentService;
@@ -19,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+@Tag(name = "02 - Internal Payment", description = "Manages Internal Payment operations for this service.")
 @RestController
 @RequestMapping("/internal/v1")
 public class InternalPaymentController {
@@ -47,6 +50,7 @@ public class InternalPaymentController {
         return ResponseEntity.ok(paymentService.getPaymentStatusByOrder(orderId));
     }
 
+    @Operation(summary = "Record selling payment")
     @PostMapping("/selling-payments")
     public ResponseEntity<com.revocart.payment.dto.response.SellingPaymentResponse> recordSellingPayment(
             @RequestHeader(value = "X-Internal-Token", required = false) String token,
@@ -56,6 +60,7 @@ public class InternalPaymentController {
                 .body(paymentService.recordSellingPaymentInternal(request));
     }
 
+    @Operation(summary = "List selling payments")
     @GetMapping("/selling-payments")
     public ResponseEntity<List<com.revocart.payment.dto.response.SellingPaymentResponse>> listSellingPayments(
             @RequestHeader(value = "X-Internal-Token", required = false) String token,

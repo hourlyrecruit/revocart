@@ -1,0 +1,373 @@
+# RevoCart local application stack (Eureka, 9 services, API gateway).
+#
+# Prerequisites:
+#   1. Infrastructure is running:  docker compose -f docker/docker-compose.yml up -d
+#   2. Start from the repository root:
+#        docker compose --env-file .env -f docker/docker-compose.apps.yml up -d --build
+#      The identity JWT keys in .env are multi-line values. If your Compose version
+#      rejects them, load .env with bash first and omit --env-file:
+#        set -a; . ./.env; set +a
+#        docker compose -f docker/docker-compose.apps.yml up -d --build
+#
+# Notes:
+#   - All apps join the existing infrastructure network and use its DNS names
+#     (postgres, redis, kafka, minio).
+#   - Kafka is reached on the internal listener kafka:29092. Host tools keep localhost:9092.
+#   - Only the API gateway publishes a host port, bound to 127.0.0.1.
+#   - Start order: eureka -> 9 services -> gateway (health-gated with depends_on).
+#   - Stop: docker compose -f docker/docker-compose.apps.yml down  (volumes are kept)
+
+name: revocart-local-apps
+
+networks:
+  revocart-net:
+    external: true
+    name: revocart-local-infra_revocart-net
+
+volumes:
+  operations_uploads:
+
+x-app-env: &app-env
+  SPRING_PROFILES_ACTIVE: local
+  EUREKA_SERVER_URL: http://revocart-eureka:8761/eureka/
+
+x-service-env: &service-env
+  <<: *app-env
+  JAVA_TOOL_OPTIONS: -Xms128m -Xmx256m
+  POSTGRES_HOST: postgres
+  POSTGRES_PORT: "5432"
+  POSTGRES_USER: ${POSTGRES_USER:-postgres}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+  KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+  REVOCART_INTERNAL_TOKEN: ${REVOCART_INTERNAL_TOKEN:-revocart-local-internal-token}
+  REVOCART_JWT_PUBLIC_KEY_JWK_URI: http://revocart-identity-service:8081/api/v1/auth/.well-known/jwks.json
+  REVOCART_ALLOWED_ORIGIN_PATTERNS: ${REVOCART_ALLOWED_ORIGIN_PATTERNS:-http://localhost:*}
+  MINIO_ENDPOINT: http://minio:9000
+  MINIO_BUCKET: ${MINIO_BUCKET:-revocart-local-media}
+  MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-}
+  MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-}
+
+services:
+  revocart-eureka:
+    image: revocart-eureka:local
+    container_name: revocart-eureka
+    restart: unless-stopped
+    build:
+      context: ..
+      dockerfile: infrastructure/revocart-eureka/Dockerfile
+    networks:
+      - revocart-net
+    expose:
+      - "8761"
+    environment:
+      <<: *app-env
+      JAVA_TOOL_OPTIONS: -Xms128m -Xmx256m
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c \"exec 3<>/dev/tcp/127.0.0.1/8761; printf 'GET /actuator/health HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3; head -n 1 <&3 | grep -q 200\""]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  revocart-identity-service:
+    image: revocart-identity-service:local
+    container_name: revocart-identity-service
+    restart: unless-stopped
+    build:
+      context: ..
+      dockerfile: services/revocart-identity-service/Dockerfile
+    networks:
+      - revocart-net
+    expose:
+      - "8081"
+    environment:
+      <<: *service-env
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      REVOCART_SUPPORT_URL: http://revocart-support-notification-service:8089
+      REVOCART_JWT_ISSUER: ${REVOCART_JWT_ISSUER:-https://auth.local.revocart.internal}
+      REVOCART_JWT_KEY_ID: ${REVOCART_JWT_KEY_ID:-revocart-identity-key-1}
+      REVOCART_JWT_PRIVATE_KEY_PEM: ${REVOCART_JWT_PRIVATE_KEY_PEM:?REVOCART_JWT_PRIVATE_KEY_PEM is required}
+      REVOCART_JWT_PUBLIC_KEY_PEM: ${REVOCART_JWT_PUBLIC_KEY_PEM:?REVOCART_JWT_PUBLIC_KEY_PEM is required}
+      REVOCART_BOOTSTRAP_ADMIN_EMAIL: ${REVOCART_BOOTSTRAP_ADMIN_EMAIL:-}
+      REVOCART_BOOTSTRAP_ADMIN_PASSWORD: ${REVOCART_BOOTSTRAP_ADMIN_PASSWORD:-}
+      REVOCART_BOOTSTRAP_ADMIN_FULL_NAME: ${REVOCART_BOOTSTRAP_ADMIN_FULL_NAME:-}
+    mem_limit: 384m
+    depends_on:
+      revocart-eureka:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c \"exec 3<>/dev/tcp/127.0.0.1/8081; printf 'GET /actuator/health HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3; head -n 1 <&3 | grep -q 200\""]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 60s
+
+  revocart-catalog-search-service:
+    image: revocart-catalog-search-service:local
+    container_name: revocart-catalog-search-service
+    restart: unless-stopped
+    build:
+      context: ..
+      dockerfile: services/revocart-catalog-search-service/Dockerfile
+    networks:
+      - revocart-net
+    expose:
+      - "8083"
+    environment:
+      <<: *service-env
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+    mem_limit: 384m
+    depends_on:
+      revocart-eureka:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c \"exec 3<>/dev/tcp/127.0.0.1/8083; printf 'GET /actuator/health HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3; head -n 1 <&3 | grep -q 200\""]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 60s
+
+  revocart-inventory-refurb-service:
+    image: revocart-inventory-refurb-service:local
+    container_name: revocart-inventory-refurb-service
+    restart: unless-stopped
+    build:
+      context: ..
+      dockerfile: services/revocart-inventory-refurb-service/Dockerfile
+    networks:
+      - revocart-net
+    expose:
+      - "8084"
+    environment:
+      <<: *service-env
+      REVOCART_CATALOG_URL: http://revocart-catalog-search-service:8083
+    mem_limit: 384m
+    depends_on:
+      revocart-eureka:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c \"exec 3<>/dev/tcp/127.0.0.1/8084; printf 'GET /actuator/health HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3; head -n 1 <&3 | grep -q 200\""]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 60s
+
+  revocart-pricing-checkout-service:
+    image: revocart-pricing-checkout-service:local
+    container_name: revocart-pricing-checkout-service
+    restart: unless-stopped
+    build:
+      context: ..
+      dockerfile: services/revocart-pricing-checkout-service/Dockerfile
+    networks:
+      - revocart-net
+    expose:
+      - "8085"
+    environment:
+      <<: *service-env
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      REVOCART_CATALOG_URL: http://revocart-catalog-search-service:8083
+      REVOCART_INVENTORY_URL: http://revocart-inventory-refurb-service:8084
+      REVOCART_ORDER_URL: http://revocart-order-fulfillment-service:8086
+    mem_limit: 384m
+    depends_on:
+      revocart-eureka:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c \"exec 3<>/dev/tcp/127.0.0.1/8085; printf 'GET /actuator/health HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3; head -n 1 <&3 | grep -q 200\""]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 60s
+
+  revocart-order-fulfillment-service:
+    image: revocart-order-fulfillment-service:local
+    container_name: revocart-order-fulfillment-service
+    restart: unless-stopped
+    build:
+      context: ..
+      dockerfile: services/revocart-order-fulfillment-service/Dockerfile
+    networks:
+      - revocart-net
+    expose:
+      - "8086"
+    environment:
+      <<: *service-env
+      REVOCART_INVENTORY_URL: http://revocart-inventory-refurb-service:8084
+      REVOCART_PAYMENT_URL: http://revocart-payment-service:8087
+      REVOCART_PRICING_URL: http://revocart-pricing-checkout-service:8085
+    mem_limit: 384m
+    depends_on:
+      revocart-eureka:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c \"exec 3<>/dev/tcp/127.0.0.1/8086; printf 'GET /actuator/health HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3; head -n 1 <&3 | grep -q 200\""]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 60s
+
+  revocart-payment-service:
+    image: revocart-payment-service:local
+    container_name: revocart-payment-service
+    restart: unless-stopped
+    build:
+      context: ..
+      dockerfile: services/revocart-payment-service/Dockerfile
+    networks:
+      - revocart-net
+    expose:
+      - "8087"
+    environment:
+      <<: *service-env
+    mem_limit: 384m
+    depends_on:
+      revocart-eureka:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c \"exec 3<>/dev/tcp/127.0.0.1/8087; printf 'GET /actuator/health HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3; head -n 1 <&3 | grep -q 200\""]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 60s
+
+  revocart-operations-service:
+    image: revocart-operations-service:local
+    container_name: revocart-operations-service
+    restart: unless-stopped
+    build:
+      context: ..
+      dockerfile: services/revocart-operations-service/Dockerfile
+    networks:
+      - revocart-net
+    expose:
+      - "8088"
+    environment:
+      <<: *service-env
+      REVOCART_INVENTORY_URL: http://revocart-inventory-refurb-service:8084
+      REVOCART_PAYMENT_URL: http://revocart-payment-service:8087
+      REVOCART_PRICING_URL: http://revocart-pricing-checkout-service:8085
+      REVOCART_SUPPORT_URL: http://revocart-support-notification-service:8089
+      REVOCART_ORDER_URL: http://revocart-order-fulfillment-service:8086
+      REVOCART_UPLOAD_DIR: /app/data/uploads/acquisition
+    volumes:
+      - operations_uploads:/app/data/uploads
+    mem_limit: 384m
+    depends_on:
+      revocart-eureka:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c \"exec 3<>/dev/tcp/127.0.0.1/8088; printf 'GET /actuator/health HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3; head -n 1 <&3 | grep -q 200\""]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 60s
+
+  revocart-support-notification-service:
+    image: revocart-support-notification-service:local
+    container_name: revocart-support-notification-service
+    restart: unless-stopped
+    build:
+      context: ..
+      dockerfile: services/revocart-support-notification-service/Dockerfile
+    networks:
+      - revocart-net
+    expose:
+      - "8089"
+    environment:
+      <<: *service-env
+      REVOCART_ORDER_URL: http://revocart-order-fulfillment-service:8086
+      REVOCART_PAYMENT_URL: http://revocart-payment-service:8087
+    mem_limit: 384m
+    depends_on:
+      revocart-eureka:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c \"exec 3<>/dev/tcp/127.0.0.1/8089; printf 'GET /actuator/health HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3; head -n 1 <&3 | grep -q 200\""]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 60s
+
+  revocart-reporting-service:
+    image: revocart-reporting-service:local
+    container_name: revocart-reporting-service
+    restart: unless-stopped
+    build:
+      context: ..
+      dockerfile: services/revocart-reporting-service/Dockerfile
+    networks:
+      - revocart-net
+    expose:
+      - "8090"
+    environment:
+      <<: *service-env
+      REVOCART_IDENTITY_URL: http://revocart-identity-service:8081
+      REVOCART_CATALOG_URL: http://revocart-catalog-search-service:8083
+      REVOCART_INVENTORY_URL: http://revocart-inventory-refurb-service:8084
+      REVOCART_ORDER_URL: http://revocart-order-fulfillment-service:8086
+      REVOCART_PAYMENT_URL: http://revocart-payment-service:8087
+      REVOCART_OPERATIONS_URL: http://revocart-operations-service:8088
+      REVOCART_SUPPORT_URL: http://revocart-support-notification-service:8089
+    mem_limit: 384m
+    depends_on:
+      revocart-eureka:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c \"exec 3<>/dev/tcp/127.0.0.1/8090; printf 'GET /actuator/health HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3; head -n 1 <&3 | grep -q 200\""]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 60s
+
+  revocart-gateway:
+    image: revocart-gateway:local
+    container_name: revocart-gateway
+    restart: unless-stopped
+    build:
+      context: ..
+      dockerfile: infrastructure/revocart-gateway/Dockerfile
+    networks:
+      - revocart-net
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      <<: *app-env
+      JAVA_TOOL_OPTIONS: -Xms128m -Xmx384m
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      REVOCART_JWT_PUBLIC_KEY_JWK_URI: http://revocart-identity-service:8081/api/v1/auth/.well-known/jwks.json
+      REVOCART_PUBLIC_BASE_URL: ${REVOCART_PUBLIC_BASE_URL:-}
+      REVOCART_ALLOWED_ORIGIN_PATTERNS: ${REVOCART_ALLOWED_ORIGIN_PATTERNS:-http://localhost:*}
+    mem_limit: 512m
+    depends_on:
+      revocart-eureka:
+        condition: service_healthy
+      revocart-identity-service:
+        condition: service_healthy
+      revocart-catalog-search-service:
+        condition: service_healthy
+      revocart-inventory-refurb-service:
+        condition: service_healthy
+      revocart-pricing-checkout-service:
+        condition: service_healthy
+      revocart-order-fulfillment-service:
+        condition: service_healthy
+      revocart-payment-service:
+        condition: service_healthy
+      revocart-operations-service:
+        condition: service_healthy
+      revocart-support-notification-service:
+        condition: service_healthy
+      revocart-reporting-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c \"exec 3<>/dev/tcp/127.0.0.1/8080; printf 'GET /actuator/health HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3; head -n 1 <&3 | grep -q 200\""]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 45s

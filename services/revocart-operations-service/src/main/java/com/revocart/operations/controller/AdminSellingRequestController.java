@@ -1,4 +1,6 @@
 package com.revocart.operations.controller;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.revocart.operations.dto.request.CollectRequest;
 import com.revocart.operations.dto.request.CompleteInspectionRequest;
@@ -36,6 +38,7 @@ import org.springframework.web.multipart.MultipartFile;
 import java.time.LocalDate;
 import java.util.UUID;
 
+@Tag(name = "03 - Admin Selling Request", description = "Manages Admin Selling Request operations for this service.")
 @RestController
 @RequestMapping("/api/v1/admin/selling-requests")
 @PreAuthorize("hasAnyAuthority('STORE_MANAGE', 'WORKFORCE_MANAGE', 'WORKFORCE_SCHEDULE', 'REPAIR_ASSIGN', 'REPAIR_DIAGNOSE', 'REPAIR_QC')")
@@ -50,6 +53,7 @@ public class AdminSellingRequestController {
         this.reportService = reportService;
     }
 
+    @Operation(summary = "List")
     @GetMapping
     public ResponseEntity<PageResponse<AdminSummary>> list(
             @RequestParam(required = false) String status,
@@ -62,11 +66,13 @@ public class AdminSellingRequestController {
         return ResponseEntity.ok(sellingRequestService.listAdmin(status, visitType, query, from, to, page, size));
     }
 
+    @Operation(summary = "Get")
     @GetMapping("/{id}")
     public ResponseEntity<AdminDetail> get(@PathVariable UUID id) {
         return ResponseEntity.ok(sellingRequestService.getAdmin(id));
     }
 
+    @Operation(summary = "Update status")
     @PostMapping("/{id}/status")
     public ResponseEntity<AdminDetail> updateStatus(
             @AuthenticationPrincipal Jwt jwt,
@@ -76,6 +82,7 @@ public class AdminSellingRequestController {
                 UUID.fromString(jwt.getSubject()), id, request));
     }
 
+    @Operation(summary = "Update notes")
     @PostMapping("/{id}/notes")
     public ResponseEntity<AdminDetail> updateNotes(
             @AuthenticationPrincipal Jwt jwt,
@@ -85,6 +92,7 @@ public class AdminSellingRequestController {
                 UUID.fromString(jwt.getSubject()), id, request));
     }
 
+    @Operation(summary = "Add message")
     @PostMapping("/{id}/messages")
     public ResponseEntity<AdminDetail> addMessage(
             @AuthenticationPrincipal Jwt jwt,
@@ -94,6 +102,7 @@ public class AdminSellingRequestController {
                 UUID.fromString(jwt.getSubject()), id, request));
     }
 
+    @Operation(summary = "Schedule")
     @PostMapping("/{id}/schedule")
     public ResponseEntity<AdminDetail> schedule(
             @AuthenticationPrincipal Jwt jwt,
@@ -103,6 +112,7 @@ public class AdminSellingRequestController {
                 UUID.fromString(jwt.getSubject()), id, request));
     }
 
+    @Operation(summary = "Start inspection")
     @PostMapping("/{id}/inspection/start")
     public ResponseEntity<AdminDetail> startInspection(
             @AuthenticationPrincipal Jwt jwt,
@@ -112,6 +122,7 @@ public class AdminSellingRequestController {
                 UUID.fromString(jwt.getSubject()), id, request));
     }
 
+    @Operation(summary = "Complete inspection")
     @PostMapping("/{id}/inspection/complete")
     public ResponseEntity<AdminDetail> completeInspection(
             @AuthenticationPrincipal Jwt jwt,
@@ -121,6 +132,7 @@ public class AdminSellingRequestController {
                 UUID.fromString(jwt.getSubject()), id, request));
     }
 
+    @Operation(summary = "Collect")
     @PostMapping("/{id}/collect")
     public ResponseEntity<AdminDetail> collect(
             @AuthenticationPrincipal Jwt jwt,
@@ -130,6 +142,7 @@ public class AdminSellingRequestController {
                 UUID.fromString(jwt.getSubject()), id, request));
     }
 
+    @Operation(summary = "Initiate payment")
     @PostMapping("/{id}/payment/initiate")
     public ResponseEntity<AdminDetail> initiatePayment(
             @AuthenticationPrincipal Jwt jwt,
@@ -138,6 +151,7 @@ public class AdminSellingRequestController {
                 UUID.fromString(jwt.getSubject()), id));
     }
 
+    @Operation(summary = "Record payment")
     @PostMapping("/{id}/payment/record")
     public ResponseEntity<AdminDetail> recordPayment(
             @AuthenticationPrincipal Jwt jwt,
@@ -147,6 +161,7 @@ public class AdminSellingRequestController {
                 UUID.fromString(jwt.getSubject()), id, request));
     }
 
+    @Operation(summary = "Create inventory intake")
     @PostMapping("/{id}/inventory-intake")
     public ResponseEntity<AdminDetail> createInventoryIntake(
             @AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
@@ -162,11 +177,13 @@ public class AdminSellingRequestController {
                 UUID.fromString(jwt.getSubject()), id, body));
     }
 
+    @Operation(summary = "Acquisition report")
     @GetMapping("/{id}/corrections")
     public ResponseEntity<java.util.List<java.util.Map<String, Object>>> listCorrections(@PathVariable UUID id) {
         return ResponseEntity.ok(sellingRequestService.listCorrectionsAdmin(id));
     }
 
+    @Operation(summary = "Acquisition report")
     @GetMapping("/reports/acquisition")
     public ResponseEntity<byte[]> acquisitionReport(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
@@ -195,6 +212,7 @@ public class AdminSellingRequestController {
                 .body(body);
     }
 
+    @Operation(summary = "Upload attachment")
     @PostMapping(value = "/{id}/attachments", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<AttachmentResponse> uploadAttachment(
             @AuthenticationPrincipal Jwt jwt,
@@ -205,6 +223,7 @@ public class AdminSellingRequestController {
                 UUID.fromString(jwt.getSubject()), "ADMIN", id, file, attachmentType));
     }
 
+    @Operation(summary = "Download attachment")
     @GetMapping("/{id}/attachments/{attachmentId}/download")
     public ResponseEntity<org.springframework.core.io.Resource> downloadAttachment(
             @AuthenticationPrincipal Jwt jwt,

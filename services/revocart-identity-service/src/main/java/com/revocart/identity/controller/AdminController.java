@@ -1,4 +1,6 @@
 package com.revocart.identity.controller;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.revocart.identity.dto.request.CreateStaffUserRequest;
 import com.revocart.identity.dto.request.UpdateRolePermissionsRequest;
@@ -38,6 +40,7 @@ import java.util.UUID;
  * method. Permission codes are the ones seeded in the Flyway migrations, e.g.
  * {@code IDENTITY_STAFF_CREATE}.</p>
  */
+@Tag(name = "02 - Admin", description = "Manages Admin operations for this service.")
 @RestController
 @RequestMapping("/api/v1/admin")
 public class AdminController {
@@ -59,6 +62,7 @@ public class AdminController {
             @ApiResponse(responseCode = "409", description = "IDENTITY_DUPLICATE_EMAIL_OR_PHONE.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
     @PreAuthorize("hasAuthority('IDENTITY_STAFF_CREATE')")
+    @Operation(summary = "Create staff user")
     @PostMapping("/staff-users")
     public ResponseEntity<UserProfileResponse> createStaffUser(@AuthenticationPrincipal Jwt jwt,
                                                                @Valid @RequestBody CreateStaffUserRequest request) {
@@ -75,6 +79,7 @@ public class AdminController {
             @ApiResponse(responseCode = "409", description = "IDENTITY_ADMIN_LOCKOUT_PREVENTED.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
     @PreAuthorize("hasAuthority('IDENTITY_PERM_MANAGE')")
+    @Operation(summary = "Update user permissions")
     @PutMapping("/users/{userId}/permissions")
     public ResponseEntity<UserProfileResponse> updateUserPermissions(
             @AuthenticationPrincipal Jwt jwt,
@@ -93,6 +98,7 @@ public class AdminController {
             @ApiResponse(responseCode = "409", description = "IDENTITY_INVALID_STATE_TRANSITION or IDENTITY_ADMIN_LOCKOUT_PREVENTED.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
     @PreAuthorize("hasAuthority('IDENTITY_USER_STATUS')")
+    @Operation(summary = "Update user status")
     @PostMapping("/users/{userId}/status")
     public ResponseEntity<UserProfileResponse> updateUserStatus(
             @AuthenticationPrincipal Jwt jwt,
@@ -110,6 +116,7 @@ public class AdminController {
             @ApiResponse(responseCode = "404", description = "IDENTITY_ROLE_NOT_FOUND.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
     @PreAuthorize("hasAuthority('IDENTITY_ROLE_PERM_READ')")
+    @Operation(summary = "Get role permissions")
     @GetMapping("/roles/{roleCode}/permissions")
     public ResponseEntity<RolePermissionsResponse> getRolePermissions(@PathVariable PublicRole roleCode) {
         return ResponseEntity.ok(rolePermissionService.getPermissions(roleCode));
@@ -124,6 +131,7 @@ public class AdminController {
             @ApiResponse(responseCode = "409", description = "IDENTITY_ADMIN_LOCKOUT_PREVENTED.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
     @PreAuthorize("hasAuthority('IDENTITY_ROLE_PERM_MANAGE')")
+    @Operation(summary = "Replace role permissions")
     @PutMapping("/roles/{roleCode}/permissions")
     public ResponseEntity<RolePermissionsResponse> replaceRolePermissions(
             @AuthenticationPrincipal Jwt jwt,

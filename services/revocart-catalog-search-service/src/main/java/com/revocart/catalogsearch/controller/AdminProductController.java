@@ -1,4 +1,6 @@
 package com.revocart.catalogsearch.controller;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.revocart.catalogsearch.dto.request.ProductRequest;
 import com.revocart.catalogsearch.dto.response.PageResponse;
@@ -20,6 +22,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.Map;
 import java.util.UUID;
 
+@Tag(name = "01 - Admin Product", description = "Manages Admin Product operations for this service.")
 @RestController
 @RequestMapping("/api/v1/admin/products")
 @PreAuthorize("hasAnyAuthority('CATALOG_WRITE', 'CATALOG_PUBLISH', 'SEARCH_ADMIN')")
@@ -31,6 +34,7 @@ public class AdminProductController {
         this.catalogService = catalogService;
     }
 
+    @Operation(summary = "List products")
     @GetMapping
     public ResponseEntity<PageResponse<ProductResponse>> listProducts(
             @RequestParam(required = false) String query,
@@ -44,16 +48,19 @@ public class AdminProductController {
         return ResponseEntity.ok(catalogService.listAdmin(query, category, brand, productType, status, sort, page, size));
     }
 
+    @Operation(summary = "Create")
     @GetMapping("/stats")
     public ResponseEntity<Map<String, Object>> stats() {
         return ResponseEntity.ok(catalogService.stats());
     }
 
+    @Operation(summary = "Create")
     @PostMapping
     public ResponseEntity<ProductResponse> create(@Valid @RequestBody ProductRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(catalogService.create(request));
     }
 
+    @Operation(summary = "Update")
     @PutMapping("/{id}")
     public ResponseEntity<ProductResponse> update(@PathVariable UUID id,
                                                                  @Valid @RequestBody ProductRequest request) {

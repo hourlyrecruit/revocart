@@ -1,4 +1,6 @@
 package com.revocart.catalogsearch.controller;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.revocart.catalogsearch.dto.response.FacetResponse;
 import com.revocart.catalogsearch.dto.response.PageResponse;
@@ -14,6 +16,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 import java.util.UUID;
 
+@Tag(name = "02 - Catalog", description = "Manages Catalog operations for this service.")
 @RestController
 @RequestMapping("/api/v1")
 public class CatalogController {
@@ -24,6 +27,7 @@ public class CatalogController {
         this.catalogService = catalogService;
     }
 
+    @Operation(summary = "List products")
     @GetMapping("/products")
     public ResponseEntity<PageResponse<ProductResponse>> listProducts(
             @RequestParam(required = false) String query,
@@ -36,16 +40,19 @@ public class CatalogController {
         return ResponseEntity.ok(catalogService.listPublic(query, category, brand, productType, sort, page, size));
     }
 
+    @Operation(summary = "Get product")
     @GetMapping("/products/{id}")
     public ResponseEntity<ProductResponse> getProduct(@PathVariable UUID id) {
         return ResponseEntity.ok(catalogService.getPublic(id));
     }
 
+    @Operation(summary = "Categories")
     @GetMapping("/categories")
     public ResponseEntity<List<FacetResponse>> categories() {
         return ResponseEntity.ok(catalogService.categories());
     }
 
+    @Operation(summary = "Brands")
     @GetMapping("/brands")
     public ResponseEntity<List<FacetResponse>> brands() {
         return ResponseEntity.ok(catalogService.brands());
