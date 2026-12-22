@@ -45,8 +45,28 @@ The script loads `.env`, installs `revocart-common`, compiles the service, then 
 ./run-all-services.sh
 ```
 
-Starts eureka first, then the services, then gateway. It waits for each port before the next start.
+Starts eureka first, then the services, then gateway.
+After each start, the script calls `http://127.0.0.1:<port>/actuator/health` until it gets HTTP 200, or until a timeout of 150 seconds.
+Then the script starts the next service.
+If health does not return 200 in time, the script stops that service, prints the last 20 log lines, and exits with code 1.
 Logs go to `logs/run/<service>.log`.
+
+## Health summary
+
+At the end, the script prints a health summary table:
+
+```
+Health summary
+SERVICE                  PORT   RESULT           HEALTH
+pricing-checkout         8085   started          UP (HTTP 200)
+```
+
+| Column | Meaning |
+| --- | --- |
+| `SERVICE` | Service name. |
+| `PORT` | Port from `application.yml`. |
+| `RESULT` | `started`, `skipped` (port in use), `already running` (started by the script), or `failed`. |
+| `HEALTH` | `UP (HTTP 200)`, `HTTP <code>` (not 200), or `no response`. |
 
 Start only some services:
 
@@ -60,6 +80,11 @@ Show status:
 ./run-all-services.sh status
 ```
 
+The status table has four columns: `SERVICE`, `PORT`, `STATE` and `HEALTH`.
+`STATE` shows `running (script, PID <n>)`, `port in use (maybe started elsewhere)` or `stopped`.
+If the port is open, the script calls `/actuator/health` and shows `UP (HTTP 200)`, `HTTP <code>` or `no response` in `HEALTH`.
+If the port is closed, `HEALTH` is `-`.
+
 Stop services started by the script:
 
 ```bash
@@ -67,6 +92,7 @@ Stop services started by the script:
 ```
 
 If a port is already in use (for example, a service started in IntelliJ), the script skips that service.
+The health summary still shows the health result for the running service on that port.
 
 ## All service names
 
