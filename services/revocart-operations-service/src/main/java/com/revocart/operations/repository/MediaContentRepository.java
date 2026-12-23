@@ -1,6 +1,7 @@
 package com.revocart.operations.repository;
 
 import com.revocart.operations.service.AcquisitionUploadService;
+import com.revocart.operations.storage.StorageVisibility;
 
 import com.revocart.operations.dto.request.BannerRequest;
 import com.revocart.operations.dto.request.CampaignRequest;
@@ -62,21 +63,24 @@ public class MediaContentRepository {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_VISIBILITY",
                     "Visibility must be PUBLIC or PRIVATE.");
         }
-        StoredFile stored = uploadService.store(file);
+        StorageVisibility storageVisibility = StorageVisibility.from(vis);
+        StoredFile stored = uploadService.store(file, storageVisibility);
         UUID id = UUID.randomUUID();
         try {
             em.createNativeQuery("""
                     INSERT INTO media_assets (id, storage_key, original_filename, content_type, size_bytes, title,
-                        alt_text, category, visibility, metadata, active, uploaded_by, created_at, updated_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, TRUE, ?, NOW(), NOW())
+                        alt_text, category, visibility, storage_bucket, metadata, active, uploaded_by,
+                        created_at, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, TRUE, ?, NOW(), NOW())
                     """)
                     .setParameter(1, id).setParameter(2, stored.storageKey()).setParameter(3, stored.originalFilename())
                     .setParameter(4, stored.contentType()).setParameter(5, stored.sizeBytes())
                     .setParameter(6, blankToNull(title)).setParameter(7, blankToNull(altText))
-                    .setParameter(8, blankToNull(category)).setParameter(9, vis).setParameter(10, "{}")
-                    .setParameter(11, actorId).executeUpdate();
+                    .setParameter(8, blankToNull(category)).setParameter(9, vis)
+                    .setParameter(10, stored.bucket()).setParameter(11, "{}")
+                    .setParameter(12, actorId).executeUpdate();
         } catch (RuntimeException ex) {
-            uploadService.deleteQuietly(stored.storageKey());
+            uploadService.deleteQuietly(stored.storageKey(), storageVisibility, stored.bucket());
             throw ex;
         }
         return getMedia(id);
@@ -116,11 +120,10 @@ public class MediaContentRepository {
             throw new ApiException(HttpStatus.CONFLICT, "MEDIA_REFERENCED",
                     "Media is still referenced by " + references + " banner, section or attachment record(s).");
         }
-        List<String> keys = queryStringList("SELECT storage_key FROM media_assets WHERE id = ?", mediaId);
+        MediaRow mediaRow = loadMediaRow(mediaId);
         em.createNativeQuery("DELETE FROM media_assets WHERE id = ?").setParameter(1, mediaId).executeUpdate();
-        if (!keys.isEmpty()) {
-            uploadService.deleteQuietly(keys.get(0));
-        }
+        uploadService.deleteQuietly(mediaRow.storageKey(), StorageVisibility.from(mediaRow.visibility()),
+                mediaRow.storageBucket());
     }
 
     @Transactional(readOnly = true)
@@ -194,7 +197,8 @@ public class MediaContentRepository {
                         "You do not have access to this private media asset.");
             }
         }
-        Resource resource = uploadService.load(m.storageKey());
+        Resource resource = uploadService.load(m.storageKey(), StorageVisibility.from(m.visibility()),
+                m.storageBucket());
         return new MediaDownload(resource, m.contentType(), m.originalFilename());
     }
 
@@ -516,7 +520,8 @@ public class MediaContentRepository {
                 t.get("original_filename", String.class), t.get("content_type", String.class),
                 t.get("size_bytes") instanceof Number n ? n.longValue() : 0L,
                 t.get("title", String.class), t.get("alt_text", String.class), t.get("category", String.class),
-                t.get("visibility", String.class), t.get("metadata", String.class),
+                t.get("visibility", String.class), t.get("storage_bucket", String.class),
+                t.get("metadata", String.class),
                 Boolean.TRUE.equals(t.get("active")), t.get("uploaded_by", UUID.class),
                 toInstant(t.get("created_at")), toInstant(t.get("updated_at")));
     }
@@ -658,7 +663,7 @@ public class MediaContentRepository {
     }
 
     private record MediaRow(UUID id, String storageKey, String originalFilename, String contentType, long sizeBytes,
-                            String title, String altText, String category, String visibility, String metadata,
-                            boolean active, UUID uploadedBy, Instant createdAt, Instant updatedAt) {
+                            String title, String altText, String category, String visibility, String storageBucket,
+                            String metadata, boolean active, UUID uploadedBy, Instant createdAt, Instant updatedAt) {
     }
 }

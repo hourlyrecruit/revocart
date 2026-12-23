@@ -8,7 +8,11 @@ import org.springframework.context.annotation.Configuration;
 public class ObjectStorageProperties {
 
     private String endpoint;
+    /** Legacy single-bucket setting. Used as fallback when public/private buckets are not set
+     *  and to read records created before bucket identity was persisted. */
     private String bucket;
+    private String publicBucket;
+    private String privateBucket;
     private String accessKey;
     private String secretKey;
 
@@ -72,6 +76,22 @@ public class ObjectStorageProperties {
 
     public void setBucket(String bucket) {
         this.bucket = bucket;
+    }
+
+    public String getPublicBucket() {
+        return publicBucket;
+    }
+
+    public void setPublicBucket(String publicBucket) {
+        this.publicBucket = publicBucket;
+    }
+
+    public String getPrivateBucket() {
+        return privateBucket;
+    }
+
+    public void setPrivateBucket(String privateBucket) {
+        this.privateBucket = privateBucket;
     }
 
     public String getAccessKey() {

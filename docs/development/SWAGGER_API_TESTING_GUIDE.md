@@ -11,6 +11,12 @@ Related docs:
 - `docs/development/INTELLIJ_RUN_GUIDE.md` — how to start the 11 apps
 - `docs/architecture/02-api-security-and-integration-standards.md` — API and security rules
 
+Fast path:
+1. Start infrastructure and services (section 1).
+2. Copy the token helper in section 1.1.
+3. Run one public call (section 3), then the payment checks in section 7.6.
+4. Use section 6 for the standard click order in Swagger UI.
+
 ---
 
 ## 1. Before you start
@@ -22,17 +28,37 @@ Swagger UI is only useful when the services are running and registered.
 Start the infrastructure and the services first.
 
 ```bash
-# 1. Start Postgres, Kafka, Redis, MinIO (from the repo root)
+# 1. Start infrastructure (Postgres, Kafka, Redis, MinIO, Elasticsearch) from the repo root
 docker compose -f docker/docker-compose.yml up -d
 
-# 2. Start Eureka first (port 8761), then the 9 services, then the gateway (port 8080).
+# 2. Wait for the containers to become healthy
+docker compose -f docker/docker-compose.yml ps
+
+# 3. Start Eureka first (port 8761), then the 9 services, then the gateway (port 8080).
 #    Use the run steps in docs/development/INTELLIJ_RUN_GUIDE.md.
 ```
+
+Infrastructure ports:
+
+| Component | Port | Quick check |
+| --- | ---: | --- |
+| PostgreSQL | 5433 | `docker compose -f docker/docker-compose.yml ps postgres` shows `healthy` |
+| Kafka | 9092 | `docker compose -f docker/docker-compose.yml ps kafka` shows `healthy` |
+| Redis | 6379 | `docker compose -f docker/docker-compose.yml ps redis` shows `healthy` |
+| MinIO (S3) | 9000, 9001 | `http://localhost:9000/minio/health/live` returns `200` |
+| Elasticsearch | 9200 | `http://localhost:9200/_cluster/health` returns `200` |
 
 Checklist before you test:
 - Each service has the `local` profile active. Identity uses `local` by default.
   Other services need it set in the run config. Without it, `application-local.yml` is not loaded.
 - Set the environment values from `.env` in each run config (`POSTGRES_*`, `KAFKA_*`, `REDIS_*`, `EUREKA_*`).
+- The payment service also uses `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, and `RAZORPAY_BASE_URL`.
+  Leave the Razorpay values empty to test COD only. Online payment returns `503 PAYMENT_GATEWAY_NOT_CONFIGURED`.
+- Operations uploads use local files by default (`REVOCART_STORAGE_TYPE=local`).
+  For MinIO or Supabase S3, set `REVOCART_STORAGE_TYPE=s3` and the `S3_ENDPOINT`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_PUBLIC_BUCKET`, `S3_PRIVATE_BUCKET` values.
+  Use `S3_CREATE_BUCKET_IF_MISSING=true` locally with MinIO. Use `false` for Supabase and create both buckets manually.
+  The old `S3_BUCKET` value remains an optional fallback for existing records.
+- `REVOCART_INTERNAL_TOKEN` must be strong (at least 32 characters) for non-local profiles. The local profile uses `revocart-local-internal-token`.
 - Start Eureka before the services. Start the gateway after the services register.
 - Reporting service (8090) may fail to start on local machines (known issue in the run guide).
   Test the other modules first.
@@ -42,6 +68,49 @@ Check that the docs endpoint is up:
 ```bash
 curl -s -o /dev/null -w "%{http_code}\n" http://localhost:8081/v3/api-docs
 # 200
+```
+
+### 1.1 Copy-paste quick start (Git Bash or any bash shell)
+
+Use these commands to get a buyer token and make one protected call. Replace the password
+with your local password.
+
+```bash
+API="http://localhost:8080/api/v1"
+BUYER_EMAIL="buyer2@test.local"
+BUYER_PASSWORD="<your local buyer password>"
+
+# Sign in and keep the access token in a shell variable.
+BUYER_LOGIN=$(curl -s -X POST "$API/auth/login" \
+  -H "Content-Type: application/json" \
+  -d "{\"identifier\":\"$BUYER_EMAIL\",\"password\":\"$BUYER_PASSWORD\",\"deviceInfo\":\"swagger-test\"}")
+echo "$BUYER_LOGIN"
+BUYER_TOKEN=$(echo "$BUYER_LOGIN" | jq -r '.accessToken')
+echo "token length: ${#BUYER_TOKEN}"
+
+# Protected buyer call.
+curl -s "$API/users/me" -H "Authorization: Bearer $BUYER_TOKEN"
+```
+
+- If `jq` is not installed, copy the `accessToken` value from the login JSON and run:
+  `BUYER_TOKEN="<accessToken>"`.
+- For admin calls, repeat the same login with your admin email and save `ADMIN_TOKEN`.
+- Run the login command again when a call returns `401 UNAUTHORIZED`. The token lasts 15 minutes.
+
+Public call without a token:
+
+```bash
+API="http://localhost:8080/api/v1"
+curl -s "$API/products?page=0&size=3&sort=featured"
+```
+
+Check all service docs pages at once:
+
+```bash
+for port in 8081 8083 8084 8085 8086 8087 8088 8089 8090; do
+  code=$(curl -s -o /dev/null -w "%{http_code}" "http://localhost:$port/v3/api-docs")
+  echo "$port -> $code"
+done
 ```
 
 ---
@@ -865,6 +934,68 @@ Without them, `POST /payments` with an online method returns `503 PAYMENT_GATEWA
 A bad method returns `400 INVALID_PAYMENT_METHOD`.
 Paying an order that already has a payment returns `409 ORDER_ALREADY_PAID`.
 
+#### Online payment verification (`POST /payments/{id}/verify`)
+
+The backend now checks the payment on the server. It runs these checks in order:
+
+1. `razorpayOrderId` must match the payment `gatewayOrderId`.
+2. The HMAC signature must match `razorpayOrderId|razorpayPaymentId`, using `RAZORPAY_KEY_SECRET`.
+3. The backend calls Razorpay `GET /payments/{razorpayPaymentId}` and checks:
+   - `order_id` equals the Razorpay order id,
+   - `amount` equals the payment amount in paise (amount x 100),
+   - `currency` equals the payment currency,
+   - the payment is captured (`captured: true` or `status: "captured"`).
+
+| Failure | HTTP | Code | What to do |
+| --- | ---: | --- | --- |
+| Razorpay order id does not match the payment | 400 | `PAYMENT_ORDER_MISMATCH` | Use the `gatewayOrderId` from the payment response |
+| Signature is wrong or reused from another payment | 400 | `PAYMENT_SIGNATURE_INVALID` | Use the signature from the Razorpay checkout callback for this payment |
+| Gateway payment belongs to another order | 400 | `PAYMENT_GATEWAY_ORDER_MISMATCH` | Check the `razorpayPaymentId` for this order |
+| Gateway amount does not match the order amount | 400 | `PAYMENT_AMOUNT_MISMATCH` | Use a real payment for this exact order amount |
+| Gateway currency does not match | 400 | `PAYMENT_CURRENCY_MISMATCH` | Use an INR payment |
+| Payment record already has another gateway payment id | 409 | `PAYMENT_GATEWAY_MISMATCH` | Use the payment id that belongs to this payment record |
+| Gateway payment is authorized but not captured | 409 | `PAYMENT_NOT_CAPTURED` | Capture the payment in the Razorpay test dashboard, then retry verify |
+| Payment is not captured | 409 | `PAYMENT_NOT_CAPTURED` | Complete the payment in Razorpay, then retry verify |
+| Payment is already `FAILED` | 409 | `PAYMENT_FAILED` | Create a new payment for the order |
+| Payment status is not `PROCESSING` or `PAID_PENDING_CONFIRMATION` | 409 | `PAYMENT_NOT_VERIFIABLE` | Reload the payment and check its status |
+| Razorpay did not return payment details | 502 | `PAYMENT_GATEWAY_ERROR` | Retry once. Check the Razorpay keys and logs |
+| Razorpay is unreachable or timed out | 503 | `PAYMENT_GATEWAY_UNAVAILABLE` | Wait and retry. Check network access to `RAZORPAY_BASE_URL` |
+
+Verify is safe to repeat. If the payment is already `SUCCESS`, a repeat call returns the same
+`SUCCESS` payment and does not confirm the order again. If the call fails and the payment stays
+`PROCESSING` or `PAID_PENDING_CONFIRMATION`, retry the same call with the same Razorpay values.
+
+#### Test the Razorpay webhook from a terminal
+
+Webhook testing needs `RAZORPAY_WEBHOOK_SECRET` set in the payment service run config.
+The gateway does not route `/api/v1/webhooks/payments/razorpay`. Call the payment service port
+directly.
+
+```bash
+PAYMENT_BASE="http://localhost:8087"
+WEBHOOK_SECRET="<RAZORPAY_WEBHOOK_SECRET value>"
+BODY='{"id":"evt_local_001","event":"payment.failed","payload":{"payment":{"entity":{"id":"pay_local_001","order_id":"order_local_001","error_description":"Local webhook test","notes":{"paymentId":"<paymentId>"}}}}}'
+SIG=$(printf '%s' "$BODY" | openssl dgst -sha256 -hmac "$WEBHOOK_SECRET" | sed 's/^.* //')
+curl -s -X POST "$PAYMENT_BASE/api/v1/webhooks/payments/razorpay" \
+  -H "Content-Type: application/json" \
+  -H "X-Razorpay-Signature: $SIG" \
+  -d "$BODY"
+```
+
+Expected result:
+- First call: `{"status":"PROCESSED","eventId":"evt_local_001","outcome":"..."}`.
+  Use a real `paymentId` in `notes.paymentId` from a payment in `PROCESSING` or `FAILED` status.
+  `payment.failed` moves the payment to `FAILED`.
+- Same call again: `{"status":"DUPLICATE","eventId":"evt_local_001"}`. No second change happens.
+  Use a new event `id` for each new test event.
+- Event `id` missing: `400 WEBHOOK_EVENT_ID_MISSING`.
+- Wrong signature: `401 WEBHOOK_SIGNATURE_INVALID`.
+- Webhook secret not set: `503 PAYMENT_WEBHOOK_NOT_CONFIGURED`.
+
+Failed event retry: if the first processing fails (for example, the order service is down), the
+call returns an error and the payment is not confirmed. Fix the cause, then send the same body and
+signature again. The event is processed again. A completed event is not processed twice.
+
 Admin endpoints:
 
 | Method | Path | Auth | Success | Example input |
@@ -1181,6 +1312,11 @@ Reporting startup issue: see `docs/development/INTELLIJ_RUN_GUIDE.md` section 11
 | `429 RATE_LIMIT_EXCEEDED` | Gateway rate limit hit (default 120/min; login 10/min; OTP 5/min; checkout 20/min; payments 20/min) | Wait for `Retry-After` seconds; do not repeat login or OTP calls in a loop |
 | `500 INTERNAL_ERROR` on an endpoint | Backend defect or missing downstream dependency | Read the service log with the `correlationId` from the response. Check the error tables and known limits in `FRONTEND_API_GUIDE.md` |
 | `503 PAYMENT_GATEWAY_NOT_CONFIGURED` | No Razorpay credentials in the local payment config | Test COD payment only; online payment needs real test credentials |
+| `400 PAYMENT_AMOUNT_MISMATCH`, `PAYMENT_CURRENCY_MISMATCH`, or `PAYMENT_GATEWAY_ORDER_MISMATCH` | The Razorpay payment does not match this order | Use a real Razorpay test payment for the same order and amount. Do not reuse ids from another order |
+| `409 PAYMENT_NOT_CAPTURED` | Razorpay payment is authorized but not captured, or not captured yet | Capture the payment in the Razorpay test dashboard, then retry verify |
+| `502 PAYMENT_GATEWAY_ERROR` or `503 PAYMENT_GATEWAY_UNAVAILABLE` | The payment service could not fetch payment details from Razorpay | Check the Razorpay keys, network access, and `RAZORPAY_BASE_URL`. Retry the call |
+| Webhook returns `{"status":"DUPLICATE"}` | The same webhook event was sent again | This is correct. Use a new event `id` for a new test |
+| `503 PAYMENT_WEBHOOK_NOT_CONFIGURED` | `RAZORPAY_WEBHOOK_SECRET` is not set in the payment service config | Set the secret and restart the payment service |
 | CORS error in browser console when loading gateway groups | Mixed host names or blocked origin | Open Swagger UI on `http://localhost:8080`, not `127.0.0.1`, and keep services on `localhost` |
 | Empty list with `200` | Local database has no matching records | Create records first through admin or buyer flows |
 
@@ -1213,10 +1349,13 @@ Use this checklist so each endpoint test is complete:
 - Swagger does not run webhooks for you. `POST /api/v1/webhooks/payments/razorpay`,
   `POST /api/v1/webhooks/notifications/**`, `POST /api/v1/webhooks/fulfillment/**`, and
   `POST /api/v1/webhooks/shipping/**` need provider signatures or tokens. Do not call them
-  from the browser.
+  from the browser. For the Razorpay webhook, use the terminal recipe in section 7.6:
+  it shows how to sign the body with `openssl` and how to check the duplicate response.
 - Swagger shows `/internal/**` endpoints in the service spec. They need the
   `X-Internal-Token` header and are not routed by the gateway. Test them only with the
   internal token from your local env, and never from frontend code.
+  In non-local profiles the payment service fails at startup if `REVOCART_INTERNAL_TOKEN` is
+  empty, weak, or shorter than 32 characters.
 - Swagger does not test rate limits through the gateway. Use curl against
   `http://localhost:8080` for that.
 - Swagger does not show gateway routing. A path can exist in the service and still return

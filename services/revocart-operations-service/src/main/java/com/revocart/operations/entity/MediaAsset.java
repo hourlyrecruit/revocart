@@ -39,6 +39,9 @@ public class MediaAsset {
     @Column(name = "visibility", nullable = false, length = 20)
     private String visibility;
 
+    @Column(name = "storage_bucket", length = 255)
+    private String storageBucket;
+
     @Column(name = "metadata")
     private String metadata;
 
@@ -74,6 +77,8 @@ public class MediaAsset {
     public void setCategory(String category) { this.category = category; }
     public String getVisibility() { return visibility; }
     public void setVisibility(String visibility) { this.visibility = visibility; }
+    public String getStorageBucket() { return storageBucket; }
+    public void setStorageBucket(String storageBucket) { this.storageBucket = storageBucket; }
     public String getMetadata() { return metadata; }
     public void setMetadata(String metadata) { this.metadata = metadata; }
     public Boolean getActive() { return active; }

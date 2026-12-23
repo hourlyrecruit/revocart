@@ -1,9 +1,9 @@
 package com.revocart.operations.service;
 
-import com.revocart.operations.config.ObjectStorageProperties;
 import com.revocart.operations.dto.response.StoredFile;
 import com.revocart.operations.exception.ApiException;
 import com.revocart.operations.storage.StorageService;
+import com.revocart.operations.storage.StorageVisibility;
 import org.springframework.core.io.Resource;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -27,7 +27,13 @@ public class AcquisitionUploadService {
         this.storageService = storageService;
     }
 
+    /** Legacy default: acquisition uploads are private. */
     public StoredFile store(MultipartFile file) {
+        return store(file, StorageVisibility.PRIVATE);
+    }
+
+    public StoredFile store(MultipartFile file, StorageVisibility visibility) {
+        StorageVisibility targetVisibility = visibility == null ? StorageVisibility.PRIVATE : visibility;
         if (file == null || file.isEmpty()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "FILE_REQUIRED", "Please select a file to upload.");
         }
@@ -52,25 +58,30 @@ public class AcquisitionUploadService {
             default -> ".bin";
         };
         String storageKey = UUID.randomUUID().toString().replace("-", "") + extension;
+        String bucket = storageService.bucketName(targetVisibility);
         try (java.io.InputStream inputStream = file.getInputStream()) {
-            storageService.store(storageKey, inputStream, file.getSize(), contentType);
+            storageService.store(targetVisibility, storageKey, inputStream, file.getSize(), contentType);
         } catch (IOException | RuntimeException ex) {
-            storageService.delete(storageKey);
+            storageService.delete(targetVisibility, storageKey, bucket);
             throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "UPLOAD_FAILED",
                     "Unable to store the uploaded file. Please try again.");
         }
-        return new StoredFile(storageKey, original, contentType, file.getSize());
+        return new StoredFile(storageKey, original, contentType, file.getSize(), targetVisibility, bucket);
     }
 
     public Resource load(String storageKey) {
-        try {
-            return storageService.load(storageKey);
-        } catch (RuntimeException ex) {
-            throw ex;
-        }
+        return load(storageKey, StorageVisibility.PRIVATE, null);
+    }
+
+    public Resource load(String storageKey, StorageVisibility visibility, String bucket) {
+        return storageService.load(visibility, storageKey, bucket);
     }
 
     public void deleteQuietly(String storageKey) {
-        storageService.delete(storageKey);
+        deleteQuietly(storageKey, StorageVisibility.PRIVATE, null);
+    }
+
+    public void deleteQuietly(String storageKey, StorageVisibility visibility, String bucket) {
+        storageService.delete(visibility, storageKey, bucket);
     }
 }

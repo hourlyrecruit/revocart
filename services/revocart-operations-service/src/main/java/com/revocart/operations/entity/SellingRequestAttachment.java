@@ -39,6 +39,12 @@ public class SellingRequestAttachment {
     @Column(name = "storage_key", nullable = false, length = 255, unique = true)
     private String storageKey;
 
+    @Column(name = "storage_visibility", nullable = false, length = 20)
+    private String storageVisibility;
+
+    @Column(name = "storage_bucket", length = 255)
+    private String storageBucket;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
@@ -62,6 +68,10 @@ public class SellingRequestAttachment {
     public void setSizeBytes(Long sizeBytes) { this.sizeBytes = sizeBytes; }
     public String getStorageKey() { return storageKey; }
     public void setStorageKey(String storageKey) { this.storageKey = storageKey; }
+    public String getStorageVisibility() { return storageVisibility; }
+    public void setStorageVisibility(String storageVisibility) { this.storageVisibility = storageVisibility; }
+    public String getStorageBucket() { return storageBucket; }
+    public void setStorageBucket(String storageBucket) { this.storageBucket = storageBucket; }
     public Instant getCreatedAt() { return createdAt; }
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
 }

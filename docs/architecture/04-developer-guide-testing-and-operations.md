@@ -81,8 +81,10 @@ The retired `services/revocart-partner-procurement-service` directory was remove
 | `REVOCART_RESERVATION_TTL`, `REVOCART_RESERVATION_SCAN_MS` | M04 checkout reservation expiry TTL (ISO-8601) and expiry-job scan interval | `PT15M`, `60000`; the TTL is an operational default pending business approval (OD-08) |
 | `REVOCART_UPLOAD_DIR` | Local acquisition attachment storage | `./data/uploads/acquisition` |
 | `REVOCART_STORAGE_TYPE` | Storage provider for operations uploads (`local` or `s3`) | `local` |
-| `MINIO_ENDPOINT`, `MINIO_BUCKET`, `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY` | MinIO/S3 settings for the operations storage provider | `http://localhost:9000`, `revocart-local-media` |
-| `AWS_REGION`, `MINIO_PATH_STYLE_ACCESS` | AWS region and path-style access for S3-compatible storage | `us-east-1`, `true` |
+| `S3_ENDPOINT`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` | S3-compatible storage endpoint and credentials for operations uploads | `http://localhost:9000`, empty credentials |
+| `S3_PUBLIC_BUCKET`, `S3_PRIVATE_BUCKET` | Separate buckets for public media and private customer/business files | `revocart-public`, `revocart-private` (when set via `.env`) |
+| `S3_BUCKET` | Legacy single-bucket fallback for existing records and old configurations | unset |
+| `S3_REGION`, `S3_PATH_STYLE_ACCESS`, `S3_CREATE_BUCKET_IF_MISSING` | Region, path-style access, and automatic bucket creation | `us-east-1`, `true`, `false` (use `true` for local MinIO, `false` for Supabase) |
 | `REVOCART_OTP_TTL`, `REVOCART_OTP_MAX_ATTEMPTS`, `REVOCART_OTP_EXPOSE_CODE` | OTP behavior | 10m, 5; `expose-code` false in base `application.yml`, overridden to `true` by `application-local.yml` (default profile `local`) unless env overrides |
 | `REVOCART_RATE_LIMIT_ENABLED/MAX_REQUESTS/WINDOW` | Identity auth rate limit | true, 10, 1m |
 | `REVOCART_OUTBOX_*`, `REVOCART_KAFKA_*` | Identity outbox relay and consumer/DLT settings | enabled defaults (see identity YAML) |

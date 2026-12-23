@@ -12,7 +12,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
-import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -29,6 +28,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -51,57 +52,72 @@ class RazorpayPaymentVerificationIntegrationTest {
     @Autowired
     JdbcTemplate jdbc;
 
-    private void stubOrder(UUID orderId, UUID userId, String orderNumber) {
+    private record OnlinePayment(UUID userId, UUID orderId, PurchasePaymentResponse payment,
+                                 String razorpayOrderId, String razorpayPaymentId, String signature) {
+    }
+
+    private OnlinePayment createOnlinePayment() {
+        UUID userId = UUID.randomUUID();
+        UUID orderId = UUID.randomUUID();
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        String razorpayOrderId = "order_" + suffix;
+        String razorpayPaymentId = "pay_" + suffix;
+        String signature = "sig_" + suffix;
         when(orderClient.getOrder(orderId)).thenReturn(Map.of(
                 "id", orderId.toString(),
-                "orderNumber", orderNumber,
+                "orderNumber", "RC-ORD-TEST-UPI-" + suffix,
                 "userId", userId.toString(),
                 "status", "PENDING_PAYMENT",
                 "total", new BigDecimal("2360.00"),
                 "currency", "INR"));
+        when(razorpayClient.createOrder(any(), anyString(), anyString(), any()))
+                .thenReturn(Map.of("id", razorpayOrderId));
+        String key = "pay-key-" + suffix;
+        PurchasePaymentResponse payment = paymentService.createPurchasePayment(userId,
+                new CreatePaymentRequest(orderId, "UPI"), key);
+        return new OnlinePayment(userId, orderId, payment, razorpayOrderId, razorpayPaymentId, signature);
     }
 
-    private PurchasePaymentResponse createOnlinePayment(UUID userId, UUID orderId) {
-        stubOrder(orderId, userId, "RC-ORD-TEST-UPI-1");
-        when(razorpayClient.createOrder(any(), anyString(), anyString(), any()))
-                .thenReturn(Map.of("id", "order_rzp_1"));
-        String key = "pay-key-" + UUID.randomUUID().toString().substring(0, 8);
-        return paymentService.createPurchasePayment(userId, new CreatePaymentRequest(orderId, "UPI"), key);
+    private static Map<String, Object> gatewayPayment(String orderId, String paymentId, int amount,
+                                                      String currency, String status, boolean captured) {
+        return Map.of(
+                "id", paymentId,
+                "order_id", orderId,
+                "amount", amount,
+                "currency", currency,
+                "status", status,
+                "captured", captured);
+    }
+
+    private void stubSignature(OnlinePayment ctx) {
+        when(razorpayClient.verifyCheckoutSignature(ctx.razorpayOrderId(), ctx.razorpayPaymentId(),
+                ctx.signature())).thenReturn(true);
     }
 
     @Test
     void successfulOnlineVerificationConfirmsPayment() {
-        UUID userId = UUID.randomUUID();
-        UUID orderId = UUID.randomUUID();
-        PurchasePaymentResponse payment = createOnlinePayment(userId, orderId);
+        OnlinePayment ctx = createOnlinePayment();
+        stubSignature(ctx);
+        when(razorpayClient.fetchPayment(ctx.razorpayPaymentId())).thenReturn(
+                gatewayPayment(ctx.razorpayOrderId(), ctx.razorpayPaymentId(), 236000, "INR", "captured", true));
 
-        when(razorpayClient.verifyCheckoutSignature("order_rzp_1", "pay_rzp_1", "sig_1")).thenReturn(true);
-        when(razorpayClient.fetchPayment("pay_rzp_1")).thenReturn(Map.of(
-                "id", "pay_rzp_1",
-                "order_id", "order_rzp_1",
-                "amount", 236000,
-                "currency", "INR",
-                "status", "captured",
-                "captured", true));
-
-        PurchasePaymentResponse verified = paymentService.verifyPurchasePayment(userId, payment.id(),
-                new VerifyPaymentRequest("order_rzp_1", "pay_rzp_1", "sig_1"));
+        PurchasePaymentResponse verified = paymentService.verifyPurchasePayment(ctx.userId(), ctx.payment().id(),
+                new VerifyPaymentRequest(ctx.razorpayOrderId(), ctx.razorpayPaymentId(), ctx.signature()));
 
         assertThat(verified.status()).isEqualTo("SUCCESS");
-        verify(orderClient).confirmOrderPayment(eq(orderId), eq(payment.id()),
-                eq(payment.paymentReference()), eq(userId));
+        verify(orderClient).confirmOrderPayment(eq(ctx.orderId()), eq(ctx.payment().id()),
+                eq(ctx.payment().paymentReference()), eq(ctx.userId()));
     }
 
     @Test
     void invalidSignatureIsRejected() {
-        UUID userId = UUID.randomUUID();
-        UUID orderId = UUID.randomUUID();
-        PurchasePaymentResponse payment = createOnlinePayment(userId, orderId);
+        OnlinePayment ctx = createOnlinePayment();
 
-        when(razorpayClient.verifyCheckoutSignature("order_rzp_1", "pay_rzp_1", "sig_bad")).thenReturn(false);
+        when(razorpayClient.verifyCheckoutSignature(ctx.razorpayOrderId(), ctx.razorpayPaymentId(),
+                "sig_bad_" + ctx.signature())).thenReturn(false);
 
-        assertThatThrownBy(() -> paymentService.verifyPurchasePayment(userId, payment.id(),
-                new VerifyPaymentRequest("order_rzp_1", "pay_rzp_1", "sig_bad")))
+        assertThatThrownBy(() -> paymentService.verifyPurchasePayment(ctx.userId(), ctx.payment().id(),
+                new VerifyPaymentRequest(ctx.razorpayOrderId(), ctx.razorpayPaymentId(), "sig_bad_" + ctx.signature())))
                 .isInstanceOf(ApiException.class)
                 .extracting(ex -> ((ApiException) ex).getCode())
                 .isEqualTo("PAYMENT_SIGNATURE_INVALID");
@@ -109,12 +125,10 @@ class RazorpayPaymentVerificationIntegrationTest {
 
     @Test
     void wrongRazorpayOrderIdIsRejected() {
-        UUID userId = UUID.randomUUID();
-        UUID orderId = UUID.randomUUID();
-        PurchasePaymentResponse payment = createOnlinePayment(userId, orderId);
+        OnlinePayment ctx = createOnlinePayment();
 
-        assertThatThrownBy(() -> paymentService.verifyPurchasePayment(userId, payment.id(),
-                new VerifyPaymentRequest("order_wrong", "pay_rzp_1", "sig_1")))
+        assertThatThrownBy(() -> paymentService.verifyPurchasePayment(ctx.userId(), ctx.payment().id(),
+                new VerifyPaymentRequest("order_wrong_" + ctx.razorpayOrderId(), ctx.razorpayPaymentId(), ctx.signature())))
                 .isInstanceOf(ApiException.class)
                 .extracting(ex -> ((ApiException) ex).getCode())
                 .isEqualTo("PAYMENT_ORDER_MISMATCH");
@@ -122,21 +136,13 @@ class RazorpayPaymentVerificationIntegrationTest {
 
     @Test
     void amountMismatchIsRejected() {
-        UUID userId = UUID.randomUUID();
-        UUID orderId = UUID.randomUUID();
-        PurchasePaymentResponse payment = createOnlinePayment(userId, orderId);
+        OnlinePayment ctx = createOnlinePayment();
+        stubSignature(ctx);
+        when(razorpayClient.fetchPayment(ctx.razorpayPaymentId())).thenReturn(
+                gatewayPayment(ctx.razorpayOrderId(), ctx.razorpayPaymentId(), 100000, "INR", "captured", true));
 
-        when(razorpayClient.verifyCheckoutSignature("order_rzp_1", "pay_rzp_1", "sig_1")).thenReturn(true);
-        when(razorpayClient.fetchPayment("pay_rzp_1")).thenReturn(Map.of(
-                "id", "pay_rzp_1",
-                "order_id", "order_rzp_1",
-                "amount", 100000,
-                "currency", "INR",
-                "status", "captured",
-                "captured", true));
-
-        assertThatThrownBy(() -> paymentService.verifyPurchasePayment(userId, payment.id(),
-                new VerifyPaymentRequest("order_rzp_1", "pay_rzp_1", "sig_1")))
+        assertThatThrownBy(() -> paymentService.verifyPurchasePayment(ctx.userId(), ctx.payment().id(),
+                new VerifyPaymentRequest(ctx.razorpayOrderId(), ctx.razorpayPaymentId(), ctx.signature())))
                 .isInstanceOf(ApiException.class)
                 .extracting(ex -> ((ApiException) ex).getCode())
                 .isEqualTo("PAYMENT_AMOUNT_MISMATCH");
@@ -144,21 +150,13 @@ class RazorpayPaymentVerificationIntegrationTest {
 
     @Test
     void currencyMismatchIsRejected() {
-        UUID userId = UUID.randomUUID();
-        UUID orderId = UUID.randomUUID();
-        PurchasePaymentResponse payment = createOnlinePayment(userId, orderId);
+        OnlinePayment ctx = createOnlinePayment();
+        stubSignature(ctx);
+        when(razorpayClient.fetchPayment(ctx.razorpayPaymentId())).thenReturn(
+                gatewayPayment(ctx.razorpayOrderId(), ctx.razorpayPaymentId(), 236000, "USD", "captured", true));
 
-        when(razorpayClient.verifyCheckoutSignature("order_rzp_1", "pay_rzp_1", "sig_1")).thenReturn(true);
-        when(razorpayClient.fetchPayment("pay_rzp_1")).thenReturn(Map.of(
-                "id", "pay_rzp_1",
-                "order_id", "order_rzp_1",
-                "amount", 236000,
-                "currency", "USD",
-                "status", "captured",
-                "captured", true));
-
-        assertThatThrownBy(() -> paymentService.verifyPurchasePayment(userId, payment.id(),
-                new VerifyPaymentRequest("order_rzp_1", "pay_rzp_1", "sig_1")))
+        assertThatThrownBy(() -> paymentService.verifyPurchasePayment(ctx.userId(), ctx.payment().id(),
+                new VerifyPaymentRequest(ctx.razorpayOrderId(), ctx.razorpayPaymentId(), ctx.signature())))
                 .isInstanceOf(ApiException.class)
                 .extracting(ex -> ((ApiException) ex).getCode())
                 .isEqualTo("PAYMENT_CURRENCY_MISMATCH");
@@ -166,67 +164,59 @@ class RazorpayPaymentVerificationIntegrationTest {
 
     @Test
     void authorizedButUncapturedPaymentIsNotTreatedAsCaptured() {
-        UUID userId = UUID.randomUUID();
-        UUID orderId = UUID.randomUUID();
-        PurchasePaymentResponse payment = createOnlinePayment(userId, orderId);
+        OnlinePayment ctx = createOnlinePayment();
+        stubSignature(ctx);
+        when(razorpayClient.fetchPayment(ctx.razorpayPaymentId())).thenReturn(
+                gatewayPayment(ctx.razorpayOrderId(), ctx.razorpayPaymentId(), 236000, "INR", "authorized", false));
 
-        when(razorpayClient.verifyCheckoutSignature("order_rzp_1", "pay_rzp_1", "sig_1")).thenReturn(true);
-        when(razorpayClient.fetchPayment("pay_rzp_1")).thenReturn(Map.of(
-                "id", "pay_rzp_1",
-                "order_id", "order_rzp_1",
-                "amount", 236000,
-                "currency", "INR",
-                "status", "authorized",
-                "captured", false));
-
-        assertThatThrownBy(() -> paymentService.verifyPurchasePayment(userId, payment.id(),
-                new VerifyPaymentRequest("order_rzp_1", "pay_rzp_1", "sig_1")))
+        assertThatThrownBy(() -> paymentService.verifyPurchasePayment(ctx.userId(), ctx.payment().id(),
+                new VerifyPaymentRequest(ctx.razorpayOrderId(), ctx.razorpayPaymentId(), ctx.signature())))
                 .isInstanceOf(ApiException.class)
                 .extracting(ex -> ((ApiException) ex).getCode())
                 .isEqualTo("PAYMENT_NOT_CAPTURED");
     }
 
     @Test
-    void capturedPaymentIsConfirmed() {
-        UUID userId = UUID.randomUUID();
-        UUID orderId = UUID.randomUUID();
-        PurchasePaymentResponse payment = createOnlinePayment(userId, orderId);
+    void gatewayOrderMismatchIsRejected() {
+        OnlinePayment ctx = createOnlinePayment();
+        stubSignature(ctx);
+        when(razorpayClient.fetchPayment(ctx.razorpayPaymentId())).thenReturn(
+                gatewayPayment("order_other_" + ctx.razorpayOrderId(), ctx.razorpayPaymentId(), 236000, "INR",
+                        "captured", true));
 
-        when(razorpayClient.verifyCheckoutSignature("order_rzp_1", "pay_rzp_1", "sig_1")).thenReturn(true);
-        when(razorpayClient.fetchPayment("pay_rzp_1")).thenReturn(Map.of(
-                "id", "pay_rzp_1",
-                "order_id", "order_rzp_1",
-                "amount", 236000,
-                "currency", "INR",
-                "status", "captured",
-                "captured", true));
+        assertThatThrownBy(() -> paymentService.verifyPurchasePayment(ctx.userId(), ctx.payment().id(),
+                new VerifyPaymentRequest(ctx.razorpayOrderId(), ctx.razorpayPaymentId(), ctx.signature())))
+                .isInstanceOf(ApiException.class)
+                .extracting(ex -> ((ApiException) ex).getCode())
+                .isEqualTo("PAYMENT_GATEWAY_ORDER_MISMATCH");
+    }
 
-        PurchasePaymentResponse verified = paymentService.verifyPurchasePayment(userId, payment.id(),
-                new VerifyPaymentRequest("order_rzp_1", "pay_rzp_1", "sig_1"));
+    @Test
+    void failedGatewayStatusIsRejected() {
+        OnlinePayment ctx = createOnlinePayment();
+        stubSignature(ctx);
+        when(razorpayClient.fetchPayment(ctx.razorpayPaymentId())).thenReturn(
+                gatewayPayment(ctx.razorpayOrderId(), ctx.razorpayPaymentId(), 236000, "INR", "failed", false));
 
-        assertThat(verified.status()).isEqualTo("SUCCESS");
+        assertThatThrownBy(() -> paymentService.verifyPurchasePayment(ctx.userId(), ctx.payment().id(),
+                new VerifyPaymentRequest(ctx.razorpayOrderId(), ctx.razorpayPaymentId(), ctx.signature())))
+                .isInstanceOf(ApiException.class)
+                .extracting(ex -> ((ApiException) ex).getCode())
+                .isEqualTo("PAYMENT_NOT_CAPTURED");
     }
 
     @Test
     void paymentConfirmationRetryDoesNotReconfirmOrder() {
-        UUID userId = UUID.randomUUID();
-        UUID orderId = UUID.randomUUID();
-        PurchasePaymentResponse payment = createOnlinePayment(userId, orderId);
+        OnlinePayment ctx = createOnlinePayment();
+        stubSignature(ctx);
+        when(razorpayClient.fetchPayment(ctx.razorpayPaymentId())).thenReturn(
+                gatewayPayment(ctx.razorpayOrderId(), ctx.razorpayPaymentId(), 236000, "INR", "captured", true));
 
-        when(razorpayClient.verifyCheckoutSignature("order_rzp_1", "pay_rzp_1", "sig_1")).thenReturn(true);
-        when(razorpayClient.fetchPayment("pay_rzp_1")).thenReturn(Map.of(
-                "id", "pay_rzp_1",
-                "order_id", "order_rzp_1",
-                "amount", 236000,
-                "currency", "INR",
-                "status", "captured",
-                "captured", true));
-
-        paymentService.verifyPurchasePayment(userId, payment.id(),
-                new VerifyPaymentRequest("order_rzp_1", "pay_rzp_1", "sig_1"));
+        paymentService.verifyPurchasePayment(ctx.userId(), ctx.payment().id(),
+                new VerifyPaymentRequest(ctx.razorpayOrderId(), ctx.razorpayPaymentId(), ctx.signature()));
         // second call: payment already SUCCESS, returns without re-confirming
-        PurchasePaymentResponse replay = paymentService.verifyPurchasePayment(userId, payment.id(),
-                new VerifyPaymentRequest("order_rzp_1", "pay_rzp_1", "sig_1"));
+        PurchasePaymentResponse replay = paymentService.verifyPurchasePayment(ctx.userId(), ctx.payment().id(),
+                new VerifyPaymentRequest(ctx.razorpayOrderId(), ctx.razorpayPaymentId(), ctx.signature()));
 
         assertThat(replay.status()).isEqualTo("SUCCESS");
         verify(orderClient, org.mockito.Mockito.times(1)).confirmOrderPayment(any(), any(), any(), any());
@@ -244,71 +234,146 @@ class RazorpayPaymentVerificationIntegrationTest {
 
     @Test
     void duplicateWebhookEventIsIgnored() {
-        String body = "{\"id\":\"evt_dup\",\"event\":\"payment.captured\",\"payload\":{\"payment\":{\"entity\":{\"id\":\"pay_x\",\"order_id\":\"order_x\",\"notes\":{}}}}}";
+        String eventId = "evt_dup_" + UUID.randomUUID();
+        String body = "{\"id\":\"" + eventId + "\",\"event\":\"payment.captured\",\"payload\":{\"payment\":{\"entity\":{\"id\":\"pay_x\",\"order_id\":\"order_x\",\"notes\":{}}}}}";
         when(razorpayClient.verifyWebhookSignature(anyString(), anyString())).thenReturn(true);
 
         Map<String, Object> first = paymentService.handleRazorpayWebhook(body, "sig");
         Map<String, Object> second = paymentService.handleRazorpayWebhook(body, "sig");
 
-        assertThat(first.get("status")).isIn("PROCESSED", "IGNORED");
+        assertThat(first.get("status")).isEqualTo("PROCESSED");
+        assertThat(first.get("outcome")).isEqualTo("IGNORED");
         assertThat(second.get("status")).isEqualTo("DUPLICATE");
     }
 
     @Test
-    void webhookPaymentFailedMarksPaymentFailed() {
-        UUID userId = UUID.randomUUID();
-        UUID orderId = UUID.randomUUID();
-        PurchasePaymentResponse payment = createOnlinePayment(userId, orderId);
+    void webhookMissingEventIdIsRejected() {
+        when(razorpayClient.verifyWebhookSignature(anyString(), anyString())).thenReturn(true);
 
-        // move payment to PROCESSING already; send payment.failed webhook
+        assertThatThrownBy(() -> paymentService.handleRazorpayWebhook(
+                "{\"event\":\"payment.captured\",\"payload\":{\"payment\":{\"entity\":{}}}}", "sig"))
+                .isInstanceOf(ApiException.class)
+                .extracting(ex -> ((ApiException) ex).getCode())
+                .isEqualTo("WEBHOOK_EVENT_ID_MISSING");
+    }
+
+    @Test
+    void webhookPaymentFailedMarksPaymentFailed() {
+        OnlinePayment ctx = createOnlinePayment();
+
+        String eventId = "evt_fail_" + UUID.randomUUID();
         String body = String.format(
-                "{\"id\":\"evt_fail_%s\",\"event\":\"payment.failed\",\"payload\":{\"payment\":{\"entity\":{\"id\":\"pay_rzp_1\",\"order_id\":\"order_rzp_1\",\"error_description\":\"Bank declined\",\"notes\":{\"paymentId\":\"%s\"}}}}}",
-                UUID.randomUUID(), payment.id());
+                "{\"id\":\"%s\",\"event\":\"payment.failed\",\"payload\":{\"payment\":{\"entity\":{\"id\":\"%s\",\"order_id\":\"%s\",\"error_description\":\"Bank declined\",\"notes\":{\"paymentId\":\"%s\"}}}}}",
+                eventId, ctx.razorpayPaymentId(), ctx.razorpayOrderId(), ctx.payment().id());
         when(razorpayClient.verifyWebhookSignature(anyString(), anyString())).thenReturn(true);
 
         Map<String, Object> result = paymentService.handleRazorpayWebhook(body, "sig");
         assertThat(result.get("status")).isEqualTo("PROCESSED");
         assertThat(result.get("outcome")).isEqualTo("PAYMENT_FAILED");
 
-        PurchasePaymentResponse reloaded = paymentService.getPurchaseOwn(userId, payment.id());
+        PurchasePaymentResponse reloaded = paymentService.getPurchaseOwn(ctx.userId(), ctx.payment().id());
         assertThat(reloaded.status()).isEqualTo("FAILED");
     }
 
     @Test
     void refundEventProcessingCompletesRefund() {
-        UUID userId = UUID.randomUUID();
-        UUID orderId = UUID.randomUUID();
-        PurchasePaymentResponse payment = createOnlinePayment(userId, orderId);
+        OnlinePayment ctx = createOnlinePayment();
 
-        // verify payment success first
-        when(razorpayClient.verifyCheckoutSignature("order_rzp_1", "pay_rzp_1", "sig_1")).thenReturn(true);
-        when(razorpayClient.fetchPayment("pay_rzp_1")).thenReturn(Map.of(
-                "id", "pay_rzp_1", "order_id", "order_rzp_1", "amount", 236000,
-                "currency", "INR", "status", "captured", "captured", true));
-        paymentService.verifyPurchasePayment(userId, payment.id(),
-                new VerifyPaymentRequest("order_rzp_1", "pay_rzp_1", "sig_1"));
+        stubSignature(ctx);
+        when(razorpayClient.fetchPayment(ctx.razorpayPaymentId())).thenReturn(
+                gatewayPayment(ctx.razorpayOrderId(), ctx.razorpayPaymentId(), 236000, "INR", "captured", true));
+        paymentService.verifyPurchasePayment(ctx.userId(), ctx.payment().id(),
+                new VerifyPaymentRequest(ctx.razorpayOrderId(), ctx.razorpayPaymentId(), ctx.signature()));
 
-        // create refund
-        when(razorpayClient.createRefund(eq("pay_rzp_1"), any(), anyString(), anyString()))
-                .thenReturn(Map.of("id", "rfnd_1", "status", "processed"));
-        RefundResponse refund = paymentService.createRefund(userId, payment.id(),
+        String refundSuffix = UUID.randomUUID().toString().substring(0, 8);
+        String refundId = "rfnd_" + refundSuffix;
+        when(razorpayClient.createRefund(eq(ctx.razorpayPaymentId()), any(), anyString(), anyString()))
+                .thenReturn(Map.of("id", refundId, "status", "processed"));
+        RefundResponse refund = paymentService.createRefund(ctx.userId(), ctx.payment().id(),
                 new CreateRefundRequest(new BigDecimal("100.00"), "test", null));
         assertThat(refund.status()).isIn("PROCESSING", "COMPLETED");
 
-        // webhook refund.processed
+        String eventId = "evt_refund_" + UUID.randomUUID();
         String body = String.format(
-                "{\"id\":\"evt_refund_%s\",\"event\":\"refund.processed\",\"payload\":{\"refund\":{\"entity\":{\"id\":\"rfnd_1\",\"payment_id\":\"pay_rzp_1\",\"status\":\"processed\"}}}}",
-                UUID.randomUUID());
+                "{\"id\":\"%s\",\"event\":\"refund.processed\",\"payload\":{\"refund\":{\"entity\":{\"id\":\"%s\",\"payment_id\":\"%s\",\"status\":\"processed\"}}}}",
+                eventId, refundId, ctx.razorpayPaymentId());
         when(razorpayClient.verifyWebhookSignature(anyString(), anyString())).thenReturn(true);
 
         Map<String, Object> result = paymentService.handleRazorpayWebhook(body, "sig");
         assertThat(result.get("status")).isEqualTo("PROCESSED");
         assertThat(result.get("outcome")).isEqualTo("REFUND_UPDATED");
 
-        // verify refund completed in DB
         Integer completed = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM payment_refunds WHERE id = ? AND status = 'COMPLETED'",
                 Integer.class, refund.id());
         assertThat(completed).isEqualTo(1);
+    }
+
+    @Test
+    void failedWebhookEventRowCanBeRetriedSuccessfully() {
+        OnlinePayment ctx = createOnlinePayment();
+        String eventId = "evt_retry_row_" + UUID.randomUUID();
+        String body = String.format(
+                "{\"id\":\"%s\",\"event\":\"payment.captured\",\"payload\":{\"payment\":{\"entity\":{\"id\":\"%s\",\"order_id\":\"%s\",\"notes\":{\"paymentId\":\"%s\"}}}}}",
+                eventId, ctx.razorpayPaymentId(), ctx.razorpayOrderId(), ctx.payment().id());
+        jdbc.update("INSERT INTO payment_webhook_events (id, provider, event_id, event_type, payload, "
+                        + "signature_verified, processing_status, received_at) "
+                        + "VALUES (?, 'RAZORPAY', ?, 'payment.captured', ?, TRUE, 'FAILED', NOW())",
+                UUID.randomUUID(), eventId, body);
+        when(razorpayClient.verifyWebhookSignature(anyString(), anyString())).thenReturn(true);
+
+        Map<String, Object> result = paymentService.handleRazorpayWebhook(body, "sig");
+
+        assertThat(result.get("status")).isEqualTo("PROCESSED");
+        assertThat(result.get("outcome")).isEqualTo("PAYMENT_CONFIRMED");
+        assertThat(paymentService.getPurchaseOwn(ctx.userId(), ctx.payment().id()).status()).isEqualTo("SUCCESS");
+        String storedStatus = jdbc.queryForObject(
+                "SELECT processing_status FROM payment_webhook_events WHERE provider = 'RAZORPAY' AND event_id = ?",
+                String.class, eventId);
+        assertThat(storedStatus).isEqualTo("PAYMENT_CONFIRMED");
+    }
+
+    @Test
+    void failedWebhookProcessingCanBeRetriedAndThenSucceeds() {
+        OnlinePayment ctx = createOnlinePayment();
+        String eventId = "evt_retry_fail_" + UUID.randomUUID();
+        String body = String.format(
+                "{\"id\":\"%s\",\"event\":\"payment.captured\",\"payload\":{\"payment\":{\"entity\":{\"id\":\"%s\",\"order_id\":\"%s\",\"notes\":{\"paymentId\":\"%s\"}}}}}",
+                eventId, ctx.razorpayPaymentId(), ctx.razorpayOrderId(), ctx.payment().id());
+        when(razorpayClient.verifyWebhookSignature(anyString(), anyString())).thenReturn(true);
+        doThrow(new RuntimeException("order service down"))
+                .doNothing()
+                .when(orderClient).confirmOrderPayment(any(), any(), any(), any());
+
+        assertThatThrownBy(() -> paymentService.handleRazorpayWebhook(body, "sig"))
+                .isInstanceOf(RuntimeException.class);
+        assertThat(paymentService.getPurchaseOwn(ctx.userId(), ctx.payment().id()).status()).isEqualTo("PROCESSING");
+
+        Map<String, Object> retry = paymentService.handleRazorpayWebhook(body, "sig");
+
+        assertThat(retry.get("status")).isEqualTo("PROCESSED");
+        assertThat(retry.get("outcome")).isEqualTo("PAYMENT_CONFIRMED");
+        assertThat(paymentService.getPurchaseOwn(ctx.userId(), ctx.payment().id()).status()).isEqualTo("SUCCESS");
+        verify(orderClient, times(2)).confirmOrderPayment(any(), any(), any(), any());
+    }
+
+    @Test
+    void duplicateProcessedEventIsIgnoredWithoutSecondConfirmation() {
+        OnlinePayment ctx = createOnlinePayment();
+        String eventId = "evt_dup_proc_" + UUID.randomUUID();
+        String body = String.format(
+                "{\"id\":\"%s\",\"event\":\"payment.captured\",\"payload\":{\"payment\":{\"entity\":{\"id\":\"%s\",\"order_id\":\"%s\",\"notes\":{\"paymentId\":\"%s\"}}}}}",
+                eventId, ctx.razorpayPaymentId(), ctx.razorpayOrderId(), ctx.payment().id());
+        when(razorpayClient.verifyWebhookSignature(anyString(), anyString())).thenReturn(true);
+
+        Map<String, Object> first = paymentService.handleRazorpayWebhook(body, "sig");
+        Map<String, Object> second = paymentService.handleRazorpayWebhook(body, "sig");
+
+        assertThat(first.get("status")).isEqualTo("PROCESSED");
+        assertThat(first.get("outcome")).isEqualTo("PAYMENT_CONFIRMED");
+        assertThat(second.get("status")).isEqualTo("DUPLICATE");
+        assertThat(second.get("eventId")).isEqualTo(eventId);
+        assertThat(paymentService.getPurchaseOwn(ctx.userId(), ctx.payment().id()).status()).isEqualTo("SUCCESS");
+        verify(orderClient, times(1)).confirmOrderPayment(any(), any(), any(), any());
     }
 }

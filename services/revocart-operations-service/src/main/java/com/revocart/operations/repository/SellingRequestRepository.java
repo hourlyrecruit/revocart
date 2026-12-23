@@ -1,6 +1,7 @@
 package com.revocart.operations.repository;
 
 import com.revocart.operations.service.AcquisitionUploadService;
+import com.revocart.operations.storage.StorageVisibility;
 import com.revocart.operations.service.AppointmentService;
 import com.revocart.operations.dto.request.CancelRequest;
 import com.revocart.operations.dto.request.CollectRequest;
@@ -251,20 +252,23 @@ public class SellingRequestRepository {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_ATTACHMENT_TYPE",
                     "Acquisition submissions accept product photos only; documents and identity files are not accepted.");
         }
-        StoredFile stored = uploadService.store(file);
+        StoredFile stored = uploadService.store(file, StorageVisibility.PRIVATE);
         UUID attachmentId = UUID.randomUUID();
         try {
             em.createNativeQuery("""
                     INSERT INTO selling_request_attachments (id, request_id, uploaded_by, uploaded_by_role,
-                        attachment_type, original_filename, content_type, size_bytes, storage_key, created_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
+                        attachment_type, original_filename, content_type, size_bytes, storage_key,
+                        storage_visibility, storage_bucket, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
                     """)
                     .setParameter(1, attachmentId).setParameter(2, id).setParameter(3, userId)
                     .setParameter(4, role).setParameter(5, type).setParameter(6, stored.originalFilename())
                     .setParameter(7, stored.contentType()).setParameter(8, stored.sizeBytes())
-                    .setParameter(9, stored.storageKey()).executeUpdate();
+                    .setParameter(9, stored.storageKey())
+                    .setParameter(10, stored.visibility().name())
+                    .setParameter(11, stored.bucket()).executeUpdate();
         } catch (RuntimeException ex) {
-            uploadService.deleteQuietly(stored.storageKey());
+            uploadService.deleteQuietly(stored.storageKey(), stored.visibility(), stored.bucket());
             throw ex;
         }
         insertAudit(id, "ATTACHMENT_UPLOADED", userId, role,
@@ -288,7 +292,10 @@ public class SellingRequestRepository {
             throw new ApiException(HttpStatus.NOT_FOUND, "ATTACHMENT_NOT_FOUND", "Attachment was not found.");
         }
         Tuple t = rows.get(0);
-        return new AttachmentDownload(uploadService.load(t.get("storage_key", String.class)),
+        String visibility = t.get("storage_visibility", String.class);
+        String bucket = t.get("storage_bucket", String.class);
+        return new AttachmentDownload(uploadService.load(t.get("storage_key", String.class),
+                StorageVisibility.from(visibility), bucket),
                 t.get("original_filename", String.class), t.get("content_type", String.class));
     }
 

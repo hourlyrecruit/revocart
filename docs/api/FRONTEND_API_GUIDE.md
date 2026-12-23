@@ -588,12 +588,17 @@ Shared codes in section 3.7.1 also apply.
 | `ORDER_CONFIRMATION_FAILED` | 502 | Payment could not be confirmed against the order. | Show a temporary service error with a Retry button. Keep the form values. |
 | `ORDER_NOT_FOUND` | 404 | Order was not found. | Show a not-found state for this item with a link back to the list. Refresh stale data. |
 | `ORDER_NOT_PAYABLE` | 409 | Order is not awaiting payment. | Refresh the order. Show that payment is not open for this order. |
+| `PAYMENT_AMOUNT_MISMATCH` | 400 | The gateway payment amount does not match the order amount. | Show "Payment details do not match this order." Do not confirm payment; ask support to check. |
+| `PAYMENT_CURRENCY_MISMATCH` | 400 | The gateway payment currency does not match the payment currency. | Show "Payment details do not match this order." Do not confirm payment; ask support to check. |
 | `PAYMENT_FAILED` | 409 | Payment has already failed. | Show the payment as failed. Allow a new payment only if the order is still payable. |
 | `PAYMENT_GATEWAY_AUTH_FAILED` | 502 | Payment gateway rejected the configured credentials. | Show "Online payment is not available right now." Keep the order and offer another payment method. |
-| `PAYMENT_GATEWAY_ERROR` | 502 | Payment gateway did not return an order reference. / Payment gateway did not return a refund reference. | Show "Online payment could not start." Offer retry or another payment method. |
+| `PAYMENT_GATEWAY_ERROR` | 502 | Payment gateway did not return an order reference. / Payment gateway did not return a refund reference. / Payment gateway did not return payment details. | Show "Online payment could not start." Offer retry or another payment method. |
+| `PAYMENT_GATEWAY_MISMATCH` | 409 | The verified gateway payment id does not match the payment record. | Show "Payment details do not match this order." Do not confirm payment; ask support to check. |
 | `PAYMENT_GATEWAY_NOT_CONFIGURED` | 503 | Online payment gateway credentials are not configured. | Show "Online payment is not available right now." Hide online payment and offer COD if safe. |
+| `PAYMENT_GATEWAY_ORDER_MISMATCH` | 400 | The gateway payment does not belong to this gateway order. | Show "Payment details do not match this order." Do not confirm payment; ask support to check. |
 | `PAYMENT_GATEWAY_REJECTED` | 502 | The payment gateway rejects the request to create an order or a refund. | Show "Payment could not be started." Keep the order and allow another try. |
 | `PAYMENT_GATEWAY_UNAVAILABLE` | 503 | Payment gateway is currently unavailable. | Show a temporary payment error with a Retry button. Keep the order details. |
+| `PAYMENT_NOT_CAPTURED` | 409 | The gateway payment is authorized but not captured, or not captured at all. | Show "Payment is not complete yet." Reload the payment and wait before retrying verification. Do not mark the order paid. |
 | `PAYMENT_NOT_FOUND` | 404 | No refundable payment was found for the order. / Payment was not found. | Show a not-found state for this item with a link back to the list. Refresh stale data. |
 | `PAYMENT_NOT_REFUNDABLE` | 409 | Only successful payments can be refunded. | Hide or disable refund and show the payment status. |
 | `PAYMENT_NOT_VERIFIABLE` | 409 | Verify a payment that is not in `PROCESSING` or `PAID_PENDING_CONFIRMATION`. | Show the message, refresh the record, and disable the action until its state changes. |
@@ -603,6 +608,7 @@ Shared codes in section 3.7.1 also apply.
 | `REFUND_EXCEEDS_BALANCE` | 409 | Refund amount is more than the remaining refundable balance. | Show the remaining refundable amount next to the amount field. |
 | `REFUND_NOT_FOUND` | 404 | Process a return refund when no refund record exists. | Show the missing refund state and refresh the return. |
 | `SIGNATURE_CALCULATION_FAILED` | 500 | Unable to calculate payment signature. | Webhook or server-only event. Do not call from the browser; log it for admins and show a generic error if it reaches the screen. |
+| `WEBHOOK_EVENT_ID_MISSING` | 400 | Webhook event id is missing. | Webhook or server-only event. Do not call from the browser; log it for admins and show a generic error if it reaches the screen. |
 | `WEBHOOK_EVENT_INVALID` | 400 | Webhook event type is missing. | Webhook or server-only event. Do not call from the browser; log it for admins and show a generic error if it reaches the screen. |
 | `WEBHOOK_PAYLOAD_INVALID` | 400 | Webhook payload is invalid. | Webhook or server-only event. Do not call from the browser; log it for admins and show a generic error if it reaches the screen. |
 | `WEBHOOK_SIGNATURE_INVALID` | 401 | Webhook signature verification failed. | Webhook or server-only event. Do not call from the browser; log it for admins and show a generic error if it reaches the screen. |
@@ -905,8 +911,14 @@ Open Swagger for the full field list.
 Typical checkout sequence:
 1. `POST /checkout/orders` → order (with `id`).
 2. `POST /payments` with `{ orderId, method }` → payment (`id`, `status`, `gatewayOrderId`, `razorpayKeyId`, `amount`). Allowed `method` values: `UPI`, `CARD`, `NETBANKING`, `WALLET`, `COD`. Do not send `RAZORPAY`.
-3. For online payment: open Razorpay with the returned values, then `POST /payments/{id}/verify`.
+3. For online payment: open Razorpay with the returned values, then `POST /payments/{id}/verify` with the values from the Razorpay checkout callback.
 4. For `COD`: the response has `status: PENDING_COD`, and the order moves to `CONFIRMED`. Cash is due at delivery. Do not call verify.
+
+The backend verifies the payment on the server. It checks the Razorpay signature, then fetches the payment from Razorpay and checks the order id, amount, currency and captured status. If any check fails, the API returns a `400` or `409` code from section 3.7.7, such as `PAYMENT_AMOUNT_MISMATCH`, `PAYMENT_CURRENCY_MISMATCH`, `PAYMENT_GATEWAY_ORDER_MISMATCH`, `PAYMENT_GATEWAY_MISMATCH` or `PAYMENT_NOT_CAPTURED`. Show `message` and do not mark the order paid. If `PAYMENT_GATEWAY_ERROR` or `PAYMENT_GATEWAY_UNAVAILABLE` occurs, show a Retry button and keep the order details.
+
+The verify call is safe to repeat. If the payment is already `SUCCESS`, a repeat call returns the same `SUCCESS` payment and does not confirm the order again. If the verify call fails and the payment stays `PROCESSING` or `PAID_PENDING_CONFIRMATION`, retry the same call with the same Razorpay values.
+
+The Razorpay webhook (`POST /webhooks/payments/razorpay`) is server-only. It needs a valid `X-Razorpay-Signature` and a webhook event `id`. A repeated event returns `{"status":"DUPLICATE","eventId":"..."}` and does not change payment data.
 
 Never mark a payment as paid in the UI. Wait for the verify response or reload the order.
 

@@ -313,7 +313,7 @@ public class PaymentRepository {
             throw new ApiException(HttpStatus.BAD_REQUEST, "WEBHOOK_EVENT_INVALID", "Webhook event type is missing.");
         }
         Long processed = singleLong(
-                "SELECT COUNT(*) FROM payment_webhook_events WHERE provider = 'RAZORPAY' AND event_id = ? AND processing_status IN ('PROCESSED', 'IGNORED')",
+                "SELECT COUNT(*) FROM payment_webhook_events WHERE provider = 'RAZORPAY' AND event_id = ? AND processing_status <> 'FAILED'",
                 eventId);
         if (processed != null && processed > 0) {
             return Map.of("status", "DUPLICATE", "eventId", eventId);
