@@ -299,6 +299,40 @@ public class SellingRequestRepository {
                 t.get("original_filename", String.class), t.get("content_type", String.class));
     }
 
+    @Transactional
+    public void deleteAttachment(UUID userId, String role, UUID id, UUID attachmentId) {
+        RequestRow row = loadRow(id);
+        boolean admin = "ADMIN".equals(role);
+        if (!admin && !row.customerId().equals(userId)) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "SELLING_REQUEST_NOT_FOUND", "Selling request was not found.");
+        }
+        if (!admin && !ACTIVE_UPLOAD_STATUSES.contains(row.status())) {
+            throw new ApiException(HttpStatus.CONFLICT, "ATTACHMENT_NOT_ALLOWED",
+                    "Files can no longer be changed on this selling request.");
+        }
+        Query q = em.createNativeQuery("""
+                SELECT * FROM selling_request_attachments WHERE id = ? AND request_id = ?
+                """, Tuple.class);
+        q.setParameter(1, attachmentId).setParameter(2, id);
+        List<Tuple> rows = q.getResultList();
+        if (rows.isEmpty()) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "ATTACHMENT_NOT_FOUND", "Attachment was not found.");
+        }
+        Tuple t = rows.get(0);
+        String storageKey = t.get("storage_key", String.class);
+        String visibility = t.get("storage_visibility", String.class);
+        String bucket = t.get("storage_bucket", String.class);
+        int deleted = em.createNativeQuery(
+                "DELETE FROM selling_request_attachments WHERE id = ? AND request_id = ?")
+                .setParameter(1, attachmentId).setParameter(2, id).executeUpdate();
+        if (deleted == 0) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "ATTACHMENT_NOT_FOUND", "Attachment was not found.");
+        }
+        uploadService.deleteQuietly(storageKey, StorageVisibility.from(visibility), bucket);
+        insertAudit(id, "ATTACHMENT_DELETED", userId, role,
+                "Attachment " + attachmentId + " deleted");
+    }
+
     @Transactional(readOnly = true)
     public PageResponse<AdminSummary> listAdmin(String status, String visitType, String query,
                                                 LocalDate from, LocalDate to, int page, int size) {

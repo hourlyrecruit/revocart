@@ -67,6 +67,11 @@ public class SellingRequestServiceImpl implements SellingRequestService {
         }
 
     @Override
+    public void deleteAttachment(UUID userId, String role, UUID id, UUID attachmentId) {
+            repository.deleteAttachment(userId, role, id, attachmentId);
+        }
+
+    @Override
     public PageResponse<AdminSummary> listAdmin(String status, String visitType, String query,
                                                     LocalDate from, LocalDate to, int page, int size) {
             return repository.listAdmin(status, visitType, query, from, to, page, size);

@@ -26,6 +26,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -236,5 +237,15 @@ public class AdminSellingRequestController {
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" +
                         download.originalFilename().replace("\"", "") + "\"")
                 .body(download.resource());
+    }
+
+    @Operation(summary = "Delete attachment")
+    @DeleteMapping("/{id}/attachments/{attachmentId}")
+    public ResponseEntity<Void> deleteAttachment(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable UUID id,
+            @PathVariable UUID attachmentId) {
+        sellingRequestService.deleteAttachment(UUID.fromString(jwt.getSubject()), "ADMIN", id, attachmentId);
+        return ResponseEntity.noContent().build();
     }
 }

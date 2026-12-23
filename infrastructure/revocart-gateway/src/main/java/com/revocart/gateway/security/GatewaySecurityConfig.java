@@ -50,6 +50,7 @@ public class GatewaySecurityConfig {
                                 "/api/v1/search/**",
                                 "/api/v1/pricing/products/**",
                                 "/api/v1/stores/**",
+                                "/api/v1/media/*/content",
                                 "/api/v1/inventory/availability/**"
                         ).permitAll()
                         .pathMatchers("/api/v1/webhooks/**").permitAll()

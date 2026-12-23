@@ -21,7 +21,6 @@ class S3StorageServiceMinioTest {
 
     private static final String PUBLIC_BUCKET = "revocart-public-it";
     private static final String PRIVATE_BUCKET = "revocart-private-it";
-    private static final String LEGACY_BUCKET = "revocart-legacy-it";
 
     @Container
     static GenericContainer<?> minio = new GenericContainer<>(DockerImageName.parse("alpine/minio:RELEASE.2025-10-15T17-29-55Z"))
@@ -31,13 +30,12 @@ class S3StorageServiceMinioTest {
             .withEnv("MINIO_ROOT_PASSWORD", "minioadmin")
             .withExposedPorts(9000);
 
-    private static ObjectStorageProperties properties(String publicBucket, String privateBucket, String legacyBucket) {
+    private static ObjectStorageProperties properties(String publicBucket, String privateBucket) {
         ObjectStorageProperties properties = new ObjectStorageProperties();
         properties.setType("s3");
         properties.setEndpoint(endpoint());
         properties.setPublicBucket(publicBucket);
         properties.setPrivateBucket(privateBucket);
-        properties.setBucket(legacyBucket);
         properties.setAccessKey("minioadmin");
         properties.setSecretKey("minioadmin");
         properties.setRegion("us-east-1");
@@ -52,7 +50,7 @@ class S3StorageServiceMinioTest {
 
     @Test
     void publicAndPrivateUploadsUseSeparateBuckets() throws Exception {
-        S3StorageService service = new S3StorageService(properties(PUBLIC_BUCKET, PRIVATE_BUCKET, null));
+        S3StorageService service = new S3StorageService(properties(PUBLIC_BUCKET, PRIVATE_BUCKET));
         String publicKey = "catalogue/hello.txt";
         String privateKey = "acquisition/secret.txt";
 
@@ -86,21 +84,6 @@ class S3StorageServiceMinioTest {
         assertThat(service.exists(StorageVisibility.PRIVATE, privateKey, PRIVATE_BUCKET)).isFalse();
     }
 
-    @Test
-    void legacySingleBucketConfigurationRemainsCompatible() throws Exception {
-        S3StorageService service = new S3StorageService(properties(null, null, LEGACY_BUCKET));
-        String key = "legacy/hello.txt";
-
-        assertThat(service.bucketName(StorageVisibility.PUBLIC)).isEqualTo(LEGACY_BUCKET);
-        assertThat(service.bucketName(StorageVisibility.PRIVATE)).isEqualTo(LEGACY_BUCKET);
-
-        service.store(StorageVisibility.PUBLIC, key,
-                new ByteArrayInputStream("legacy".getBytes(StandardCharsets.UTF_8)), 6, "text/plain");
-
-        // Existing records have NULL stored bucket and must resolve to the legacy bucket.
-        assertThat(service.exists(StorageVisibility.PUBLIC, key, null)).isTrue();
-        assertThat(read(service.load(StorageVisibility.PUBLIC, key, null))).isEqualTo("legacy");
-    }
 
     private static String read(org.springframework.core.io.Resource resource) throws Exception {
         return new String(resource.getInputStream().readAllBytes(), StandardCharsets.UTF_8);

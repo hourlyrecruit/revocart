@@ -17,6 +17,7 @@ import java.io.ByteArrayInputStream;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -31,6 +32,20 @@ class S3StorageServiceTest {
 
     private static S3StorageService service(S3Client client) {
         return new S3StorageService(client, PUBLIC_BUCKET, PRIVATE_BUCKET, null, false);
+    }
+
+    @Test
+    void missingBucketConfigurationFailsFast() {
+        ObjectStorageProperties properties = new ObjectStorageProperties();
+        properties.setEndpoint("http://localhost:9000");
+        properties.setAccessKey("key");
+        properties.setSecretKey("secret");
+        properties.setPublicBucket(" ");
+        properties.setPrivateBucket(PRIVATE_BUCKET);
+
+        assertThatThrownBy(() -> new S3StorageService(properties))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("S3_PUBLIC_BUCKET");
     }
 
     @Test
@@ -82,16 +97,16 @@ class S3StorageServiceTest {
     }
 
     @Test
-    void loadUsesLegacyBucketWhenStoredBucketIsNull() {
+    void loadUsesVisibilityBucketWhenStoredBucketIsNull() {
         S3Client client = mock(S3Client.class);
         S3StorageService service = new S3StorageService(
-                client, PUBLIC_BUCKET, PRIVATE_BUCKET, "revocart-legacy", false);
+                client, PUBLIC_BUCKET, PRIVATE_BUCKET, false);
 
         service.load(StorageVisibility.PRIVATE, "old/key.jpg", null);
 
         ArgumentCaptor<HeadObjectRequest> captor = ArgumentCaptor.forClass(HeadObjectRequest.class);
         verify(client).headObject(captor.capture());
-        assertThat(captor.getValue().bucket()).isEqualTo("revocart-legacy");
+        assertThat(captor.getValue().bucket()).isEqualTo(PRIVATE_BUCKET);
     }
 
     @Test
@@ -178,28 +193,11 @@ class S3StorageServiceTest {
     }
 
     @Test
-    void legacySingleBucketConfigurationMapsBothVisibilitiesToIt() {
-        ObjectStorageProperties properties = new ObjectStorageProperties();
-        properties.setEndpoint("http://localhost:9000");
-        properties.setAccessKey("key");
-        properties.setSecretKey("secret");
-        properties.setBucket("revocart-local-media");
-
-        S3StorageService service = new S3StorageService(properties);
-
-        assertThat(service.bucketName(StorageVisibility.PUBLIC)).isEqualTo("revocart-local-media");
-        assertThat(service.bucketName(StorageVisibility.PRIVATE)).isEqualTo("revocart-local-media");
-        assertThat(service.resolveBucket(StorageVisibility.PUBLIC, null)).isEqualTo("revocart-local-media");
-        assertThat(service.resolveBucket(StorageVisibility.PRIVATE, "explicit")).isEqualTo("explicit");
-    }
-
-    @Test
     void separateBucketConfigurationOverridesLegacyBucketForNewUploads() {
         ObjectStorageProperties properties = new ObjectStorageProperties();
         properties.setEndpoint("http://localhost:9000");
         properties.setAccessKey("key");
         properties.setSecretKey("secret");
-        properties.setBucket("revocart-old");
         properties.setPublicBucket("revocart-public-new");
         properties.setPrivateBucket("revocart-private-new");
 
@@ -207,8 +205,8 @@ class S3StorageServiceTest {
 
         assertThat(service.bucketName(StorageVisibility.PUBLIC)).isEqualTo("revocart-public-new");
         assertThat(service.bucketName(StorageVisibility.PRIVATE)).isEqualTo("revocart-private-new");
-        // Existing records without stored bucket still resolve to the legacy bucket.
-        assertThat(service.resolveBucket(StorageVisibility.PUBLIC, null)).isEqualTo("revocart-old");
+        // Existing records without stored bucket now resolve to the visibility bucket.
+        assertThat(service.resolveBucket(StorageVisibility.PUBLIC, null)).isEqualTo("revocart-public-new");
         assertThat(service.resolveBucket(StorageVisibility.PUBLIC, "revocart-public-new"))
                 .isEqualTo("revocart-public-new");
     }

@@ -948,6 +948,7 @@ Never mark a payment as paid in the UI. Wait for the verify response or reload t
 | POST | `/selling-requests/{id}/cancel` | Buyer | `{ reason? }` | `CustomerDetail` |
 | POST | `/selling-requests/{id}/attachments` | Buyer | multipart `file`, query `attachmentType?` | `201` `AttachmentResponse` |
 | GET | `/selling-requests/{id}/attachments/{attachmentId}/download` | Buyer | — | file stream |
+| DELETE | `/selling-requests/{id}/attachments/{attachmentId}` | Buyer | — | `204` no content |
 
 `CreateSellingRequest` fields: `deviceCategory, brand, model, variant, storage, purchaseYear, imeiSerial, conditionChecklist (object), accessories (string[]), customerNotes, visitType, preferredStoreId, preferredStart, preferredEnd, addressLine1, addressLine2, city, state, pincode, customerName, customerPhone, customerEmail`.
 
@@ -1180,6 +1181,7 @@ and `to_status`, so the history insert does not fail.
 | GET | `/admin/selling-requests/reports/acquisition` | `STORE_OPS_ADMIN` |
 | POST | `/admin/selling-requests/{id}/attachments` | `STORE_OPS_ADMIN` |
 | GET | `/admin/selling-requests/{id}/attachments/{attachmentId}/download` | `STORE_OPS_ADMIN` |
+| DELETE | `/admin/selling-requests/{id}/attachments/{attachmentId}` | `STORE_OPS_ADMIN` |
 | POST | `/admin/selling-requests/{id}/inspections` | `STORE_OPS_ADMIN` |
 | GET | `/admin/selling-requests/{id}/inspections` | `STORE_OPS_ADMIN` |
 | GET | `/admin/appointments` | `STORE_OPS_ADMIN` |
@@ -2545,6 +2547,7 @@ _No Bean Validation annotations on this DTO. The service still checks required v
 | GET | `/admin/selling-requests/reports/acquisition` | Query: `status?`, `format=pdf` | File bytes (PDF/XLSX) | 200 file |
 | POST | `/admin/selling-requests/{id}/attachments` | Query: `attachmentType?`; Multipart: `file` (required) | `AttachmentResponse` | 201 created |
 | GET | `/admin/selling-requests/{id}/attachments/{attachmentId}/download` | None | File stream | 200 file |
+| DELETE | `/admin/selling-requests/{id}/attachments/{attachmentId}` | None | No content | 204 |
 | GET | `/admin/stores` | None | List of `StoreResponse` | 200 |
 | GET | `/admin/stores/{id}` | None | `StoreResponse` | 200 |
 | POST | `/admin/stores` | Body: `StoreRequest` | `StoreResponse` | 201 created |
@@ -4767,6 +4770,11 @@ into review. Read section 3.6 for all selling request status values.
 
    To view a photo, call `GET /selling-requests/<requestId>/attachments/<attachmentId>/download`
    with the buyer token; it returns the file stream.
+
+   To remove a photo, call `DELETE /selling-requests/<requestId>/attachments/<attachmentId>`
+   with the buyer token. It returns `204` when the attachment and stored file are deleted.
+   Delete is allowed while the request still accepts buyer files; it returns `409 ATTACHMENT_NOT_ALLOWED`
+   after that point, `404 ATTACHMENT_NOT_FOUND` for an unknown attachment, and `403` for another buyer.
 
 4. **Track the request.** Call `GET /selling-requests/<requestId>` for one request or
    `GET /selling-requests?page=0&size=10` for the buyer list. Show `status`, `customerVisibleMessage`,

@@ -22,9 +22,11 @@ import java.util.UUID;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -92,6 +94,41 @@ class SellingRequestApiSecurityTest {
                         .with(token(UUID.randomUUID(), "ADMIN")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalElements").value(0));
+    }
+
+    @Test
+    void buyerCanDeleteOwnAttachment() throws Exception {
+        UUID buyerId = UUID.randomUUID();
+        UUID requestId = UUID.randomUUID();
+        UUID attachmentId = UUID.randomUUID();
+        mockMvc.perform(delete("/api/v1/selling-requests/" + requestId + "/attachments/" + attachmentId)
+                        .with(token(buyerId, "BUYER")))
+                .andExpect(status().isNoContent());
+        verify(sellingRequestService).deleteAttachment(buyerId, "BUYER", requestId, attachmentId);
+    }
+
+    @Test
+    void adminCanDeleteAttachment() throws Exception {
+        UUID adminId = UUID.randomUUID();
+        UUID requestId = UUID.randomUUID();
+        UUID attachmentId = UUID.randomUUID();
+        mockMvc.perform(delete("/api/v1/admin/selling-requests/" + requestId + "/attachments/" + attachmentId)
+                        .with(token(adminId, "ADMIN")))
+                .andExpect(status().isNoContent());
+        verify(sellingRequestService).deleteAttachment(adminId, "ADMIN", requestId, attachmentId);
+    }
+
+    @Test
+    void attachmentDeleteRequiresAuthentication() throws Exception {
+        mockMvc.perform(delete("/api/v1/selling-requests/" + UUID.randomUUID() + "/attachments/" + UUID.randomUUID()))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void adminCannotUseCustomerAttachmentDelete() throws Exception {
+        mockMvc.perform(delete("/api/v1/selling-requests/" + UUID.randomUUID() + "/attachments/" + UUID.randomUUID())
+                        .with(token(UUID.randomUUID(), "ADMIN")))
+                .andExpect(status().isForbidden());
     }
 
     @Test

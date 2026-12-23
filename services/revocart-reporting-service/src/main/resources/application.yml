@@ -47,7 +47,7 @@ revocart:
       jwk-set-uri: ${REVOCART_JWT_PUBLIC_KEY_JWK_URI:http://localhost:8081/api/v1/auth/.well-known/jwks.json}
   storage:
     endpoint: ${S3_ENDPOINT:http://localhost:9000}
-    bucket: ${S3_BUCKET:revocart-local-media}
+    bucket: ${S3_PUBLIC_BUCKET:revocart-public}
     access-key: ${S3_ACCESS_KEY:}
     secret-key: ${S3_SECRET_KEY:}
 

@@ -57,7 +57,6 @@ Checklist before you test:
 - Operations uploads use local files by default (`REVOCART_STORAGE_TYPE=local`).
   For MinIO or Supabase S3, set `REVOCART_STORAGE_TYPE=s3` and the `S3_ENDPOINT`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_PUBLIC_BUCKET`, `S3_PRIVATE_BUCKET` values.
   Use `S3_CREATE_BUCKET_IF_MISSING=true` locally with MinIO. Use `false` for Supabase and create both buckets manually.
-  The old `S3_BUCKET` value remains an optional fallback for existing records.
 - `REVOCART_INTERNAL_TOKEN` must be strong (at least 32 characters) for non-local profiles. The local profile uses `revocart-local-internal-token`.
 - Start Eureka before the services. Start the gateway after the services register.
 - Reporting service (8090) may fail to start on local machines (known issue in the run guide).
@@ -1041,6 +1040,7 @@ Public and buyer endpoints:
 | POST | `/selling-requests/{id}/cancel` | Buyer | 200 | `{ "reason":"Swagger test" }` |
 | POST | `/selling-requests/{id}/attachments` | Buyer | 201 | Multipart: `file` (choose a file), query `attachmentType?` |
 | GET | `/selling-requests/{id}/attachments/{attachmentId}/download` | Buyer | 200 | Returns file bytes |
+| DELETE | `/selling-requests/{id}/attachments/{attachmentId}` | Buyer | 204 | No input |
 | GET | `/homepage` | User (gateway) | 200 | No input |
 | GET | `/homepage/banners` | User (gateway) | 200 | No input |
 | GET | `/homepage/campaigns` | User (gateway) | 200 | No input |
@@ -1096,12 +1096,15 @@ File upload in Swagger: open `POST /api/v1/selling-requests/{id}/attachments`, c
 click **Execute**. Expected `201` with an attachment record. Then use the download endpoint
 with the returned `attachmentId`.
 
+To delete an attachment, open `DELETE /api/v1/selling-requests/{id}/attachments/{attachmentId}`
+(or the admin variant), click **Try it out**, enter both ids, click **Execute**. Expected `204`.
+
 Admin endpoints (all need `STORE_OPS_ADMIN` unless shown otherwise):
 
 | Group | Endpoints |
 | --- | --- |
 | Stores | `GET /admin/stores`, `GET /admin/stores/{id}`, `POST /admin/stores` (201), `PUT /admin/stores/{id}` |
-| Selling requests | `GET /admin/selling-requests`, `GET /admin/selling-requests/{id}`, `POST /admin/selling-requests/{id}/status`, `POST /admin/selling-requests/{id}/notes`, `POST /admin/selling-requests/{id}/messages`, `POST /admin/selling-requests/{id}/schedule`, `POST /admin/selling-requests/{id}/inspection/start`, `POST /admin/selling-requests/{id}/inspection/complete`, `POST /admin/selling-requests/{id}/collect`, `POST /admin/selling-requests/{id}/payment/initiate`, `POST /admin/selling-requests/{id}/payment/record`, `POST /admin/selling-requests/{id}/inventory-intake` (201), `POST /admin/selling-requests/{id}/corrections` (201), `GET /admin/selling-requests/{id}/corrections`, `GET /admin/selling-requests/reports/acquisition` (200 file), `POST /admin/selling-requests/{id}/attachments` (201), `GET /admin/selling-requests/{id}/attachments/{attachmentId}/download` (200 file), `POST /admin/selling-requests/{id}/inspections` (201), `GET /admin/selling-requests/{id}/inspections` |
+| Selling requests | `GET /admin/selling-requests`, `GET /admin/selling-requests/{id}`, `POST /admin/selling-requests/{id}/status`, `POST /admin/selling-requests/{id}/notes`, `POST /admin/selling-requests/{id}/messages`, `POST /admin/selling-requests/{id}/schedule`, `POST /admin/selling-requests/{id}/inspection/start`, `POST /admin/selling-requests/{id}/inspection/complete`, `POST /admin/selling-requests/{id}/collect`, `POST /admin/selling-requests/{id}/payment/initiate`, `POST /admin/selling-requests/{id}/payment/record`, `POST /admin/selling-requests/{id}/inventory-intake` (201), `POST /admin/selling-requests/{id}/corrections` (201), `GET /admin/selling-requests/{id}/corrections`, `GET /admin/selling-requests/reports/acquisition` (200 file), `POST /admin/selling-requests/{id}/attachments` (201), `GET /admin/selling-requests/{id}/attachments/{attachmentId}/download` (200 file), `DELETE /admin/selling-requests/{id}/attachments/{attachmentId}` (204), `POST /admin/selling-requests/{id}/inspections` (201), `GET /admin/selling-requests/{id}/inspections` |
 | Appointments | `GET /admin/appointments`, `GET /admin/appointments/{id}`, `PATCH /admin/appointments/{id}/reschedule`, `PATCH /admin/appointments/{id}/status` |
 | Marketplace | `GET /admin/marketplace`, `POST /admin/marketplace/repairs/{id}`, `POST /admin/marketplace/stores/{id}`, `POST /admin/marketplace/offers/{id}` — needs `ROLE_ADMIN` only |
 | Media | `POST /admin/media` (201, multipart file), `GET /admin/media`, `GET /admin/media/{id}`, `PUT /admin/media/{id}`, `PATCH /admin/media/{id}/active`, `DELETE /admin/media/{id}` (204) |

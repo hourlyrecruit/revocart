@@ -30,27 +30,26 @@ public class S3StorageService implements StorageService {
     private final S3Client client;
     private final String publicBucket;
     private final String privateBucket;
-    private final String legacyBucket;
     private final boolean createBucketIfMissing;
     private boolean bucketsEnsured;
 
     public S3StorageService(ObjectStorageProperties properties) {
-        this(buildClient(properties), resolvePublicBucket(properties), resolvePrivateBucket(properties),
-                blankToNull(properties.getBucket()), properties.isCreateBucketIfMissing());
-    }
-
-    // Visible for tests. A single bucket maps to both visibilities (legacy behaviour).
-    S3StorageService(S3Client client, String bucket) {
-        this(client, bucket, bucket, null, false);
+        this(buildClient(properties), requireBucket(properties.getPublicBucket(), "S3_PUBLIC_BUCKET"),
+                requireBucket(properties.getPrivateBucket(), "S3_PRIVATE_BUCKET"),
+                properties.isCreateBucketIfMissing());
     }
 
     // Visible for tests.
+    S3StorageService(S3Client client, String publicBucket, String privateBucket, boolean createBucketIfMissing) {
+        this(client, publicBucket, privateBucket, null, createBucketIfMissing);
+    }
+
+    // Visible for tests. The legacy bucket argument is ignored; kept only for source compatibility.
     S3StorageService(S3Client client, String publicBucket, String privateBucket, String legacyBucket,
                      boolean createBucketIfMissing) {
         this.client = client;
-        this.publicBucket = blankToDefault(publicBucket, "revocart-public");
-        this.privateBucket = blankToDefault(privateBucket, "revocart-private");
-        this.legacyBucket = blankToNull(legacyBucket);
+        this.publicBucket = requireBucket(publicBucket, "S3_PUBLIC_BUCKET");
+        this.privateBucket = requireBucket(privateBucket, "S3_PRIVATE_BUCKET");
         this.createBucketIfMissing = createBucketIfMissing;
     }
 
@@ -69,18 +68,11 @@ public class S3StorageService implements StorageService {
         return builder.build();
     }
 
-    private static String resolvePublicBucket(ObjectStorageProperties properties) {
-        return firstNonBlank(properties.getPublicBucket(), properties.getBucket(), "revocart-public");
-    }
-
-    private static String resolvePrivateBucket(ObjectStorageProperties properties) {
-        return firstNonBlank(properties.getPrivateBucket(), properties.getBucket(), "revocart-private");
-    }
-
-    private static String firstNonBlank(String first, String second, String fallback) {
-        if (first != null && !first.isBlank()) return first.trim();
-        if (second != null && !second.isBlank()) return second.trim();
-        return fallback;
+    private static String requireBucket(String value, String name) {
+        if (value == null || value.isBlank()) {
+            throw new IllegalArgumentException(name + " must be configured when S3 storage is enabled.");
+        }
+        return value.trim();
     }
 
     @Override
@@ -142,17 +134,9 @@ public class S3StorageService implements StorageService {
         return normalize(visibility) == StorageVisibility.PUBLIC ? publicBucket : privateBucket;
     }
 
-    /**
-     * Resolves the bucket for an existing object. New objects persist their bucket.
-     * NULL stored bucket means a record created before bucket identity was stored:
-     * it resolves to the legacy S3_BUCKET when configured, else to the visibility bucket.
-     */
     String resolveBucket(StorageVisibility visibility, String storedBucket) {
         if (storedBucket != null && !storedBucket.isBlank()) {
             return storedBucket.trim();
-        }
-        if (legacyBucket != null) {
-            return legacyBucket;
         }
         return uploadBucket(visibility);
     }
@@ -164,8 +148,6 @@ public class S3StorageService implements StorageService {
         ensureBucket(publicBucket);
         if (!publicBucket.equals(privateBucket)) {
             ensureBucket(privateBucket);
-            // Only the dedicated public bucket gets anonymous read access.
-            // A legacy single bucket shared by both visibilities stays private.
             applyPublicReadPolicy(publicBucket);
         }
         bucketsEnsured = true;
@@ -186,19 +168,7 @@ public class S3StorageService implements StorageService {
     }
 
     private void applyPublicReadPolicy(String targetBucket) {
-        String policy = """
-                {
-                  "Version": "2012-10-17",
-                  "Statement": [
-                    {
-                      "Effect": "Allow",
-                      "Principal": {"AWS": ["*"]},
-                      "Action": ["s3:GetObject"],
-                      "Resource": ["arn:aws:s3:::%s/*"]
-                    }
-                  ]
-                }
-                """.formatted(targetBucket);
+        String policy = "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"AWS\":[\"*\"]},\"Action\":[\"s3:GetObject\"],\"Resource\":[\"arn:aws:s3:::" + targetBucket + "/*\"]}]}";
         client.putBucketPolicy(PutBucketPolicyRequest.builder()
                 .bucket(targetBucket)
                 .policy(policy)
@@ -211,9 +181,5 @@ public class S3StorageService implements StorageService {
 
     private static String blankToDefault(String value, String defaultValue) {
         return value == null || value.isBlank() ? defaultValue : value.trim();
-    }
-
-    private static String blankToNull(String value) {
-        return value == null || value.isBlank() ? null : value.trim();
     }
 }

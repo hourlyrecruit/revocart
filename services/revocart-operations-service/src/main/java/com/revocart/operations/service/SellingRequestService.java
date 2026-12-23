@@ -37,6 +37,8 @@ public interface SellingRequestService {
 
     public AttachmentDownload downloadAttachment(UUID userId, boolean admin, UUID id, UUID attachmentId);
 
+    public void deleteAttachment(UUID userId, String role, UUID id, UUID attachmentId);
+
     public PageResponse<AdminSummary> listAdmin(String status, String visitType, String query,
                                                     LocalDate from, LocalDate to, int page, int size);
 
