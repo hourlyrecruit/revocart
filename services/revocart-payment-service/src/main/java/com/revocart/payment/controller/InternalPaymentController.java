@@ -30,7 +30,7 @@ public class InternalPaymentController {
     private final String internalToken;
 
     public InternalPaymentController(PaymentService paymentService,
-                                     @Value("${revocart.internal.token:revocart-local-internal-token}") String internalToken) {
+                                     @Value("${revocart.internal.token:}") String internalToken) {
         this.paymentService = paymentService;
         this.internalToken = internalToken;
     }

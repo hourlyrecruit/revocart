@@ -33,6 +33,7 @@ class S3StorageServiceMinioTest {
         properties.setSecretKey("minioadmin");
         properties.setRegion("us-east-1");
         properties.setPathStyleAccess(true);
+        properties.setCreateBucketIfMissing(true);
 
         S3StorageService service = new S3StorageService(properties);
         String key = "test/hello.txt";

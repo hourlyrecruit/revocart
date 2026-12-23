@@ -62,12 +62,13 @@ revocart:
     webhook-token: ${REVOCART_SHIPPING_WEBHOOK_TOKEN:}
   storage:
     type: ${REVOCART_STORAGE_TYPE:local}
-    endpoint: ${MINIO_ENDPOINT:http://localhost:9000}
-    bucket: ${MINIO_BUCKET:revocart-local-media}
-    access-key: ${MINIO_ACCESS_KEY:}
-    secret-key: ${MINIO_SECRET_KEY:}
-    region: ${AWS_REGION:us-east-1}
-    path-style-access: ${MINIO_PATH_STYLE_ACCESS:true}
+    endpoint: ${S3_ENDPOINT:http://localhost:9000}
+    bucket: ${S3_BUCKET:revocart-local-media}
+    access-key: ${S3_ACCESS_KEY:}
+    secret-key: ${S3_SECRET_KEY:}
+    region: ${S3_REGION:${AWS_REGION:us-east-1}}
+    path-style-access: ${S3_PATH_STYLE_ACCESS:true}
+    create-bucket-if-missing: ${S3_CREATE_BUCKET_IF_MISSING:false}
     local-upload-dir: ${REVOCART_UPLOAD_DIR:./data/uploads/acquisition}
 
 management:

@@ -15,6 +15,7 @@ public class ObjectStorageProperties {
     private String type = "local";
     private String region = "us-east-1";
     private boolean pathStyleAccess = true;
+    private boolean createBucketIfMissing = false;
     private String localUploadDir = "./data/uploads/acquisition";
 
     public String getType() {
@@ -39,6 +40,14 @@ public class ObjectStorageProperties {
 
     public void setPathStyleAccess(boolean pathStyleAccess) {
         this.pathStyleAccess = pathStyleAccess;
+    }
+
+    public boolean isCreateBucketIfMissing() {
+        return createBucketIfMissing;
+    }
+
+    public void setCreateBucketIfMissing(boolean createBucketIfMissing) {
+        this.createBucketIfMissing = createBucketIfMissing;
     }
 
     public String getLocalUploadDir() {

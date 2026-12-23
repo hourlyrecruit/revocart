@@ -2,6 +2,10 @@ spring:
   datasource:
     password: ${POSTGRES_PASSWORD:revocart_local_change_me}
 
+revocart:
+  internal:
+    token: ${REVOCART_INTERNAL_TOKEN:revocart-local-internal-token}
+
 eureka:
   client:
     service-url:

@@ -138,6 +138,31 @@ public class RazorpayClient {
         return !isBlank(properties.getKeyId()) && !isBlank(properties.getKeySecret());
     }
 
+    public Map<String, Object> fetchPayment(String gatewayPaymentId) {
+        requireKeys();
+        if (isBlank(gatewayPaymentId)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED",
+                    "Gateway payment id is required.");
+        }
+        try {
+            Map<String, Object> response = client.get()
+                    .uri("/payments/{paymentId}", gatewayPaymentId)
+                    .headers(h -> h.setBasicAuth(properties.getKeyId(), properties.getKeySecret()))
+                    .retrieve()
+                    .body(MAP_TYPE);
+            if (response == null || response.get("id") == null) {
+                throw new ApiException(HttpStatus.BAD_GATEWAY, "PAYMENT_GATEWAY_ERROR",
+                        "Payment gateway did not return payment details.");
+            }
+            return response;
+        } catch (RestClientResponseException ex) {
+            throw translate(ex, "fetch payment");
+        } catch (ResourceAccessException ex) {
+            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "PAYMENT_GATEWAY_UNAVAILABLE",
+                    "Payment gateway is currently unavailable.");
+        }
+    }
+
     private void requireKeys() {
         if (!isConfigured()) {
             throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "PAYMENT_GATEWAY_NOT_CONFIGURED",

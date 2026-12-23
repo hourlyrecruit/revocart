@@ -29,9 +29,11 @@ public class S3StorageService implements StorageService {
 
     private final S3Client client;
     private final String bucket;
+    private final boolean createBucketIfMissing;
 
     public S3StorageService(ObjectStorageProperties properties) {
         this.bucket = properties.getBucket();
+        this.createBucketIfMissing = properties.isCreateBucketIfMissing();
         S3ClientBuilder builder = S3Client.builder()
                 .region(Region.of(blankToDefault(properties.getRegion(), "us-east-1")))
                 .credentialsProvider(StaticCredentialsProvider.create(
@@ -50,11 +52,14 @@ public class S3StorageService implements StorageService {
     S3StorageService(S3Client client, String bucket) {
         this.client = client;
         this.bucket = bucket;
+        this.createBucketIfMissing = false;
     }
 
     @Override
     public void store(String storageKey, InputStream content, long sizeBytes, String contentType) throws IOException {
-        ensureBucket();
+        if (createBucketIfMissing) {
+            ensureBucket();
+        }
         PutObjectRequest request = PutObjectRequest.builder()
                 .bucket(bucket)
                 .key(storageKey)

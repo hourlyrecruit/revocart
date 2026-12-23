@@ -233,6 +233,52 @@ public class PaymentRepository {
             throw new ApiException(HttpStatus.CONFLICT, "PAYMENT_NOT_VERIFIABLE",
                     "Payment cannot be verified in status " + payment.status() + ".");
         }
+        if (payment.gatewayPaymentId() != null
+                && !payment.gatewayPaymentId().equals(request.razorpayPaymentId())) {
+            audit(paymentId, null, "PAYMENT_GATEWAY_MISMATCH", userId, "Gateway payment id mismatch.");
+            throw new ApiException(HttpStatus.CONFLICT, "PAYMENT_GATEWAY_MISMATCH",
+                    "Payment does not match the verified gateway payment.");
+        }
+        Map<String, Object> gatewayPayment = razorpayClient.fetchPayment(request.razorpayPaymentId());
+        String gwOrderId = stringValue(gatewayPayment.get("order_id"));
+        if (!request.razorpayOrderId().equals(gwOrderId)) {
+            audit(paymentId, null, "PAYMENT_GATEWAY_ORDER_MISMATCH", userId,
+                    "gatewayOrderId=" + gwOrderId);
+            throw new ApiException(HttpStatus.BAD_REQUEST, "PAYMENT_GATEWAY_ORDER_MISMATCH",
+                    "Gateway payment does not belong to this order.");
+        }
+        Object gwAmountObj = gatewayPayment.get("amount");
+        BigDecimal gwAmount = gwAmountObj == null ? null : new BigDecimal(String.valueOf(gwAmountObj));
+        BigDecimal expectedPaise = payment.amount().multiply(BigDecimal.valueOf(100))
+                .setScale(0, RoundingMode.HALF_UP);
+        if (gwAmount == null || gwAmount.compareTo(expectedPaise) != 0) {
+            audit(paymentId, null, "PAYMENT_AMOUNT_MISMATCH", userId,
+                    "expected=" + expectedPaise + ", actual=" + gwAmount);
+            throw new ApiException(HttpStatus.BAD_REQUEST, "PAYMENT_AMOUNT_MISMATCH",
+                    "Gateway payment amount does not match the order amount.");
+        }
+        String gwCurrency = stringValue(gatewayPayment.get("currency"));
+        if (gwCurrency == null || !payment.currency().equalsIgnoreCase(gwCurrency)) {
+            audit(paymentId, null, "PAYMENT_CURRENCY_MISMATCH", userId,
+                    "expected=" + payment.currency() + ", actual=" + gwCurrency);
+            throw new ApiException(HttpStatus.BAD_REQUEST, "PAYMENT_CURRENCY_MISMATCH",
+                    "Gateway payment currency does not match.");
+        }
+        String gwStatus = stringValue(gatewayPayment.get("status"));
+        boolean captured = Boolean.TRUE.equals(gatewayPayment.get("captured"))
+                || "captured".equalsIgnoreCase(gwStatus);
+        if ("authorized".equalsIgnoreCase(gwStatus) && !captured) {
+            audit(paymentId, null, "PAYMENT_NOT_CAPTURED", userId,
+                    "Payment is authorized but not captured.");
+            throw new ApiException(HttpStatus.CONFLICT, "PAYMENT_NOT_CAPTURED",
+                    "Payment is authorized but not captured.");
+        }
+        if (!captured) {
+            audit(paymentId, null, "PAYMENT_NOT_CAPTURED", userId,
+                    "Gateway payment status=" + gwStatus);
+            throw new ApiException(HttpStatus.CONFLICT, "PAYMENT_NOT_CAPTURED",
+                    "Payment is not captured.");
+        }
         em.createNativeQuery("""
                 UPDATE purchase_payments
                 SET gateway_payment_id = ?, gateway_signature = ?, gateway_reference = COALESCE(gateway_reference, ?),
@@ -258,19 +304,22 @@ public class PaymentRepository {
         Map<String, Object> envelope = parseMap(rawBody);
         String eventId = stringValue(envelope.get("id"));
         String eventType = stringValue(envelope.get("event"));
-        if (eventId == null) {
-            String headerEventId = UUID.randomUUID().toString();
-            eventId = headerEventId;
+        if (eventId == null || eventId.isBlank()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "WEBHOOK_EVENT_ID_MISSING",
+                    "Webhook event id is required.");
         }
+        eventId = eventId.trim();
         if (eventType == null) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "WEBHOOK_EVENT_INVALID", "Webhook event type is missing.");
         }
-        Long duplicate = singleLong(
-                "SELECT COUNT(*) FROM payment_webhook_events WHERE provider = 'RAZORPAY' AND event_id = ?",
+        Long processed = singleLong(
+                "SELECT COUNT(*) FROM payment_webhook_events WHERE provider = 'RAZORPAY' AND event_id = ? AND processing_status IN ('PROCESSED', 'IGNORED')",
                 eventId);
-        if (duplicate != null && duplicate > 0) {
+        if (processed != null && processed > 0) {
             return Map.of("status", "DUPLICATE", "eventId", eventId);
         }
+        em.createNativeQuery("DELETE FROM payment_webhook_events WHERE provider = 'RAZORPAY' AND event_id = ? AND processing_status = 'FAILED'")
+                .setParameter(1, eventId).executeUpdate();
         UUID eventRowId = UUID.randomUUID();
         try {
             em.createNativeQuery("""
