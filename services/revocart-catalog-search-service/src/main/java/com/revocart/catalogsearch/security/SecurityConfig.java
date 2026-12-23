@@ -51,6 +51,13 @@ public class SecurityConfig {
                         .requestMatchers("/actuator/health/**", "/actuator/info").permitAll()
                         .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
                         .requestMatchers("/internal/**").permitAll()
+//                        .pathMatchers(
+//                                        "/swagger-ui.html",
+//                                        "/swagger-ui/**",
+//                                        "/v3/api-docs/**",
+//                                        "/*/v3/api-docs"
+//                                ).permitAll(
+                                
                         .requestMatchers("/api/v1/categories/**", "/api/v1/brands/**", "/api/v1/products/**", "/api/v1/search/**", "/api/v1/recommendations/**").permitAll()
                         .requestMatchers("/api/v1/admin/**").hasAnyAuthority("CATALOG_WRITE", "CATALOG_PUBLISH", "SEARCH_ADMIN")
                         .anyRequest().authenticated()

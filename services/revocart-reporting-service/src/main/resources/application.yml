@@ -6,8 +6,8 @@ spring:
     name: revocart-reporting-service
   datasource:
     url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/revocart_reporting
-    username: ${POSTGRES_USER:revocart}
-    password: ${POSTGRES_PASSWORD:}
+    username: ${POSTGRES_USER:postgres}
+    password: ${POSTGRES_PASSWORD:test}
     hikari:
       maximum-pool-size: 10
       minimum-idle: 2

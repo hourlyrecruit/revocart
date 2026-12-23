@@ -6,8 +6,8 @@ spring:
     name: revocart-inventory-refurb-service
   datasource:
     url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/revocart_inventory_refurb
-    username: ${POSTGRES_USER:revocart}
-    password: ${POSTGRES_PASSWORD:}
+    username: ${POSTGRES_USER:postgres}
+    password: ${POSTGRES_PASSWORD:test}
     hikari:
       maximum-pool-size: 10
       minimum-idle: 2
