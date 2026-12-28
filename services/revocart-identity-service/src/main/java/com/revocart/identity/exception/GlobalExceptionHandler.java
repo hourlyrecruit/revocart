@@ -86,6 +86,14 @@ public class GlobalExceptionHandler {
         return buildResponse(HttpStatus.NOT_FOUND, "NOT_FOUND", "Resource not found.", request, List.of());
     }
 
+    @ExceptionHandler(org.springframework.http.converter.HttpMessageNotReadableException.class)
+    public ResponseEntity<ErrorResponse> handleNotReadable(org.springframework.http.converter.HttpMessageNotReadableException ex,
+                                                          HttpServletRequest request) {
+        log.warn("Malformed request body on path={}", request.getRequestURI());
+        return buildResponse(HttpStatus.BAD_REQUEST, "INVALID_REQUEST_BODY",
+                "Request body is missing or invalid.", request, List.of());
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponse> handleUnexpected(Exception ex,
                                                           HttpServletRequest request) {

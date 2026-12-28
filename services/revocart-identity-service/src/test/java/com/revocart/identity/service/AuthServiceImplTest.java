@@ -116,6 +116,7 @@ class AuthServiceImplTest {
                 passwordHistoryRepository,
                 passwordBreachService,
                 null,
+                null,
                 null
         );
 

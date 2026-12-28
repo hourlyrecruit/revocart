@@ -2,6 +2,7 @@ package com.revocart.identity.controller;
 
 import com.revocart.identity.dto.request.CreateStaffUserRequest;
 import com.revocart.identity.dto.request.UpdateUserStatusRequest;
+import com.revocart.identity.dto.response.PermissionResponse;
 import com.revocart.identity.dto.response.RolePermissionsResponse;
 import com.revocart.identity.dto.response.UserProfileResponse;
 import com.revocart.identity.entity.AccountStatus;
@@ -147,6 +148,30 @@ class AdminControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.role").value("ADMIN"))
                 .andExpect(jsonPath("$.permissions[0]").value("IDENTITY_STAFF_CREATE"));
+    }
+
+    @Test
+    void permissionCatalogueReturnsAllEntriesWithRoleReadPermission() throws Exception {
+        when(permissionGroupService.listPermissions()).thenReturn(List.of(
+                new PermissionResponse("IDENTITY_USER_READ", "Read Users", "M01", "View user information"),
+                new PermissionResponse("ORDER_READ", "Read Orders", "M06", "Read buyer orders")));
+
+        mockMvc.perform(get("/api/v1/admin/permissions")
+                        .with(adminToken(UUID.randomUUID(), "IDENTITY_ROLE_PERM_READ")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].code").value("IDENTITY_USER_READ"))
+                .andExpect(jsonPath("$[0].name").value("Read Users"))
+                .andExpect(jsonPath("$[0].moduleScope").value("M01"))
+                .andExpect(jsonPath("$[0].description").value("View user information"));
+    }
+
+    @Test
+    void permissionCatalogueRequiresRoleReadPermission() throws Exception {
+        mockMvc.perform(get("/api/v1/admin/permissions")
+                        .with(adminToken(UUID.randomUUID(), "IDENTITY_USER_STATUS")))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
     }
 
     @Test

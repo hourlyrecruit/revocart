@@ -100,6 +100,15 @@ services:
       REVOCART_BOOTSTRAP_ADMIN_EMAIL: ${REVOCART_BOOTSTRAP_ADMIN_EMAIL:-}
       REVOCART_BOOTSTRAP_ADMIN_PASSWORD: ${REVOCART_BOOTSTRAP_ADMIN_PASSWORD:-}
       REVOCART_BOOTSTRAP_ADMIN_FULL_NAME: ${REVOCART_BOOTSTRAP_ADMIN_FULL_NAME:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_AUTH: ${SMTP_AUTH:-true}
+      SMTP_STARTTLS_ENABLE: ${SMTP_STARTTLS_ENABLE:-true}
+      SMTP_STARTTLS_REQUIRED: ${SMTP_STARTTLS_REQUIRED:-true}
+      MAIL_FROM: ${MAIL_FROM:-}
+      MAIL_FROM_NAME: ${MAIL_FROM_NAME:-RevoCart}
     mem_limit: 384m
     depends_on:
       revocart-eureka:
@@ -231,6 +240,10 @@ services:
       - "8087"
     environment:
       <<: *service-env
+      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
+      RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
+      RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-}
+      RAZORPAY_BASE_URL: ${RAZORPAY_BASE_URL:-https://api.razorpay.com/v1}
     mem_limit: 384m
     depends_on:
       revocart-eureka:
@@ -289,6 +302,14 @@ services:
       <<: *service-env
       REVOCART_ORDER_URL: http://revocart-order-fulfillment-service:8086
       REVOCART_PAYMENT_URL: http://revocart-payment-service:8087
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_AUTH: ${SMTP_AUTH:-true}
+      SMTP_STARTTLS_ENABLE: ${SMTP_STARTTLS_ENABLE:-true}
+      SMTP_STARTTLS_REQUIRED: ${SMTP_STARTTLS_REQUIRED:-true}
+      NOTIFICATION_FROM_EMAIL: ${MAIL_FROM:-${SMTP_USERNAME:-no-reply@revocart.local}}
     mem_limit: 384m
     depends_on:
       revocart-eureka:

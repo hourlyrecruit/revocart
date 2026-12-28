@@ -170,9 +170,27 @@ class AdminBootstrapIT {
 
         assertThat(response.status).isEqualTo(200);
         assertThat(response.body).contains("/api/v1/admin/staff-users");
+        assertThat(response.body).contains("/api/v1/admin/permissions");
         assertThat(response.body).contains("/api/v1/admin/roles/{roleCode}/permissions");
+        assertThat(response.body).contains("/api/v1/auth/register");
         assertThat(response.body).contains("ErrorResponse");
         assertThat(response.body).contains("IDENTITY_ADMIN_LOCKOUT_PREVENTED");
+    }
+
+    @Test
+    @Order(6)
+    void openApiDocumentPreservesDetailedDescriptions() throws Exception {
+        Response response = get("/v3/api-docs", null);
+
+        assertThat(response.status).isEqualTo(200);
+        assertThat(response.body)
+                .contains("**PURPOSE:**")
+                .contains("**IMPORTANT BUSINESS RULES:**")
+                .contains("**AUTHORIZATION:**")
+                .contains("Creates a new user account in PENDING_VERIFICATION status.")
+                .contains("Requires ROLE_ADMIN at the gateway and IDENTITY_ROLE_PERM_READ in the identity service.")
+                .contains("Account created in PENDING_VERIFICATION.")
+                .contains("Email address.");
     }
 
     private boolean attemptBootstrap(CountDownLatch startGate, String email, String fullName) {

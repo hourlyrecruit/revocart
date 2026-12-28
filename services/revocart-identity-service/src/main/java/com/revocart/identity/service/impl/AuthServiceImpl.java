@@ -37,6 +37,7 @@ import com.revocart.identity.security.JwtTokenProvider;
 import com.revocart.identity.security.TokenRevocationService;
 import com.revocart.identity.security.PublicRole;
 import com.revocart.identity.service.AuthService;
+import com.revocart.identity.service.MailService;
 import com.revocart.identity.service.PasswordBreachService;
 import com.revocart.identity.service.PermissionGroupService;
 import com.revocart.identity.service.TokenHashUtil;
@@ -73,6 +74,7 @@ public class AuthServiceImpl implements AuthService {
     private final PasswordBreachService passwordBreachService;
     private final TokenRevocationService tokenRevocationService;
     private final NotificationInternalClient notificationClient;
+    private final MailService mailService;
 
     public AuthServiceImpl(UserAccountRepository userAccountRepository,
                            RoleRepository roleRepository,
@@ -90,7 +92,8 @@ public class AuthServiceImpl implements AuthService {
                            PasswordHistoryRepository passwordHistoryRepository,
                            PasswordBreachService passwordBreachService,
                            TokenRevocationService tokenRevocationService,
-                           NotificationInternalClient notificationClient) {
+                           NotificationInternalClient notificationClient,
+                           MailService mailService) {
         this.userAccountRepository = userAccountRepository;
         this.roleRepository = roleRepository;
         this.userRoleRepository = userRoleRepository;
@@ -108,6 +111,7 @@ public class AuthServiceImpl implements AuthService {
         this.passwordBreachService = passwordBreachService;
         this.tokenRevocationService = tokenRevocationService;
         this.notificationClient = notificationClient;
+        this.mailService = mailService;
     }
 
     @Override
@@ -218,12 +222,21 @@ public class AuthServiceImpl implements AuthService {
                             "purpose", request.purpose().name()
                     )
             );
-            if (notificationClient != null) {
-                notificationClient.sendOtp(
-                        userOpt.get().getId(),
+            boolean sms = request.channel() == OtpChannel.SMS || !target.contains("@");
+            if (sms) {
+                if (notificationClient != null) {
+                    notificationClient.sendOtp(
+                            userOpt.get().getId(),
+                            target,
+                            request.channel().name(),
+                            request.purpose().name(),
+                            otp.rawCode(),
+                            properties.getOtp().getTtl().toMinutes()
+                    );
+                }
+            } else if (mailService != null) {
+                mailService.sendOtpEmail(
                         target,
-                        request.channel().name(),
-                        request.purpose().name(),
                         otp.rawCode(),
                         properties.getOtp().getTtl().toMinutes()
                 );

@@ -222,7 +222,34 @@ flowchart TB
 
 Use `.\mvnw.cmd -pl <module> spring-boot:run "-Dspring-boot.run.profiles=local"` as shown in `README.md`. Verify each service `/actuator/health` and Eureka registration before routing traffic through gateway. Prior audit status: reporting had no listening port; catalog `/actuator/health` is 503 DOWN because unused Elasticsearch client (`compatible-with=9`) conflicts with local Elasticsearch 8.17 while catalog REST/SQL search works via PostgreSQL.
 
-### 4.4 Health, Observability & Platform Gaps
+### 4.4 Razorpay Setup (Local)
+
+Razorpay is used by the payment service (`revocart-payment-service`) for online payments and refunds. COD does not use Razorpay.
+
+Set these variables in the root `.env` file (never commit real keys):
+
+```dotenv
+RAZORPAY_KEY_ID=
+RAZORPAY_KEY_SECRET=
+RAZORPAY_WEBHOOK_SECRET=
+RAZORPAY_BASE_URL=https://api.razorpay.com/v1
+```
+
+- `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET`: Razorpay API keys. Online payment returns `503 PAYMENT_GATEWAY_NOT_CONFIGURED` when either is empty.
+- `RAZORPAY_WEBHOOK_SECRET`: secret for the Razorpay webhook. The webhook endpoint checks `X-Razorpay-Signature` with this value. The webhook returns `503 PAYMENT_WEBHOOK_NOT_CONFIGURED` when it is empty.
+- `RAZORPAY_BASE_URL`: Razorpay API base URL. Keep the default `https://api.razorpay.com/v1`.
+
+Webhook URL to configure in the Razorpay dashboard:
+
+```text
+https://<public-gateway-host>/api/v1/webhooks/payments/razorpay
+```
+
+For local Docker runs, `docker/docker-compose.apps.yml` passes the four variables to the payment service only. Recreate the payment container after you change `.env`: `docker compose --env-file .env -f docker/docker-compose.apps.yml up -d --no-deps --force-recreate revocart-payment-service`.
+
+When the keys are empty, COD still works. Online payments and online refunds return `503 PAYMENT_GATEWAY_NOT_CONFIGURED`, and the webhook returns `503 PAYMENT_WEBHOOK_NOT_CONFIGURED`.
+
+### 4.5 Health, Observability & Platform Gaps
 
 | Capability | Status | Evidence / gap |
 |---|---|---|

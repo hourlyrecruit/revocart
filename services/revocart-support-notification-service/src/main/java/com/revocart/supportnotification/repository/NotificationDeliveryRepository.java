@@ -20,6 +20,9 @@ import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.mail.MailException;
+import org.springframework.mail.SimpleMailMessage;
+import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -54,10 +57,12 @@ public class NotificationDeliveryRepository {
     private final EntityManager em;
     private final NotificationProperties properties;
     private final RestClient gatewayClient;
+    private final JavaMailSender mailSender;
 
-    public NotificationDeliveryRepository(EntityManager em, NotificationProperties properties) {
+    public NotificationDeliveryRepository(EntityManager em, NotificationProperties properties, JavaMailSender mailSender) {
         this.em = em;
         this.properties = properties;
+        this.mailSender = mailSender;
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(properties.getConnectTimeoutMs());
         factory.setReadTimeout(properties.getReadTimeoutMs());
@@ -280,20 +285,17 @@ public class NotificationDeliveryRepository {
         }
         try {
             if ("EMAIL".equals(row.channel())) {
-                if (isBlank(properties.getEmailGatewayUrl())) {
-                    return "Email delivery gateway is not configured.";
+                String from = properties.getFromEmail();
+                if (isBlank(from)) {
+                    return "Email sender is not configured.";
                 }
-                gatewayClient.post().uri(properties.getEmailGatewayUrl())
-                        .headers(h -> {
-                            if (!isBlank(properties.getGatewayApiKey())) {
-                                h.setBearerAuth(properties.getGatewayApiKey());
-                            }
-                        })
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .body(Map.of("from", properties.getFromEmail(), "to", row.recipientAddress(),
-                                "subject", row.subject() == null ? "RevoCart notification" : row.subject(),
-                                "text", row.body(), "idempotencyKey", row.deliveryReference()))
-                        .retrieve().toBodilessEntity();
+                SimpleMailMessage message = new SimpleMailMessage();
+                message.setFrom(from);
+                message.setTo(row.recipientAddress());
+                message.setSubject(row.subject() == null ? "RevoCart notification" : row.subject());
+                message.setText(row.body() == null ? "" : row.body());
+                mailSender.send(message);
+                log.info("Notification email sent to {}", row.recipientAddress());
                 return null;
             }
             if ("SMS".equals(row.channel())) {
@@ -317,6 +319,9 @@ public class NotificationDeliveryRepository {
             return "Gateway rejected delivery with status " + ex.getStatusCode().value() + ".";
         } catch (ResourceAccessException ex) {
             return "Delivery gateway is unavailable.";
+        } catch (MailException ex) {
+            log.warn("Notification email delivery failed for {}: {}", row.recipientAddress(), ex.getClass().getSimpleName());
+            return "Email delivery failed.";
         } catch (RuntimeException ex) {
             return "Unexpected delivery failure.";
         }

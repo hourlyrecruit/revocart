@@ -27,6 +27,18 @@ spring:
     consumer:
       group-id: ${spring.application.name}
       auto-offset-reset: earliest
+  mail:
+    host: ${SMTP_HOST:}
+    port: ${SMTP_PORT:587}
+    username: ${SMTP_USERNAME:}
+    password: ${SMTP_PASSWORD:}
+    properties:
+      mail:
+        smtp:
+          auth: ${SMTP_AUTH:true}
+          starttls:
+            enable: ${SMTP_STARTTLS_ENABLE:true}
+            required: ${SMTP_STARTTLS_REQUIRED:true}
 
 revocart:
   security:
@@ -42,7 +54,6 @@ revocart:
     retry-interval-seconds: ${NOTIFICATION_RETRY_INTERVAL_SECONDS:300}
     backoff-multiplier: ${NOTIFICATION_BACKOFF_MULTIPLIER:2.0}
     retry-scan-ms: ${NOTIFICATION_RETRY_SCAN_MS:60000}
-    email-gateway-url: ${NOTIFICATION_EMAIL_GATEWAY_URL:}
     sms-gateway-url: ${NOTIFICATION_SMS_GATEWAY_URL:}
     gateway-api-key: ${NOTIFICATION_GATEWAY_API_KEY:}
     from-email: ${NOTIFICATION_FROM_EMAIL:no-reply@revocart.local}

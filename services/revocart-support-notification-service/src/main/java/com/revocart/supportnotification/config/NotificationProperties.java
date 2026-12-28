@@ -11,7 +11,6 @@ public class NotificationProperties {
     private long retryIntervalSeconds = 300;
     private double backoffMultiplier = 2.0;
     private long retryScanMs = 60000;
-    private String emailGatewayUrl;
     private String smsGatewayUrl;
     private String gatewayApiKey;
     private String fromEmail = "no-reply@revocart.local";
@@ -49,14 +48,6 @@ public class NotificationProperties {
 
     public void setRetryScanMs(long retryScanMs) {
         this.retryScanMs = retryScanMs;
-    }
-
-    public String getEmailGatewayUrl() {
-        return emailGatewayUrl;
-    }
-
-    public void setEmailGatewayUrl(String emailGatewayUrl) {
-        this.emailGatewayUrl = emailGatewayUrl;
     }
 
     public String getSmsGatewayUrl() {
