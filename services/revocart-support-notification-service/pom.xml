@@ -84,6 +84,13 @@
             <version>2.0.5</version>
         </dependency>
 
+        <!-- AWS SNS for SMS delivery -->
+        <dependency>
+            <groupId>software.amazon.awssdk</groupId>
+            <artifactId>sns</artifactId>
+            <version>2.29.10</version>
+        </dependency>
+
         <!-- Testing -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

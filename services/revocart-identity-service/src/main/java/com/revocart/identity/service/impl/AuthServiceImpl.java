@@ -191,7 +191,7 @@ public class AuthServiceImpl implements AuthService {
     @Override
     @Transactional
     public OtpRequestResponse requestOtp(OtpRequest request) {
-        String target = request.target().trim();
+        String target = normalizeIdentifier(request.target());
         Optional<UserAccount> userOpt = findByIdentifier(target);
         if (userOpt.isPresent()) {
             UserAccount user = userOpt.get();
@@ -258,7 +258,7 @@ public class AuthServiceImpl implements AuthService {
             throw new IdentityException(HttpStatus.BAD_REQUEST, "AUTH_OTP_INVALID_OR_EXPIRED",
                     "OTP purpose is not valid for this operation.");
         }
-        String target = request.target().trim();
+        String target = normalizeIdentifier(request.target());
         OtpChallenge challenge = otpChallengeRepository
                 .findTopByTargetIgnoreCaseAndPurposeAndVerifiedFalseOrderByCreatedAtDesc(target, request.purpose())
                 .orElseThrow(() -> new IdentityException(HttpStatus.BAD_REQUEST, "AUTH_OTP_INVALID_OR_EXPIRED",
@@ -488,9 +488,9 @@ public class AuthServiceImpl implements AuthService {
 
     private Optional<UserAccount> findByIdentifier(String identifier) {
         if (identifier.contains("@")) {
-            return userAccountRepository.findByEmailIgnoreCase(identifier);
+            return userAccountRepository.findByEmailIgnoreCase(normalizeEmail(identifier));
         }
-        return userAccountRepository.findByPhone(identifier);
+        return userAccountRepository.findByPhone(normalizePhone(identifier));
     }
 
     private void assertActiveForAuth(UserAccount user) {
@@ -516,6 +516,17 @@ public class AuthServiceImpl implements AuthService {
         auditLogRepository.save(audit);
     }
 
+    private String normalizeIdentifier(String identifier) {
+        if (identifier == null || identifier.isBlank()) {
+            return "";
+        }
+        String trimmed = identifier.trim();
+        if (trimmed.contains("@")) {
+            return normalizeEmail(trimmed);
+        }
+        return normalizePhone(trimmed);
+    }
+
     private String normalizeEmail(String email) {
         if (email == null || email.isBlank()) {
             return null;
@@ -527,6 +538,17 @@ public class AuthServiceImpl implements AuthService {
         if (phone == null || phone.isBlank()) {
             return null;
         }
-        return phone.trim();
+        String trimmed = phone.trim().replaceAll("[^0-9+]", "");
+        if (trimmed.startsWith("+")) {
+            return trimmed;
+        }
+        String digits = trimmed.replaceAll("[^0-9]", "");
+        if (digits.length() == 10) {
+            return "+91" + digits;
+        }
+        if (digits.length() == 12 && digits.startsWith("91")) {
+            return "+" + digits;
+        }
+        return trimmed;
     }
 }

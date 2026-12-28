@@ -59,6 +59,11 @@ revocart:
     from-email: ${NOTIFICATION_FROM_EMAIL:no-reply@revocart.local}
     from-sms: ${NOTIFICATION_FROM_SMS:REVOCART}
     connect-timeout-ms: ${NOTIFICATION_CONNECT_TIMEOUT_MS:3000}
+  sns:
+    enabled: ${AWS_SNS_SMS_ENABLED:false}
+    region: ${AWS_REGION:}
+    sms-type: ${AWS_SNS_SMS_TYPE:Transactional}
+    sender-id: ${AWS_SNS_SENDER_ID:RevoCart}
     read-timeout-ms: ${NOTIFICATION_READ_TIMEOUT_MS:8000}
   services:
     order-url: ${REVOCART_ORDER_URL:http://localhost:8086}

@@ -11,6 +11,7 @@ import com.revocart.supportnotification.dto.response.PreferenceResponse;
 import com.revocart.supportnotification.dto.response.TemplateResponse;
 
 import com.revocart.supportnotification.config.NotificationProperties;
+import com.revocart.supportnotification.sms.SmsProvider;
 import com.revocart.supportnotification.exception.ApiException;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Query;
@@ -29,6 +30,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
+import software.amazon.awssdk.services.sns.model.SnsException;
 
 import java.math.BigDecimal;
 import java.sql.Timestamp;
@@ -56,17 +58,15 @@ public class NotificationDeliveryRepository {
 
     private final EntityManager em;
     private final NotificationProperties properties;
-    private final RestClient gatewayClient;
     private final JavaMailSender mailSender;
+    private final SmsProvider smsProvider;
 
-    public NotificationDeliveryRepository(EntityManager em, NotificationProperties properties, JavaMailSender mailSender) {
+    public NotificationDeliveryRepository(EntityManager em, NotificationProperties properties, JavaMailSender mailSender,
+                                         SmsProvider smsProvider) {
         this.em = em;
         this.properties = properties;
         this.mailSender = mailSender;
-        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(properties.getConnectTimeoutMs());
-        factory.setReadTimeout(properties.getReadTimeoutMs());
-        this.gatewayClient = RestClient.builder().requestFactory(factory).build();
+        this.smsProvider = smsProvider;
     }
 
     public List<DeliveryResponse> dispatch(DispatchRequest request) {
@@ -299,19 +299,11 @@ public class NotificationDeliveryRepository {
                 return null;
             }
             if ("SMS".equals(row.channel())) {
-                if (isBlank(properties.getSmsGatewayUrl())) {
-                    return "SMS delivery gateway is not configured.";
+                if (smsProvider == null || !smsProvider.isEnabled()) {
+                    return "SMS delivery provider is not configured.";
                 }
-                gatewayClient.post().uri(properties.getSmsGatewayUrl())
-                        .headers(h -> {
-                            if (!isBlank(properties.getGatewayApiKey())) {
-                                h.setBearerAuth(properties.getGatewayApiKey());
-                            }
-                        })
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .body(Map.of("from", properties.getFromSms(), "to", row.recipientAddress(),
-                                "message", row.body(), "idempotencyKey", row.deliveryReference()))
-                        .retrieve().toBodilessEntity();
+                smsProvider.send(row.recipientAddress(), row.body() == null ? "" : row.body());
+                log.info("Notification SMS sent to {}", row.recipientAddress());
                 return null;
             }
             return "Unsupported notification channel.";
@@ -319,6 +311,10 @@ public class NotificationDeliveryRepository {
             return "Gateway rejected delivery with status " + ex.getStatusCode().value() + ".";
         } catch (ResourceAccessException ex) {
             return "Delivery gateway is unavailable.";
+        } catch (SnsException ex) {
+            log.warn("Notification SMS delivery failed for {}: {}", row.recipientAddress(),
+                    ex.awsErrorDetails() == null ? ex.getClass().getSimpleName() : ex.awsErrorDetails().errorCode());
+            return "SMS delivery failed.";
         } catch (MailException ex) {
             log.warn("Notification email delivery failed for {}: {}", row.recipientAddress(), ex.getClass().getSimpleName());
             return "Email delivery failed.";
