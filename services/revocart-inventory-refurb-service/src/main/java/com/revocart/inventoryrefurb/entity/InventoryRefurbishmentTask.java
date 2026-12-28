@@ -6,12 +6,14 @@ import jakarta.persistence.Id;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 
+import org.springframework.data.domain.Persistable;
+
 import java.time.Instant;
 import java.util.UUID;
 
 @Entity
 @Table(name = "inventory_refurbishment_tasks")
-public class InventoryRefurbishmentTask {
+public class InventoryRefurbishmentTask implements Persistable<UUID> {
 
     @Id
     @Column(name = "id", nullable = false)
@@ -74,4 +76,9 @@ public class InventoryRefurbishmentTask {
     public void setCompletedAt(Instant completedAt) { this.completedAt = completedAt; }
     public UUID getCompletedBy() { return completedBy; }
     public void setCompletedBy(UUID completedBy) { this.completedBy = completedBy; }
+
+    @Override
+    public boolean isNew() {
+        return startedAt == null;
+    }
 }

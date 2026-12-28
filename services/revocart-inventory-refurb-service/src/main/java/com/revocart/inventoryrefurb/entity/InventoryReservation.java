@@ -7,12 +7,14 @@ import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 
+import org.springframework.data.domain.Persistable;
+
 import java.time.Instant;
 import java.util.UUID;
 
 @Entity
 @Table(name = "inventory_reservations")
-public class InventoryReservation {
+public class InventoryReservation implements Persistable<UUID> {
 
     @Id
     @Column(name = "id", nullable = false)
@@ -92,4 +94,9 @@ public class InventoryReservation {
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
     public void setUpdatedAt(Instant updatedAt) { this.updatedAt = updatedAt; }
+
+    @Override
+    public boolean isNew() {
+        return createdAt == null;
+    }
 }

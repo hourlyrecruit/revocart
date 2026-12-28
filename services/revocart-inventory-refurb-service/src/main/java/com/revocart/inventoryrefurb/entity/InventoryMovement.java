@@ -6,12 +6,14 @@ import jakarta.persistence.Id;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 
+import org.springframework.data.domain.Persistable;
+
 import java.time.Instant;
 import java.util.UUID;
 
 @Entity
 @Table(name = "inventory_movements")
-public class InventoryMovement {
+public class InventoryMovement implements Persistable<UUID> {
 
     @Id
     @Column(name = "id", nullable = false)
@@ -89,4 +91,9 @@ public class InventoryMovement {
     public void setActorRole(String actorRole) { this.actorRole = actorRole; }
     public Instant getCreatedAt() { return createdAt; }
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
+
+    @Override
+    public boolean isNew() {
+        return createdAt == null;
+    }
 }

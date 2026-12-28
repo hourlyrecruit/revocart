@@ -6,12 +6,14 @@ import jakarta.persistence.Id;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 
+import org.springframework.data.domain.Persistable;
+
 import java.time.Instant;
 import java.util.UUID;
 
 @Entity
 @Table(name = "inventory_quality_checks")
-public class InventoryQualityCheck {
+public class InventoryQualityCheck implements Persistable<UUID> {
 
     @Id
     @Column(name = "id", nullable = false)
@@ -59,4 +61,9 @@ public class InventoryQualityCheck {
     public void setCheckedBy(UUID checkedBy) { this.checkedBy = checkedBy; }
     public Instant getCheckedAt() { return checkedAt; }
     public void setCheckedAt(Instant checkedAt) { this.checkedAt = checkedAt; }
+
+    @Override
+    public boolean isNew() {
+        return checkedAt == null;
+    }
 }

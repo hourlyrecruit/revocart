@@ -9,12 +9,14 @@ import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 
 import java.math.BigDecimal;
+import org.springframework.data.domain.Persistable;
+
 import java.time.Instant;
 import java.util.UUID;
 
 @Entity
 @Table(name = "inventory_stock_items")
-public class InventoryStockItem {
+public class InventoryStockItem implements Persistable<UUID> {
 
     @Id
     @Column(name = "id", nullable = false)
@@ -103,4 +105,9 @@ public class InventoryStockItem {
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
     public void setUpdatedAt(Instant updatedAt) { this.updatedAt = updatedAt; }
+
+    @Override
+    public boolean isNew() {
+        return createdAt == null;
+    }
 }

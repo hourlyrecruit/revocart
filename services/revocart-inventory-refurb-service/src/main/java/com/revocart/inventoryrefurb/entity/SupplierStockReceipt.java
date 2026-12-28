@@ -6,12 +6,14 @@ import jakarta.persistence.Id;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 
+import org.springframework.data.domain.Persistable;
+
 import java.time.Instant;
 import java.util.UUID;
 
 @Entity
 @Table(name = "supplier_stock_receipts")
-public class SupplierStockReceipt {
+public class SupplierStockReceipt implements Persistable<UUID> {
 
     @Id
     @Column(name = "id", nullable = false)
@@ -69,4 +71,9 @@ public class SupplierStockReceipt {
     public void setTotalUnits(int totalUnits) { this.totalUnits = totalUnits; }
     public Instant getCreatedAt() { return createdAt; }
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
+
+    @Override
+    public boolean isNew() {
+        return createdAt == null;
+    }
 }

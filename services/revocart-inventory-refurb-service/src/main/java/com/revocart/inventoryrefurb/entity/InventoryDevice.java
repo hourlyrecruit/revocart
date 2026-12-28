@@ -11,13 +11,15 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 import java.math.BigDecimal;
+import org.springframework.data.domain.Persistable;
+
 import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
 
 @Entity
 @Table(name = "inventory_devices")
-public class InventoryDevice {
+public class InventoryDevice implements Persistable<UUID> {
 
     @Id
     @Column(name = "id", nullable = false)
@@ -243,4 +245,9 @@ public class InventoryDevice {
     public void setReservedByReservationId(UUID reservedByReservationId) { this.reservedByReservationId = reservedByReservationId; }
     public Instant getReservedAt() { return reservedAt; }
     public void setReservedAt(Instant reservedAt) { this.reservedAt = reservedAt; }
+
+    @Override
+    public boolean isNew() {
+        return createdAt == null;
+    }
 }
