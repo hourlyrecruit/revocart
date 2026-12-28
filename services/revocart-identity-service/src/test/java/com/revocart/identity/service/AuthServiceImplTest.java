@@ -498,6 +498,7 @@ class AuthServiceImplTest {
         user.setId(UUID.randomUUID());
         user.setFullName("Aarav Sharma");
         user.setEmail("aarav@example.com");
+        user.setPhone("+919876543210");
         user.setPasswordHash("stored-hash");
         user.setAccountStatus(AccountStatus.ACTIVE);
         user.setInternalStaff(false);
@@ -512,6 +513,71 @@ class AuthServiceImplTest {
         session.setRevoked(false);
         session.setExpiresAt(Instant.now().plusSeconds(3600));
         return session;
+    }
+
+    @Test
+    void mobileLoginResolvesSameAccount() {
+        UserAccount user = activeUser();
+        when(userAccountRepository.findByPhone("+919876543210")).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches("StrongPassword!123", "stored-hash")).thenReturn(true);
+        when(jwtTokenProvider.issueAccessToken(any(UserAccount.class), anyList(), anyList()))
+                .thenReturn("signed-access-token");
+
+        AuthTokenResponse response = authService.login(new LoginRequest("9876543210", "StrongPassword!123", null));
+
+        assertThat(response.accessToken()).isEqualTo("signed-access-token");
+    }
+
+    @Test
+    void mobileLoginNormalizesNumber() {
+        UserAccount user = activeUser();
+        when(userAccountRepository.findByPhone("+919876543210")).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches("StrongPassword!123", "stored-hash")).thenReturn(true);
+
+        assertThatThrownBy(() -> authService.login(new LoginRequest("9876543210", "wrong-password", null)))
+                .isInstanceOf(IdentityException.class);
+    }
+
+    @Test
+    void otpVerificationWithExpiredChallengeFails() {
+        UserAccount user = activeUser();
+        OtpChallenge challenge = new OtpChallenge();
+        challenge.setId(UUID.randomUUID());
+        challenge.setTarget("+919876543210");
+        challenge.setPurpose(OtpPurpose.LOGIN);
+        challenge.setOtpHash("hash");
+        challenge.setExpiresAt(Instant.now().minusSeconds(10));
+        challenge.setAttempts(0);
+        challenge.setVerified(false);
+        when(otpChallengeRepository.findTopByTargetIgnoreCaseAndPurposeAndVerifiedFalseOrderByCreatedAtDesc("+919876543210", OtpPurpose.LOGIN))
+                .thenReturn(Optional.of(challenge));
+        when(userAccountRepository.findByPhone("+919876543210")).thenReturn(Optional.of(user));
+
+        assertThatThrownBy(() -> authService.verifyOtp(new com.revocart.identity.dto.request.OtpVerifyRequest(
+                "+919876543210", OtpPurpose.LOGIN, "123456", null)))
+                .isInstanceOfSatisfying(IdentityException.class, ex ->
+                        assertThat(ex.getCode()).isEqualTo("AUTH_OTP_INVALID_OR_EXPIRED"));
+    }
+
+    @Test
+    void otpVerificationExceedsAttemptLimit() {
+        UserAccount user = activeUser();
+        OtpChallenge challenge = new OtpChallenge();
+        challenge.setId(UUID.randomUUID());
+        challenge.setTarget("+919876543210");
+        challenge.setPurpose(OtpPurpose.LOGIN);
+        challenge.setOtpHash("hash");
+        challenge.setExpiresAt(Instant.now().plusSeconds(300));
+        challenge.setAttempts(5);
+        challenge.setVerified(false);
+        when(otpChallengeRepository.findTopByTargetIgnoreCaseAndPurposeAndVerifiedFalseOrderByCreatedAtDesc("+919876543210", OtpPurpose.LOGIN))
+                .thenReturn(Optional.of(challenge));
+        when(userAccountRepository.findByPhone("+919876543210")).thenReturn(Optional.of(user));
+
+        assertThatThrownBy(() -> authService.verifyOtp(new com.revocart.identity.dto.request.OtpVerifyRequest(
+                "+919876543210", OtpPurpose.LOGIN, "123456", null)))
+                .isInstanceOfSatisfying(IdentityException.class, ex ->
+                        assertThat(ex.getCode()).isEqualTo("AUTH_OTP_INVALID_OR_EXPIRED"));
     }
 
     private Permission permission(String code) {
