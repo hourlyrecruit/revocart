@@ -670,6 +670,45 @@ class AuthServiceImplTest {
                 });
     }
 
+    @Test
+    void verifiedOtpCannotBeReused() {
+        UserAccount user = activeUser();
+        OtpChallenge challenge = new OtpChallenge();
+        challenge.setId(UUID.randomUUID());
+        challenge.setTarget("+919876543210");
+        challenge.setPurpose(OtpPurpose.LOGIN);
+        challenge.setOtpHash("stored-hash");
+        challenge.setExpiresAt(Instant.now().plusSeconds(300));
+        challenge.setAttempts(0);
+        challenge.setVerified(false);
+        when(otpChallengeRepository.findTopByTargetIgnoreCaseAndPurposeAndVerifiedFalseOrderByCreatedAtDesc("+919876543210", OtpPurpose.LOGIN))
+                .thenReturn(Optional.of(challenge))
+                .thenReturn(Optional.empty());
+        when(userAccountRepository.findByPhone("+919876543210")).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches("123456", "stored-hash")).thenReturn(true);
+        when(jwtTokenProvider.issueAccessToken(any(UserAccount.class), anyList(), anyList()))
+                .thenReturn("signed-access-token");
+
+        authService.verifyOtp(new com.revocart.identity.dto.request.OtpVerifyRequest(
+                "+919876543210", OtpPurpose.LOGIN, "123456", null));
+
+        assertThatThrownBy(() -> authService.verifyOtp(new com.revocart.identity.dto.request.OtpVerifyRequest(
+                "+919876543210", OtpPurpose.LOGIN, "123456", null)))
+                .isInstanceOfSatisfying(IdentityException.class, ex ->
+                        assertThat(ex.getCode()).isEqualTo("AUTH_OTP_INVALID_OR_EXPIRED"));
+    }
+
+    @Test
+    void otpReplayIsRejected() {
+        when(otpChallengeRepository.findTopByTargetIgnoreCaseAndPurposeAndVerifiedFalseOrderByCreatedAtDesc("+919876543210", OtpPurpose.LOGIN))
+                .thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> authService.verifyOtp(new com.revocart.identity.dto.request.OtpVerifyRequest(
+                "+919876543210", OtpPurpose.LOGIN, "123456", null)))
+                .isInstanceOfSatisfying(IdentityException.class, ex ->
+                        assertThat(ex.getCode()).isEqualTo("AUTH_OTP_INVALID_OR_EXPIRED"));
+    }
+
     private Permission permission(String code) {
         Permission permission = new Permission();
         permission.setId(UUID.randomUUID());
