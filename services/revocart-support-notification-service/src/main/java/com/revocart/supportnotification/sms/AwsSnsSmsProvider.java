@@ -28,12 +28,20 @@ public class AwsSnsSmsProvider implements SmsProvider {
             @Value("${revocart.sns.region:}") String region,
             @Value("${revocart.sns.sms-type:Transactional}") String smsType,
             @Value("${revocart.sns.sender-id:RevoCart}") String senderId) {
+        this(enabled, region, smsType, senderId, null);
+    }
+
+    AwsSnsSmsProvider(boolean enabled, String region, String smsType, String senderId, SnsClient client) {
         this.enabled = enabled && region != null && !region.isBlank();
         this.smsType = smsType == null || smsType.isBlank() ? "Transactional" : smsType;
         this.senderId = senderId;
-        this.snsClient = this.enabled
-                ? SnsClient.builder().region(Region.of(region)).build()
-                : null;
+        if (client != null) {
+            this.snsClient = client;
+        } else {
+            this.snsClient = this.enabled
+                    ? SnsClient.builder().region(Region.of(region)).build()
+                    : null;
+        }
     }
 
     @Override
