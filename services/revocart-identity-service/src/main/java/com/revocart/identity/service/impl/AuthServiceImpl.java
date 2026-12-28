@@ -203,6 +203,14 @@ public class AuthServiceImpl implements AuthService {
             }
         }
 
+        Optional<OtpChallenge> latestChallenge = otpChallengeRepository
+                .findTopByTargetIgnoreCaseAndPurposeAndVerifiedFalseOrderByCreatedAtDesc(target, request.purpose());
+        if (latestChallenge.isPresent() && latestChallenge.get().getCreatedAt() != null
+                && latestChallenge.get().getCreatedAt().plus(properties.getOtp().getResendCooldown()).isAfter(Instant.now())) {
+            throw new IdentityException(HttpStatus.TOO_MANY_REQUESTS, "AUTH_OTP_RESEND_COOLDOWN",
+                    "OTP was requested too recently. Please wait before requesting another code.");
+        }
+
         OtpCreation otp = createOtpChallenge(
                 userOpt.map(UserAccount::getId).orElse(null),
                 target,

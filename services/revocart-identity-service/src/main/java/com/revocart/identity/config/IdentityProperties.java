@@ -116,6 +116,7 @@ public class IdentityProperties {
         private Duration ttl = Duration.ofMinutes(10);
         private int maxAttempts = 5;
         private boolean exposeCode = false;
+        private Duration resendCooldown = Duration.ofSeconds(60);
 
         public boolean isExposeCode() {
             return exposeCode;
@@ -139,6 +140,14 @@ public class IdentityProperties {
 
         public void setMaxAttempts(int maxAttempts) {
             this.maxAttempts = maxAttempts;
+        }
+
+        public Duration getResendCooldown() {
+            return resendCooldown;
+        }
+
+        public void setResendCooldown(Duration resendCooldown) {
+            this.resendCooldown = resendCooldown;
         }
     }
 

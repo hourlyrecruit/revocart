@@ -66,6 +66,7 @@ revocart:
     otp:
       ttl: ${REVOCART_OTP_TTL:10m}
       max-attempts: ${REVOCART_OTP_MAX_ATTEMPTS:5}
+      resend-cooldown: ${REVOCART_OTP_RESEND_COOLDOWN:60s}
       # Local/demo only: when true, /auth/otp/request returns the generated code in devCode.
       expose-code: ${REVOCART_OTP_EXPOSE_CODE:false}
     outbox:

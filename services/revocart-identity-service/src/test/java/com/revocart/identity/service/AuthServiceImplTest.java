@@ -649,6 +649,27 @@ class AuthServiceImplTest {
                         assertThat(ex.getCode()).isEqualTo("AUTH_OTP_INVALID_OR_EXPIRED"));
     }
 
+    @Test
+    void otpResendCooldownRejectsTooSoon() {
+        UserAccount user = activeUser();
+        OtpChallenge recent = new OtpChallenge();
+        recent.setId(UUID.randomUUID());
+        recent.setTarget("+919876543210");
+        recent.setPurpose(OtpPurpose.LOGIN);
+        org.springframework.test.util.ReflectionTestUtils.setField(recent, "createdAt", Instant.now());
+        recent.setVerified(false);
+        when(userAccountRepository.findByPhone("+919876543210")).thenReturn(Optional.of(user));
+        when(otpChallengeRepository.findTopByTargetIgnoreCaseAndPurposeAndVerifiedFalseOrderByCreatedAtDesc("+919876543210", OtpPurpose.LOGIN))
+                .thenReturn(Optional.of(recent));
+
+        assertThatThrownBy(() -> authService.requestOtp(new com.revocart.identity.dto.request.OtpRequest(
+                "+919876543210", com.revocart.identity.entity.OtpChannel.SMS, OtpPurpose.LOGIN)))
+                .isInstanceOfSatisfying(IdentityException.class, ex -> {
+                    assertThat(ex.getStatus()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
+                    assertThat(ex.getCode()).isEqualTo("AUTH_OTP_RESEND_COOLDOWN");
+                });
+    }
+
     private Permission permission(String code) {
         Permission permission = new Permission();
         permission.setId(UUID.randomUUID());
