@@ -68,7 +68,7 @@ class AdminBootstrapServiceTest {
         );
         when(permissionGroupService.listGroups()).thenReturn(List.of(
                 new PermissionGroupService.PermissionGroupView(UUID.randomUUID(), "SUPER_ADMIN", "Super Admin", "desc")));
-        org.mockito.Mockito.doNothing().when(permissionGroupService).ensureSuperAdminGroup();
+        when(permissionGroupService.ensureSuperAdminGroup()).thenReturn(false);
         org.mockito.Mockito.doNothing().when(permissionGroupService)
                 .assignGroupToUser(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
         when(userAccountRepository.save(any(UserAccount.class))).thenAnswer(invocation -> {

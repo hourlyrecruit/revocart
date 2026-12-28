@@ -1,5 +1,7 @@
 package com.revocart.identity.service;
 
+import com.revocart.identity.dto.response.PermissionResponse;
+
 import java.util.List;
 import java.util.UUID;
 
@@ -27,7 +29,13 @@ public interface PermissionGroupService {
 
     boolean isSuperAdmin(UUID userId);
 
-    void ensureSuperAdminGroup();
+    List<UUID> findSuperAdminUserIds();
+
+    boolean ensureSuperAdminGroup();
+
+    String getPermissionCatalogueVersion();
+
+    List<PermissionResponse> listPermissions();
 
     record PermissionGroupView(UUID id, String code, String name, String description) {
     }

@@ -14,4 +14,6 @@ public interface AdminIdentityService {
     UserProfileResponse updateUserPermissions(UUID adminId, UUID targetUserId, UpdateUserPermissionsRequest request);
 
     UserProfileResponse updateUserStatus(UUID adminId, UUID targetUserId, UpdateUserStatusRequest request);
+
+    void invalidateSuperAdminSessions(UUID adminId, String reason);
 }

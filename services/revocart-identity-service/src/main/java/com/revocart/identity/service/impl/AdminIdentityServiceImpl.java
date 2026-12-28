@@ -35,8 +35,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -103,6 +105,13 @@ public class AdminIdentityServiceImpl implements AdminIdentityService {
                     "A user with this email or phone already exists.");
         }
 
+        List<String> requestedPermissionCodes = request.permissions() == null ? List.of()
+                : request.permissions().stream()
+                        .map(CreateStaffUserRequest.PermissionGrantItem::permissionCode)
+                        .distinct()
+                        .toList();
+        assertDelegationAllowed(adminId, requestedPermissionCodes, List.of());
+
         UserAccount staff = new UserAccount();
         staff.setFullName(request.fullName().trim());
         staff.setEmail(normalizedEmail);
@@ -139,6 +148,23 @@ public class AdminIdentityServiceImpl implements AdminIdentityService {
     @Transactional
     public UserProfileResponse updateUserPermissions(UUID adminId, UUID targetUserId, UpdateUserPermissionsRequest request) {
         adminLockoutGuard.lockPermissionManagement();
+
+        boolean callerIsSuperAdmin = permissionGroupService.isSuperAdmin(adminId);
+        if (adminId.equals(targetUserId) && !callerIsSuperAdmin) {
+            throw new IdentityException(HttpStatus.FORBIDDEN, "FORBIDDEN",
+                    "Administrators cannot modify their own permissions.");
+        }
+        if (permissionGroupService.isSuperAdmin(targetUserId) && !callerIsSuperAdmin) {
+            throw new IdentityException(HttpStatus.FORBIDDEN, "FORBIDDEN",
+                    "Only a SUPER_ADMIN may modify a SUPER_ADMIN account.");
+        }
+
+        List<String> requestedPermissionCodes = request.permissions() == null ? List.of()
+                : request.permissions().stream()
+                        .map(CreateStaffUserRequest.PermissionGrantItem::permissionCode)
+                        .distinct()
+                        .toList();
+        assertDelegationAllowed(adminId, requestedPermissionCodes, request.roles());
 
         UserAccount user = userAccountRepository.findById(targetUserId)
                 .orElseThrow(() -> new IdentityException(HttpStatus.NOT_FOUND, "IDENTITY_USER_NOT_FOUND",
@@ -201,6 +227,16 @@ public class AdminIdentityServiceImpl implements AdminIdentityService {
     public UserProfileResponse updateUserStatus(UUID adminId, UUID targetUserId, UpdateUserStatusRequest request) {
         adminLockoutGuard.lockPermissionManagement();
 
+        boolean callerIsSuperAdmin = permissionGroupService.isSuperAdmin(adminId);
+        if (adminId.equals(targetUserId)) {
+            throw new IdentityException(HttpStatus.FORBIDDEN, "FORBIDDEN",
+                    "Administrators cannot change their own account status.");
+        }
+        if (permissionGroupService.isSuperAdmin(targetUserId) && !callerIsSuperAdmin) {
+            throw new IdentityException(HttpStatus.FORBIDDEN, "FORBIDDEN",
+                    "Only a SUPER_ADMIN may change a SUPER_ADMIN account status.");
+        }
+
         UserAccount user = userAccountRepository.findById(targetUserId)
                 .orElseThrow(() -> new IdentityException(HttpStatus.NOT_FOUND, "IDENTITY_USER_NOT_FOUND",
                         "User account not found."));
@@ -220,6 +256,19 @@ public class AdminIdentityServiceImpl implements AdminIdentityService {
         user.setAccountStatus(target);
         boolean removesAdministratorAccess = target == AccountStatus.SUSPENDED
                 || target == AccountStatus.DEACTIVATED;
+        if (removesAdministratorAccess && permissionGroupService.isSuperAdmin(targetUserId)) {
+            long activeSuperAdmins = 0;
+            for (UUID superUserId : permissionGroupService.findSuperAdminUserIds()) {
+                UserAccount superUser = userAccountRepository.findById(superUserId).orElse(null);
+                if (superUser != null && superUser.getAccountStatus() == AccountStatus.ACTIVE) {
+                    activeSuperAdmins++;
+                }
+            }
+            if (activeSuperAdmins <= 1) {
+                throw new IdentityException(HttpStatus.CONFLICT, "IDENTITY_LAST_SUPER_ADMIN_PROTECTED",
+                        "Cannot disable the last active SUPER_ADMIN.");
+            }
+        }
         if (removesAdministratorAccess) {
             user.setTokenVersion(user.getTokenVersion() + 1);
             refreshSessionRepository.revokeAllForUser(targetUserId, Instant.now());
@@ -256,6 +305,34 @@ public class AdminIdentityServiceImpl implements AdminIdentityService {
         );
     }
 
+    @Override
+    @Transactional
+    public void invalidateSuperAdminSessions(UUID adminId, String reason) {
+        if (!permissionGroupService.isSuperAdmin(adminId)) {
+            throw new IdentityException(HttpStatus.FORBIDDEN, "FORBIDDEN",
+                    "Only a SUPER_ADMIN may invalidate SUPER_ADMIN sessions.");
+        }
+        Instant now = Instant.now();
+        List<UUID> superAdminIds = permissionGroupService.findSuperAdminUserIds();
+        for (UUID userId : superAdminIds) {
+            UserAccount user = userAccountRepository.findById(userId).orElse(null);
+            if (user == null) {
+                continue;
+            }
+            user.setTokenVersion(user.getTokenVersion() + 1);
+            userAccountRepository.save(user);
+            refreshSessionRepository.revokeAllForUser(userId, now);
+            permissionGroupService.invalidateEffectivePermissions(userId);
+            if (tokenRevocationService != null) {
+                tokenRevocationService.publishTokenVersion(userId, user.getTokenVersion());
+            }
+        }
+        recordAudit(adminId, null, "SUPER_ADMIN_SESSIONS_INVALIDATED",
+                Map.of("reason", reason == null ? "" : reason,
+                        "affectedCount", superAdminIds.size(),
+                        "triggeredAt", now.toString()));
+    }
+
     private void grantPermissions(UUID userId,
                                   UUID adminId,
                                   List<CreateStaffUserRequest.PermissionGrantItem> grants) {
@@ -286,6 +363,30 @@ public class AdminIdentityServiceImpl implements AdminIdentityService {
     private IdentityException lockoutException() {
         return new IdentityException(HttpStatus.CONFLICT, "IDENTITY_ADMIN_LOCKOUT_PREVENTED",
                 "This change would leave no active administrator able to manage role permissions.");
+    }
+
+    private void assertDelegationAllowed(UUID adminId, List<String> permissionCodes, List<PublicRole> roles) {
+        if (permissionGroupService.isSuperAdmin(adminId)) {
+            return;
+        }
+        if (roles != null && roles.contains(PublicRole.ADMIN)) {
+            throw new IdentityException(HttpStatus.FORBIDDEN, "FORBIDDEN",
+                    "Only a SUPER_ADMIN may assign the ADMIN role.");
+        }
+        Set<String> callerPermissions = new HashSet<>(permissionGroupService.effectivePermissions(adminId));
+        for (String code : permissionCodes) {
+            if (code == null || code.isBlank()) {
+                continue;
+            }
+            if (code.startsWith("IDENTITY_")) {
+                throw new IdentityException(HttpStatus.FORBIDDEN, "FORBIDDEN",
+                        "Identity-management permissions cannot be delegated by a normal administrator.");
+            }
+            if (!callerPermissions.contains(code)) {
+                throw new IdentityException(HttpStatus.FORBIDDEN, "FORBIDDEN",
+                        "Permission is outside the administrator delegation scope: " + code);
+            }
+        }
     }
 
     private void recordAudit(UUID actorId, UUID targetUserId, String action, Map<String, Object> metadata) {

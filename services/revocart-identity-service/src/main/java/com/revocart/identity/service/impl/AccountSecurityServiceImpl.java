@@ -99,7 +99,7 @@ public class AccountSecurityServiceImpl implements AccountSecurityService {
 
         notificationClient.sendPasswordResetOtp(user.getId(), target, rawOtp);
         if (exposeCode) {
-            log.debug("Password reset OTP for {} (dev only): {}", target, rawOtp);
+            log.debug("Password reset OTP generated for {} (dev only); raw code omitted", target);
         }
         return new OtpRequestResponse(
                 target,

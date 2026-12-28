@@ -1,6 +1,7 @@
 package com.revocart.identity.service.impl;
 
 import com.revocart.identity.config.CorrelationIdFilter;
+import com.revocart.identity.dto.response.PermissionResponse;
 import com.revocart.identity.dto.response.RolePermissionsResponse;
 import com.revocart.identity.entity.IdentityAuditLog;
 import com.revocart.identity.entity.Permission;
@@ -27,6 +28,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -87,6 +89,10 @@ public class RolePermissionServiceImpl implements RolePermissionService {
     @Override
     @Transactional
     public RolePermissionsResponse replacePermissions(UUID actorId, PublicRole roleCode, List<String> permissionCodes) {
+        if (!permissionGroupService.isSuperAdmin(actorId)) {
+            throw new IdentityException(HttpStatus.FORBIDDEN, "FORBIDDEN",
+                    "Only a SUPER_ADMIN may modify role permission mappings.");
+        }
         adminLockoutGuard.lockPermissionManagement();
 
         Role role = requireRole(roleCode);
@@ -140,6 +146,27 @@ public class RolePermissionServiceImpl implements RolePermissionService {
                 role.getCode(), uniqueCodes.size(), affectedUsers);
 
         return new RolePermissionsResponse(role.getCode(), uniqueCodes.stream().sorted().toList());
+    }
+
+    private List<PermissionResponse> buildPermissionResponses() {
+        List<Permission> permissions = permissionRepository.findAll();
+        List<PermissionResponse> result = new ArrayList<>();
+        java.util.Set<String> seen = new java.util.LinkedHashSet<>();
+        for (Permission p : permissions) {
+            if (p.getCode() == null || !seen.add(p.getCode())) {
+                continue;
+            }
+            result.add(new PermissionResponse(p.getCode(), p.getDescription(), p.getModuleScope(), p.getDescription()));
+        }
+        result.sort(java.util.Comparator.comparing(PermissionResponse::code,
+                java.util.Comparator.nullsLast(String::compareTo)));
+        return result;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<PermissionResponse> listPermissions() {
+        return buildPermissionResponses();
     }
 
     private Role requireRole(PublicRole roleCode) {

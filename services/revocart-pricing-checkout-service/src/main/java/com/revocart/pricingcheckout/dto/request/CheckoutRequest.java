@@ -1,14 +1,20 @@
 package com.revocart.pricingcheckout.dto.request;
 
 import com.revocart.pricingcheckout.exception.ApiException;
+import io.swagger.v3.oas.annotations.media.Schema;
 import org.springframework.http.HttpStatus;
-
 import java.util.Locale;
 import java.util.UUID;
 
-public record CheckoutRequest(ShippingAddress shippingAddress, String couponCode, String fulfillmentMode,
-                              UUID storeId, String paymentMethod, String pickupContactName,
-                              String pickupContactPhone) {
+@Schema(description = "Checkout request.")
+public record CheckoutRequest(
+        @Schema(description = "Shipping address. Required for DELIVERY.") ShippingAddress shippingAddress,
+        @Schema(description = "Optional coupon code.") String couponCode,
+        @Schema(description = "Fulfillment mode: DELIVERY or PICKUP. Defaults to DELIVERY when blank.") String fulfillmentMode,
+        @Schema(description = "Store ID. Required for PICKUP.") UUID storeId,
+        @Schema(description = "Optional payment method code.") String paymentMethod,
+        @Schema(description = "Optional pickup contact name.") String pickupContactName,
+        @Schema(description = "Optional pickup contact phone number.") String pickupContactPhone) {
     public CheckoutRequest(ShippingAddress shippingAddress) {
         this(shippingAddress, null, "DELIVERY", null, null, null, null);
     }

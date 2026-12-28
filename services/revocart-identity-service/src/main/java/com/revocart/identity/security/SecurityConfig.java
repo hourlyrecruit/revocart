@@ -88,11 +88,13 @@ public class SecurityConfig {
     @Bean
     @ConditionalOnMissingBean
     public JwtDecoder jwtDecoder(JwtTokenProvider tokenProvider,
-                                 AccountStateTokenValidator accountStateTokenValidator) {
+                                 AccountStateTokenValidator accountStateTokenValidator,
+                                 RevokedJtiTokenValidator revokedJtiTokenValidator) {
         NimbusJwtDecoder decoder = NimbusJwtDecoder.withPublicKey(tokenProvider.getPublicKey()).build();
         decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
                 JwtValidators.createDefaultWithIssuer(tokenProvider.getIssuer()),
-                accountStateTokenValidator));
+                accountStateTokenValidator,
+                revokedJtiTokenValidator));
         return decoder;
     }
 

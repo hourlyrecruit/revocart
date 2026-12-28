@@ -1,0 +1,86 @@
+# CloudWatch logging override for production.
+# Usage: docker compose -f docker/docker-compose.apps.yml -f docker/docker-compose.cloudwatch.yml up -d
+
+name: revocart-local-apps
+
+services:
+  revocart-identity-service:
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: ${AWS_REGION}
+        awslogs-group: ${AWS_LOG_GROUP_IDENTITY}
+        awslogs-stream: identity-service
+        awslogs-create-group: "true"
+  revocart-catalog-search-service:
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: ${AWS_REGION}
+        awslogs-group: ${AWS_LOG_GROUP_CATALOG}
+        awslogs-stream: catalog-service
+        awslogs-create-group: "true"
+  revocart-inventory-refurb-service:
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: ${AWS_REGION}
+        awslogs-group: ${AWS_LOG_GROUP_INVENTORY}
+        awslogs-stream: inventory-service
+        awslogs-create-group: "true"
+  revocart-pricing-checkout-service:
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: ${AWS_REGION}
+        awslogs-group: ${AWS_LOG_GROUP_PRICING}
+        awslogs-stream: pricing-service
+        awslogs-create-group: "true"
+  revocart-order-fulfillment-service:
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: ${AWS_REGION}
+        awslogs-group: ${AWS_LOG_GROUP_ORDERS}
+        awslogs-stream: orders-service
+        awslogs-create-group: "true"
+  revocart-payment-service:
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: ${AWS_REGION}
+        awslogs-group: ${AWS_LOG_GROUP_PAYMENT}
+        awslogs-stream: payment-service
+        awslogs-create-group: "true"
+  revocart-operations-service:
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: ${AWS_REGION}
+        awslogs-group: ${AWS_LOG_GROUP_OPERATIONS}
+        awslogs-stream: operations-service
+        awslogs-create-group: "true"
+  revocart-support-notification-service:
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: ${AWS_REGION}
+        awslogs-group: ${AWS_LOG_GROUP_SUPPORT}
+        awslogs-stream: support-service
+        awslogs-create-group: "true"
+  revocart-reporting-service:
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: ${AWS_REGION}
+        awslogs-group: ${AWS_LOG_GROUP_REPORTING}
+        awslogs-stream: reporting-service
+        awslogs-create-group: "true"
+  revocart-gateway:
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: ${AWS_REGION}
+        awslogs-group: ${AWS_LOG_GROUP_GATEWAY}
+        awslogs-stream: gateway
+        awslogs-create-group: "true"

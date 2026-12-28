@@ -1,12 +1,14 @@
 package com.revocart.identity.service.impl;
 
 import com.revocart.identity.entity.GroupPermission;
+import com.revocart.identity.entity.IdentityAuditLog;
 import com.revocart.identity.entity.Permission;
 import com.revocart.identity.entity.UserAccount;
 import com.revocart.identity.entity.PermissionGroup;
 import com.revocart.identity.entity.UserPermission;
 import com.revocart.identity.entity.UserPermissionGroup;
 import com.revocart.identity.repository.GroupPermissionRepository;
+import com.revocart.identity.repository.IdentityAuditLogRepository;
 import com.revocart.identity.repository.PermissionGroupRepository;
 import com.revocart.identity.repository.PermissionRepository;
 import com.revocart.identity.repository.RolePermissionRepository;
@@ -14,6 +16,7 @@ import com.revocart.identity.repository.UserAccountRepository;
 import com.revocart.identity.repository.UserPermissionGroupRepository;
 import com.revocart.identity.repository.UserPermissionRepository;
 import com.revocart.identity.repository.UserRoleRepository;
+import com.revocart.identity.dto.response.PermissionResponse;
 import com.revocart.identity.service.PermissionGroupService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -26,6 +29,9 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
@@ -45,7 +51,9 @@ public class PermissionGroupServiceImpl implements PermissionGroupService {
     private final RolePermissionRepository rolePermissionRepository;
     private final StringRedisTemplate redis;
     private final UserAccountRepository userAccountRepository;
+    private final IdentityAuditLogRepository auditLogRepository;
 
+    @org.springframework.beans.factory.annotation.Autowired
     public PermissionGroupServiceImpl(PermissionGroupRepository groupRepository,
                                      GroupPermissionRepository groupPermissionRepository,
                                      UserPermissionGroupRepository userGroupRepository,
@@ -54,7 +62,8 @@ public class PermissionGroupServiceImpl implements PermissionGroupService {
                                      UserRoleRepository userRoleRepository,
                                      RolePermissionRepository rolePermissionRepository,
                                      StringRedisTemplate redis,
-                                     UserAccountRepository userAccountRepository) {
+                                     UserAccountRepository userAccountRepository,
+                                     IdentityAuditLogRepository auditLogRepository) {
         this.groupRepository = groupRepository;
         this.groupPermissionRepository = groupPermissionRepository;
         this.userGroupRepository = userGroupRepository;
@@ -64,6 +73,7 @@ public class PermissionGroupServiceImpl implements PermissionGroupService {
         this.rolePermissionRepository = rolePermissionRepository;
         this.redis = redis;
         this.userAccountRepository = userAccountRepository;
+        this.auditLogRepository = auditLogRepository;
     }
 
     @Override
@@ -138,6 +148,13 @@ public class PermissionGroupServiceImpl implements PermissionGroupService {
     @Override
     @Transactional
     public void assignGroupToUser(UUID userId, UUID groupId, UUID actorId) {
+        PermissionGroup group = groupRepository.findById(groupId).orElse(null);
+        if (group != null && "SUPER_ADMIN".equals(group.getCode())) {
+            List<UUID> existingMembers = userGroupRepository.findUserIdsByGroupId(groupId);
+            if (!existingMembers.isEmpty() && !isSuperAdmin(actorId)) {
+                throw new IllegalStateException("Only a SUPER_ADMIN may assign the SUPER_ADMIN group.");
+            }
+        }
         UserPermissionGroup upg = new UserPermissionGroup();
         upg.setUserId(userId);
         upg.setGroupId(groupId);
@@ -175,9 +192,37 @@ public class PermissionGroupServiceImpl implements PermissionGroupService {
         return false;
     }
 
+    private List<PermissionResponse> buildPermissionResponses() {
+        List<Permission> permissions = permissionRepository.findAll();
+        List<PermissionResponse> result = new ArrayList<>();
+        java.util.Set<String> seen = new java.util.LinkedHashSet<>();
+        for (Permission p : permissions) {
+            if (p.getCode() == null || !seen.add(p.getCode())) {
+                continue;
+            }
+            result.add(new PermissionResponse(p.getCode(), p.getDescription(), p.getModuleScope(), p.getDescription()));
+        }
+        result.sort(java.util.Comparator.comparing(PermissionResponse::code,
+                java.util.Comparator.nullsLast(String::compareTo)));
+        return result;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<PermissionResponse> listPermissions() {
+        return buildPermissionResponses();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public String getPermissionCatalogueVersion() {
+        PermissionGroup group = groupRepository.findByCode("SUPER_ADMIN").orElse(null);
+        return group == null ? null : group.getCatalogueVersion();
+    }
+
     @Override
     @Transactional
-    public void ensureSuperAdminGroup() {
+    public boolean ensureSuperAdminGroup() {
         PermissionGroup group = groupRepository.findByCode("SUPER_ADMIN").orElse(null);
         if (group == null) {
             group = new PermissionGroup();
@@ -186,25 +231,97 @@ public class PermissionGroupServiceImpl implements PermissionGroupService {
             group.setDescription("Full system access. Bootstrap-created.");
             group = groupRepository.save(group);
         }
-        // Assign all existing permissions to the group
+        // Maintain the historical group_permissions rows for compatibility, but effective
+        // access for SUPER_ADMIN is computed dynamically from the permission catalogue.
         groupPermissionRepository.deleteByGroupId(group.getId());
-        for (Permission p : permissionRepository.findAll()) {
+        List<Permission> permissions = permissionRepository.findAll();
+        for (Permission p : permissions) {
             GroupPermission gp = new GroupPermission();
             gp.setGroupId(group.getId());
             gp.setPermissionId(p.getId());
             gp.setPermission(p);
             groupPermissionRepository.save(gp);
         }
+        String previousVersion = group.getCatalogueVersion();
+        String currentVersion = catalogueVersion(permissions);
+        boolean changed = previousVersion != null && !currentVersion.equals(previousVersion);
+
+        for (UUID uid : userGroupRepository.findUserIdsByGroupId(group.getId())) {
+            invalidateCache(uid);
+        }
+
+        if (changed && auditLogRepository != null) {
+            IdentityAuditLog audit = new IdentityAuditLog();
+            audit.setAction("PERMISSION_CATALOGUE_VERSION_CHANGED");
+            audit.setMetadata(java.util.Map.of(
+                    "previousVersion", previousVersion,
+                    "currentVersion", currentVersion,
+                    "cause", "permission catalogue synchronization"
+            ));
+            auditLogRepository.save(audit);
+        }
+
+        group.setCatalogueVersion(currentVersion);
+        groupRepository.save(group);
+        return changed;
+    }
+
+    private String catalogueVersion(List<Permission> permissions) {
+        List<String> codes = permissions.stream()
+                .map(Permission::getCode)
+                .sorted()
+                .toList();
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            for (String code : codes) {
+                digest.update(code.getBytes(StandardCharsets.UTF_8));
+                digest.update((byte) '\n');
+            }
+            byte[] hash = digest.digest();
+            StringBuilder builder = new StringBuilder(hash.length * 2);
+            for (byte b : hash) {
+                builder.append(String.format("%02x", b));
+            }
+            return builder.toString();
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 is not available", ex);
+        }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<UUID> findSuperAdminUserIds() {
+        PermissionGroup group = groupRepository.findByCode("SUPER_ADMIN").orElse(null);
+        if (group == null) {
+            return List.of();
+        }
+        return userGroupRepository.findUserIdsByGroupId(group.getId());
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<String> effectivePermissions(UUID userId) {
         String cacheKey = CACHE_PREFIX + userId;
-        String cached = redis.opsForValue().get(cacheKey);
-        if (cached != null && !cached.isBlank()) {
-            return List.of(cached.split(","));
+        try {
+            String cached = redis.opsForValue().get(cacheKey);
+            if (cached != null && !cached.isBlank()) {
+                return List.of(cached.split(","));
+            }
+        } catch (RuntimeException ex) {
+            log.warn("Failed to read effective-permission cache for user {}", userId, ex);
         }
+
+        // Dynamic SUPER_ADMIN access: every permission in the catalogue, regardless of
+        // manually maintained group_permissions rows.
+        if (isSuperAdmin(userId)) {
+            List<String> all = permissionRepository.findAll().stream()
+                    .map(Permission::getCode)
+                    .distinct()
+                    .sorted()
+                    .toList();
+            return all;
+        }
+
         Set<String> codes = new LinkedHashSet<>();
         // Role-based permissions
         for (com.revocart.identity.entity.UserRole ur : userRoleRepository.findByUserIdWithRole(userId)) {
@@ -224,7 +341,11 @@ public class PermissionGroupServiceImpl implements PermissionGroupService {
             }
         }
         List<String> result = new ArrayList<>(codes);
-        redis.opsForValue().set(cacheKey, String.join(",", result), CACHE_TTL_SECONDS, TimeUnit.SECONDS);
+        try {
+            redis.opsForValue().set(cacheKey, String.join(",", result), CACHE_TTL_SECONDS, TimeUnit.SECONDS);
+        } catch (RuntimeException ex) {
+            log.warn("Failed to write effective-permission cache for user {}", userId, ex);
+        }
         return result;
     }
 
@@ -234,15 +355,18 @@ public class PermissionGroupServiceImpl implements PermissionGroupService {
         if (userId == null) {
             return;
         }
-        try {
-            invalidateCache(userId);
-        } catch (RuntimeException ex) {
-            log.warn("Failed to invalidate effective-permission cache for user {}", userId, ex);
-        }
+        invalidateCache(userId);
     }
 
     private void invalidateCache(UUID userId) {
-        redis.delete(CACHE_PREFIX + userId);
+        if (redis == null) {
+            return;
+        }
+        try {
+            redis.delete(CACHE_PREFIX + userId);
+        } catch (RuntimeException ex) {
+            log.warn("Failed to invalidate effective-permission cache for user {}", userId, ex);
+        }
     }
 
     private void bumpTokenVersion(UUID userId) {

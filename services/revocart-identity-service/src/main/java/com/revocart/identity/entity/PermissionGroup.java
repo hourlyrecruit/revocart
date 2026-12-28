@@ -31,6 +31,9 @@ public class PermissionGroup {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
+    @Column(name = "catalogue_version", length = 128)
+    private String catalogueVersion;
+
     @PrePersist
     void onCreate() {
         if (id == null) id = UUID.randomUUID();
@@ -53,4 +56,8 @@ public class PermissionGroup {
     public void setDescription(String description) { this.description = description; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
+
+    public String getCatalogueVersion() { return catalogueVersion; }
+
+    public void setCatalogueVersion(String catalogueVersion) { this.catalogueVersion = catalogueVersion; }
 }

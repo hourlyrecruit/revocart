@@ -1,5 +1,6 @@
 package com.revocart.identity.service;
 
+import com.revocart.identity.dto.response.PermissionResponse;
 import com.revocart.identity.dto.response.RolePermissionsResponse;
 import com.revocart.identity.security.PublicRole;
 
@@ -11,4 +12,6 @@ public interface RolePermissionService {
     RolePermissionsResponse getPermissions(PublicRole roleCode);
 
     RolePermissionsResponse replacePermissions(UUID actorId, PublicRole roleCode, List<String> permissionCodes);
+
+    List<PermissionResponse> listPermissions();
 }

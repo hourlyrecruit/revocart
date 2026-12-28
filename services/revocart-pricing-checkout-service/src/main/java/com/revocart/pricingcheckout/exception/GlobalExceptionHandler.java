@@ -2,6 +2,8 @@ package com.revocart.pricingcheckout.exception;
 
 import com.revocart.pricingcheckout.config.CorrelationIdFilter;
 import jakarta.servlet.http.HttpServletRequest;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -16,9 +18,12 @@ import java.util.List;
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
+    private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ErrorResponse> handleValidation(MethodArgumentNotValidException ex,
                                                           HttpServletRequest request) {
+        log.warn("Validation failed on path={}", request.getRequestURI());
         List<ErrorResponse.FieldErrorDetail> fieldErrors = ex.getBindingResult().getFieldErrors().stream()
                 .map(err -> new ErrorResponse.FieldErrorDetail(
                         err.getField(),
@@ -41,6 +46,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(AccessDeniedException.class)
     public ResponseEntity<ErrorResponse> handleAccessDenied(AccessDeniedException ex,
                                                             HttpServletRequest request) {
+        log.warn("Access denied on path={}", request.getRequestURI());
         return buildResponse(HttpStatus.FORBIDDEN, "FORBIDDEN",
                 "Access denied.", request, List.of());
     }
@@ -70,6 +76,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponse> handleUnexpected(Exception ex,
                                                           HttpServletRequest request) {
+        log.error("Unhandled exception on path={} errorType={}", request.getRequestURI(), ex.getClass().getSimpleName(), ex);
         return buildResponse(HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL_ERROR",
                 "An unexpected error occurred.", request, List.of());
     }

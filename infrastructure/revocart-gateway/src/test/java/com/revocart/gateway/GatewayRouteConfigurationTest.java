@@ -31,7 +31,7 @@ class GatewayRouteConfigurationTest {
                 .collect(Collectors.toMap(Route::getId, r -> r.getUri().toString(), (a, b) -> a));
 
         assertThat(routeUris)
-                .hasSize(9)
+                .hasSize(18)
                 .containsEntry("identity-service", "lb://revocart-identity-service")
                 .doesNotContainKey("partner-procurement-service")
                 .containsEntry("catalog-search-service", "lb://revocart-catalog-search-service")

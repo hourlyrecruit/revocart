@@ -1,13 +1,20 @@
 package com.revocart.operations.controller;
+
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.revocart.operations.client.PricingInternalClient;
 import com.revocart.operations.dto.response.RepairBookingResponse;
 import com.revocart.operations.dto.response.StoreResponse;
 import com.revocart.operations.exception.ApiException;
+import com.revocart.operations.exception.ErrorResponse;
 import com.revocart.operations.service.RepairService;
 import com.revocart.operations.service.StoreService;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -24,7 +31,8 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-@Tag(name = "02 - Admin Marketplace", description = "Manages Admin Marketplace operations for this service.")
+@Tag(name = "02 - Admin Marketplace", description = "Manages marketplace repair, store, and offer approvals.")
+@SecurityRequirement(name = "bearerAuth")
 @RestController
 @RequestMapping("/api/v1/admin/marketplace")
 @PreAuthorize("hasRole('ADMIN')")
@@ -42,6 +50,25 @@ public class AdminMarketplaceController {
         this.pricingClient = pricingClient;
     }
 
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Marketplace administration data returned.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = Map.class))),
+            @ApiResponse(responseCode = "401", description = "UNAUTHORIZED.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "403", description = "FORBIDDEN; ADMIN role required.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
+    })
+    @Operation(summary = "Get marketplace administration data",
+            description = """
+                    PURPOSE:
+                    Returns marketplace data for administration.
+
+                    WHAT THIS API DOES:
+                    Loads repairs, stores, and offers.
+
+                    WHEN TO USE:
+                    Use on the marketplace administration screen.
+
+                    AUTHORIZATION:
+                    Requires a valid bearer token with the ADMIN role.
+                    """)
     @GetMapping
     public ResponseEntity<Map<String, Object>> adminData() {
         Map<String, Object> data = new HashMap<>();
@@ -51,7 +78,27 @@ public class AdminMarketplaceController {
         return ResponseEntity.ok(data);
     }
 
-    @Operation(summary = "Advance repair")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Repair advanced.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = RepairBookingResponse.class))),
+            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "401", description = "UNAUTHORIZED.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "403", description = "FORBIDDEN; ADMIN role required.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "404", description = "REPAIR_NOT_FOUND.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
+    })
+    @Operation(summary = "Advance repair",
+            description = """
+                    PURPOSE:
+                    Advances a repair booking to the next status.
+
+                    WHAT THIS API DOES:
+                    Reads the requested action and updates the repair status.
+
+                    WHEN TO USE:
+                    Use when an administrator moves a repair forward.
+
+                    AUTHORIZATION:
+                    Requires a valid bearer token with the ADMIN role.
+                    """)
     @PostMapping("/repairs/{id}")
     public ResponseEntity<RepairBookingResponse> advanceRepair(
             @PathVariable UUID id,
@@ -59,6 +106,29 @@ public class AdminMarketplaceController {
         return ResponseEntity.ok(repairService.updateStatus(id, action(body)));
     }
 
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Store status updated.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = Map.class))),
+            @ApiResponse(responseCode = "400", description = "STORE_INVALID_ACTION.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "401", description = "UNAUTHORIZED.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "403", description = "FORBIDDEN; ADMIN role required.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
+    })
+    @Operation(summary = "Update store approval",
+            description = """
+                    PURPOSE:
+                    Approves or deactivates a store.
+
+                    WHAT THIS API DOES:
+                    Reads the requested action and updates the store active flag.
+
+                    WHEN TO USE:
+                    Use when an administrator approves or rejects a store.
+
+                    IMPORTANT BUSINESS RULES:
+                    - Supported actions are APPROVED, REJECTED and INACTIVE.
+
+                    AUTHORIZATION:
+                    Requires a valid bearer token with the ADMIN role.
+                    """)
     @PostMapping("/stores/{id}")
     public ResponseEntity<Map<String, Object>> updateStore(
             @PathVariable UUID id,
@@ -71,6 +141,29 @@ public class AdminMarketplaceController {
         return ResponseEntity.ok(storeRow(storeService.setActive(id, active)));
     }
 
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Offer status updated.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = Map.class))),
+            @ApiResponse(responseCode = "400", description = "OFFER_INVALID_ACTION.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "401", description = "UNAUTHORIZED.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "403", description = "FORBIDDEN; ADMIN role required.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
+    })
+    @Operation(summary = "Update offer status",
+            description = """
+                    PURPOSE:
+                    Activates or deactivates an offer.
+
+                    WHAT THIS API DOES:
+                    Reads the requested action and updates the offer through the pricing service.
+
+                    WHEN TO USE:
+                    Use when an administrator approves or disables an offer.
+
+                    IMPORTANT BUSINESS RULES:
+                    - Supported actions are ACTIVE and INACTIVE.
+
+                    AUTHORIZATION:
+                    Requires a valid bearer token with the ADMIN role.
+                    """)
     @PostMapping("/offers/{id}")
     public ResponseEntity<Map<String, Object>> updateOffer(
             @PathVariable UUID id,

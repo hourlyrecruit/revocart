@@ -3,8 +3,13 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.revocart.supportnotification.exception.ApiException;
+import com.revocart.supportnotification.exception.ErrorResponse;
 import com.revocart.supportnotification.service.NotificationService;
 import com.revocart.supportnotification.service.SupportService;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -36,7 +41,12 @@ public class InternalSupportController {
         this.internalToken = internalToken;
     }
 
-    @Operation(summary = "Create notification")
+    @ApiResponses({
+            @ApiResponse(responseCode = "201", description = "Notification created.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = com.revocart.supportnotification.dto.response.NotificationResponse.class))),
+            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "403", description = "INTERNAL_TOKEN_INVALID.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
+    })
+    @Operation(summary = "Create notification", description = "PURPOSE: Creates a notification for another service. WHAT: Validates and stores the notification. WHEN: When an internal service needs to notify a user. AUTHORIZATION: Internal service; requires the X-Internal-Token header.")
     @PostMapping("/notifications")
     public ResponseEntity<com.revocart.supportnotification.dto.response.NotificationResponse> createNotification(
             @RequestHeader(value = "X-Internal-Token", required = false) String token,
@@ -45,6 +55,11 @@ public class InternalSupportController {
         return ResponseEntity.status(HttpStatus.CREATED).body(notificationService.createInternal(request));
     }
 
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Support stats returned."),
+            @ApiResponse(responseCode = "403", description = "INTERNAL_TOKEN_INVALID.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
+    })
+    @Operation(summary = "Support stats", description = "PURPOSE: Returns support statistics to internal services. WHAT: Returns ticket counts and totals. WHEN: When an internal service needs support stats. AUTHORIZATION: Internal service; requires the X-Internal-Token header.")
     @GetMapping("/support/stats")
     public ResponseEntity<Map<String, Object>> supportStats(
             @RequestHeader(value = "X-Internal-Token", required = false) String token) {
@@ -52,6 +67,11 @@ public class InternalSupportController {
         return ResponseEntity.ok(supportService.stats());
     }
 
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Notification stats returned."),
+            @ApiResponse(responseCode = "403", description = "INTERNAL_TOKEN_INVALID.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
+    })
+    @Operation(summary = "Notification stats", description = "PURPOSE: Returns notification statistics to internal services. WHAT: Returns delivery counts and totals. WHEN: When an internal service needs notification stats. AUTHORIZATION: Internal service; requires the X-Internal-Token header.")
     @GetMapping("/notifications/stats")
     public ResponseEntity<Map<String, Object>> notificationStats(
             @RequestHeader(value = "X-Internal-Token", required = false) String token) {

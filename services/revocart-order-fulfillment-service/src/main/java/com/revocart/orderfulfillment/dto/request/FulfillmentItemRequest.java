@@ -1,6 +1,10 @@
 package com.revocart.orderfulfillment.dto.request;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.UUID;
 
-public record FulfillmentItemRequest(UUID orderItemId, Integer quantity) {
+@Schema(description = "Order item reference for a fulfillment request.")
+public record FulfillmentItemRequest(
+        @Schema(description = "Order item ID.") UUID orderItemId,
+        @Schema(description = "Quantity.") Integer quantity) {
 }

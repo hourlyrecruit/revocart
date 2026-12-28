@@ -9,6 +9,7 @@ import com.revocart.identity.exception.GlobalExceptionHandler;
 import com.revocart.identity.security.PublicRole;
 import com.revocart.identity.security.SecurityConfig;
 import com.revocart.identity.service.AdminIdentityService;
+import com.revocart.identity.service.PermissionGroupService;
 import com.revocart.identity.service.RolePermissionService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -53,6 +54,9 @@ class AdminControllerTest {
 
     @MockitoBean
     private RolePermissionService rolePermissionService;
+
+    @MockitoBean
+    private PermissionGroupService permissionGroupService;
 
     @MockitoBean
     private JwtDecoder jwtDecoder;

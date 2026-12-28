@@ -10,6 +10,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.MDC;
 import tools.jackson.databind.ObjectMapper;
 
 import java.util.Map;
@@ -93,6 +94,25 @@ class NotificationRequestedConsumerTest {
     void throwsOnInvalidJson() {
         assertThatThrownBy(() -> consumer.onNotificationEvent("not-json"))
                 .isInstanceOf(tools.jackson.core.JacksonException.class);
+    }
+
+    @Test
+    void clearsCorrelationIdFromMdcAfterProcessing() throws Exception {
+        UUID eventId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+        EventEnvelope envelope = new EventEnvelope(
+                eventId, "NotificationRequested", "1.0", java.time.Instant.now(),
+                "p", "corr-1", userId.toString(), "corr-1",
+                Map.of("userId", userId.toString(), "type", "T", "title", "t", "message", "m")
+        );
+        String raw = objectMapper.writeValueAsString(envelope);
+
+        when(processedEventRepository.existsById(any(ProcessedEvent.ProcessedEventId.class))).thenReturn(true);
+        MDC.put("correlationId", "incoming");
+
+        consumer.onNotificationEvent(raw);
+
+        assertThat(MDC.get("correlationId")).isNull();
     }
 
     @Test

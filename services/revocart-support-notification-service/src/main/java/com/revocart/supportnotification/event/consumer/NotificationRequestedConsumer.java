@@ -40,12 +40,16 @@ public class NotificationRequestedConsumer {
     )
     @Transactional
     public void onNotificationEvent(String rawMessage) {
+        try {
         EventEnvelope envelope;
         try {
             envelope = objectMapper.readValue(rawMessage, EventEnvelope.class);
         } catch (tools.jackson.core.JacksonException exception) {
             log.warn("Consumer received invalid JSON: {}", exception.getMessage());
             throw exception;
+        }
+        if (envelope != null && envelope.correlationId() != null && !envelope.correlationId().isBlank()) {
+            org.slf4j.MDC.put("correlationId", envelope.correlationId());
         }
 
         if (envelope == null || envelope.eventId() == null) {
@@ -112,5 +116,8 @@ public class NotificationRequestedConsumer {
         processed.setEventId(envelope.eventId());
         processed.setConsumerGroup(CONSUMER_GROUP);
         processedEventRepository.save(processed);
-    }
+            } finally {
+            org.slf4j.MDC.remove("correlationId");
+        }
+}
 }

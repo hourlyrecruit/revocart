@@ -80,6 +80,7 @@ class RolePermissionServiceImplTest {
                 permissionGroupService
         );
         when(adminLockoutGuard.activeAdministratorCanManagePermissions()).thenReturn(true);
+        when(permissionGroupService.isSuperAdmin(any())).thenReturn(true);
         when(roleRepository.findByCode(PublicRole.ADMIN)).thenReturn(Optional.of(adminRole));
         when(rolePermissionRepository.findByRoleIdWithPermission(adminRole.getId()))
                 .thenReturn(List.of(mapping(adminRole.getId(), permission("IDENTITY_STAFF_CREATE"))));
@@ -166,6 +167,17 @@ class RolePermissionServiceImplTest {
         verify(identityAuditRecorder).recordRejected(eq(actorId), eq(null),
                 eq("ROLE_PERMISSIONS_UPDATE_REJECTED"), anyMap());
         verify(userAccountRepository, never()).incrementTokenVersionForRole(any());
+    }
+
+    @Test
+    void nonSuperAdminCannotModifyRolePermissions() {
+        when(permissionGroupService.isSuperAdmin(any())).thenReturn(false);
+
+        assertThatThrownBy(() -> service.replacePermissions(UUID.randomUUID(), PublicRole.ADMIN, List.of("IDENTITY_STAFF_CREATE")))
+                .isInstanceOfSatisfying(IdentityException.class, ex -> {
+                    assertThat(ex.getStatus()).isEqualTo(HttpStatus.FORBIDDEN);
+                    assertThat(ex.getCode()).isEqualTo("FORBIDDEN");
+                });
     }
 
     private Role role(PublicRole code) {

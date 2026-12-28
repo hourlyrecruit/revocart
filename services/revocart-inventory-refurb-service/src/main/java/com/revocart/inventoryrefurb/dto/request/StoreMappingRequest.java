@@ -1,6 +1,9 @@
 package com.revocart.inventoryrefurb.dto.request;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.UUID;
 
-public record StoreMappingRequest(UUID storeId) {
+@Schema(description = "Request to map a store.")
+public record StoreMappingRequest(
+        @Schema(description = "Store ID.") UUID storeId) {
 }

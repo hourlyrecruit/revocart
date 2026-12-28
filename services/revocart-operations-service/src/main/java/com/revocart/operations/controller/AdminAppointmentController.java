@@ -1,5 +1,7 @@
 package com.revocart.operations.controller;
+
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.revocart.operations.dto.request.RescheduleRequest;
@@ -7,9 +9,13 @@ import com.revocart.operations.dto.request.UpdateStatusRequest;
 import com.revocart.operations.dto.response.AppointmentResponse;
 import com.revocart.operations.dto.response.AppointmentSummary;
 import com.revocart.operations.dto.response.PageResponse;
-
+import com.revocart.operations.exception.ErrorResponse;
 import com.revocart.operations.service.AppointmentService;
 import com.revocart.operations.service.SellingRequestService;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -28,7 +34,8 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 
-@Tag(name = "01 - Admin Appointment", description = "Manages Admin Appointment operations for this service.")
+@Tag(name = "01 - Admin Appointment", description = "Manages appointment administration.")
+@SecurityRequirement(name = "bearerAuth")
 @RestController
 @RequestMapping("/api/v1/admin/appointments")
 @PreAuthorize("hasAnyAuthority('STORE_MANAGE', 'WORKFORCE_MANAGE', 'WORKFORCE_SCHEDULE', 'REPAIR_ASSIGN', 'REPAIR_DIAGNOSE', 'REPAIR_QC')")
@@ -43,7 +50,25 @@ public class AdminAppointmentController {
         this.sellingRequestService = sellingRequestService;
     }
 
-    @Operation(summary = "List")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Appointment page returned.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = PageResponse.class))),
+            @ApiResponse(responseCode = "401", description = "UNAUTHORIZED.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "403", description = "FORBIDDEN; needs an operations authority.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
+    })
+    @Operation(summary = "List appointments",
+            description = """
+                    PURPOSE:
+                    Returns a page of appointments for administration.
+
+                    WHAT THIS API DOES:
+                    Filters appointments by status, store, date range, and query text.
+
+                    WHEN TO USE:
+                    Use when reviewing operations appointments.
+
+                    AUTHORIZATION:
+                    Requires a valid bearer token with an operations authority.
+                    """)
     @GetMapping
     public ResponseEntity<PageResponse<AppointmentSummary>> list(
             @RequestParam(required = false) String status,
@@ -56,13 +81,52 @@ public class AdminAppointmentController {
         return ResponseEntity.ok(appointmentService.listAdmin(status, storeId, from, to, query, page, size));
     }
 
-    @Operation(summary = "Get")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Appointment returned.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = AppointmentResponse.class))),
+            @ApiResponse(responseCode = "401", description = "UNAUTHORIZED.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "403", description = "FORBIDDEN; needs an operations authority.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "404", description = "Appointment not found.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
+    })
+    @Operation(summary = "Get appointment",
+            description = """
+                    PURPOSE:
+                    Returns one appointment by ID.
+
+                    WHAT THIS API DOES:
+                    Loads the appointment details.
+
+                    WHEN TO USE:
+                    Use when opening an appointment record.
+
+                    AUTHORIZATION:
+                    Requires a valid bearer token with an operations authority.
+                    """)
     @GetMapping("/{id}")
     public ResponseEntity<AppointmentResponse> get(@PathVariable UUID id) {
         return ResponseEntity.ok(appointmentService.getAdmin(id));
     }
 
-    @Operation(summary = "Reschedule")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Appointment rescheduled.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = AppointmentResponse.class))),
+            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "401", description = "UNAUTHORIZED.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "403", description = "FORBIDDEN; needs an operations authority.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "404", description = "Appointment not found.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
+    })
+    @Operation(summary = "Reschedule appointment",
+            description = """
+                    PURPOSE:
+                    Reschedules an appointment.
+
+                    WHAT THIS API DOES:
+                    Validates the new time and store, updates the appointment, and notifies the linked selling request.
+
+                    WHEN TO USE:
+                    Use when an appointment must move to a new slot.
+
+                    AUTHORIZATION:
+                    Requires a valid bearer token with an operations authority.
+                    """)
     @PatchMapping("/{id}/reschedule")
     public ResponseEntity<AppointmentResponse> reschedule(
             @AuthenticationPrincipal Jwt jwt,
@@ -87,7 +151,27 @@ public class AdminAppointmentController {
         return ResponseEntity.ok(response);
     }
 
-    @Operation(summary = "Update status")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Appointment status updated.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = AppointmentResponse.class))),
+            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "401", description = "UNAUTHORIZED.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "403", description = "FORBIDDEN; needs an operations authority.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "404", description = "Appointment not found.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
+    })
+    @Operation(summary = "Update appointment status",
+            description = """
+                    PURPOSE:
+                    Updates an appointment's status.
+
+                    WHAT THIS API DOES:
+                    Validates and updates the appointment status, then notifies the linked selling request.
+
+                    WHEN TO USE:
+                    Use when an appointment is confirmed, completed, or cancelled.
+
+                    AUTHORIZATION:
+                    Requires a valid bearer token with an operations authority.
+                    """)
     @PatchMapping("/{id}/status")
     public ResponseEntity<AppointmentResponse> updateStatus(
             @AuthenticationPrincipal Jwt jwt,

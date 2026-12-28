@@ -1,6 +1,11 @@
 package com.revocart.operations.dto.response;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import org.springframework.core.io.Resource;
 
-public record MediaDownload(Resource resource, String contentType, String filename) {
-    }
+@Schema(description = "Downloadable media file.")
+public record MediaDownload(
+        @Schema(description = "Media content resource.") Resource resource,
+        @Schema(description = "Content type.") String contentType,
+        @Schema(description = "Filename.") String filename) {
+}

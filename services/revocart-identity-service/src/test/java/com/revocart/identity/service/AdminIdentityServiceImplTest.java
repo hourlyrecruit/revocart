@@ -102,6 +102,7 @@ class AdminIdentityServiceImplTest {
         );
 
         when(adminLockoutGuard.activeAdministratorCanManagePermissions()).thenReturn(true);
+        when(permissionGroupService.isSuperAdmin(eq(adminId))).thenReturn(true);
         when(userAccountRepository.save(any(UserAccount.class))).thenAnswer(invocation -> {
             UserAccount saved = invocation.getArgument(0);
             if (saved.getId() == null) {
@@ -267,6 +268,81 @@ class AdminIdentityServiceImplTest {
 
         verify(identityAuditRecorder).recordRejected(eq(adminId), eq(user.getId()),
                 eq("USER_STATUS_UPDATE_REJECTED"), anyMap());
+    }
+
+    @Test
+    void adminCannotGrantPermissionsToThemselves() {
+        when(permissionGroupService.isSuperAdmin(adminId)).thenReturn(false);
+        when(permissionGroupService.effectivePermissions(adminId)).thenReturn(List.of("ORDER_READ"));
+        UserAccount user = user(AccountStatus.ACTIVE);
+        user.setId(adminId);
+        when(userAccountRepository.findById(adminId)).thenReturn(Optional.of(user));
+
+        assertThatThrownBy(() -> adminService.updateUserPermissions(adminId, adminId,
+                new UpdateUserPermissionsRequest(List.of(PublicRole.BUYER),
+                        List.of(new CreateStaffUserRequest.PermissionGrantItem("ORDER_READ", null)))))
+                .isInstanceOfSatisfying(IdentityException.class, ex -> {
+                    assertThat(ex.getStatus()).isEqualTo(HttpStatus.FORBIDDEN);
+                    assertThat(ex.getCode()).isEqualTo("FORBIDDEN");
+                });
+    }
+
+    @Test
+    void adminCannotDelegateIdentityPermission() {
+        UserAccount user = user(AccountStatus.ACTIVE);
+        when(userAccountRepository.findById(user.getId())).thenReturn(Optional.of(user));
+        when(permissionGroupService.isSuperAdmin(adminId)).thenReturn(false);
+        when(permissionGroupService.effectivePermissions(adminId)).thenReturn(List.of("IDENTITY_PERM_MANAGE", "ORDER_READ"));
+
+        assertThatThrownBy(() -> adminService.updateUserPermissions(adminId, user.getId(),
+                new UpdateUserPermissionsRequest(List.of(PublicRole.BUYER),
+                        List.of(new CreateStaffUserRequest.PermissionGrantItem("IDENTITY_STAFF_CREATE", null)))))
+                .isInstanceOfSatisfying(IdentityException.class, ex -> {
+                    assertThat(ex.getStatus()).isEqualTo(HttpStatus.FORBIDDEN);
+                    assertThat(ex.getCode()).isEqualTo("FORBIDDEN");
+                });
+    }
+
+    @Test
+    void adminCannotAssignAdminRole() {
+        UserAccount user = user(AccountStatus.ACTIVE);
+        when(userAccountRepository.findById(user.getId())).thenReturn(Optional.of(user));
+        when(permissionGroupService.isSuperAdmin(adminId)).thenReturn(false);
+        when(permissionGroupService.effectivePermissions(adminId)).thenReturn(List.of("ORDER_READ"));
+
+        assertThatThrownBy(() -> adminService.updateUserPermissions(adminId, user.getId(),
+                new UpdateUserPermissionsRequest(List.of(PublicRole.ADMIN), List.of())))
+                .isInstanceOfSatisfying(IdentityException.class, ex -> {
+                    assertThat(ex.getStatus()).isEqualTo(HttpStatus.FORBIDDEN);
+                    assertThat(ex.getCode()).isEqualTo("FORBIDDEN");
+                });
+    }
+
+    @Test
+    void superAdminCanInvalidateSuperAdminSessions() {
+        UUID superUserId = UUID.randomUUID();
+        UserAccount superUser = user(AccountStatus.ACTIVE);
+        superUser.setId(superUserId);
+        when(permissionGroupService.findSuperAdminUserIds()).thenReturn(List.of(superUserId));
+        when(userAccountRepository.findById(superUserId)).thenReturn(Optional.of(superUser));
+
+        adminService.invalidateSuperAdminSessions(adminId, "rotation");
+
+        assertThat(superUser.getTokenVersion()).isEqualTo(1);
+        verify(refreshSessionRepository).revokeAllForUser(eq(superUserId), any(Instant.class));
+        verify(permissionGroupService).invalidateEffectivePermissions(superUserId);
+        verify(auditLogRepository).save(any());
+    }
+
+    @Test
+    void nonSuperAdminCannotInvalidateSuperAdminSessions() {
+        when(permissionGroupService.isSuperAdmin(adminId)).thenReturn(false);
+
+        assertThatThrownBy(() -> adminService.invalidateSuperAdminSessions(adminId, "rotation"))
+                .isInstanceOfSatisfying(IdentityException.class, ex -> {
+                    assertThat(ex.getStatus()).isEqualTo(HttpStatus.FORBIDDEN);
+                    assertThat(ex.getCode()).isEqualTo("FORBIDDEN");
+                });
     }
 
     private UserAccount user(AccountStatus status) {

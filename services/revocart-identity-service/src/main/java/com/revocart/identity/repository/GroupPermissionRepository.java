@@ -17,4 +17,7 @@ public interface GroupPermissionRepository extends JpaRepository<GroupPermission
     List<String> findPermissionCodesByGroupIds(Collection<UUID> groupIds);
 
     void deleteByGroupId(UUID groupId);
+
+    @Query("SELECT COUNT(gp) FROM GroupPermission gp WHERE gp.groupId = :groupId")
+    long countByGroupId(UUID groupId);
 }
