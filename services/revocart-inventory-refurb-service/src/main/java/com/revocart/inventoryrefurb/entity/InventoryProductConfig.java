@@ -3,9 +3,9 @@ package com.revocart.inventoryrefurb.entity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
-import jakarta.persistence.PrePersist;
-import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
+import org.hibernate.annotations.UpdateTimestamp;
+import org.hibernate.annotations.CreationTimestamp;
 
 import org.springframework.data.domain.Persistable;
 
@@ -26,25 +26,15 @@ public class InventoryProductConfig implements Persistable<UUID> {
     @Column(name = "low_stock_threshold", nullable = false)
     private int lowStockThreshold;
 
+    @CreationTimestamp
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
+    @UpdateTimestamp
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
-    @PrePersist
-    void onCreate() {
-        Instant now = Instant.now();
-        if (createdAt == null) {
-            createdAt = now;
-        }
-        updatedAt = now;
-    }
 
-    @PreUpdate
-    void onUpdate() {
-        updatedAt = Instant.now();
-    }
 
     public UUID getCatalogProductId() { return catalogProductId; }
     public void setCatalogProductId(UUID catalogProductId) { this.catalogProductId = catalogProductId; }

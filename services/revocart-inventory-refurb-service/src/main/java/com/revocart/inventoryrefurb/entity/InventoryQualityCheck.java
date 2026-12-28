@@ -3,8 +3,9 @@ package com.revocart.inventoryrefurb.entity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
-import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
+import org.hibernate.annotations.UpdateTimestamp;
+import org.hibernate.annotations.CreationTimestamp;
 
 import org.springframework.data.domain.Persistable;
 
@@ -34,18 +35,10 @@ public class InventoryQualityCheck implements Persistable<UUID> {
     @Column(name = "checked_by", nullable = false)
     private UUID checkedBy;
 
+    @CreationTimestamp
     @Column(name = "checked_at", nullable = false)
     private Instant checkedAt;
 
-    @PrePersist
-    void onCreate() {
-        if (id == null) {
-            id = UUID.randomUUID();
-        }
-        if (checkedAt == null) {
-            checkedAt = Instant.now();
-        }
-    }
 
     public UUID getId() { return id; }
     public void setId(UUID id) { this.id = id; }

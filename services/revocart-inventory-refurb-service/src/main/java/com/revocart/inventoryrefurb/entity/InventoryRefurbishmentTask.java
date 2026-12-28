@@ -3,8 +3,9 @@ package com.revocart.inventoryrefurb.entity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
-import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
+import org.hibernate.annotations.UpdateTimestamp;
+import org.hibernate.annotations.CreationTimestamp;
 
 import org.springframework.data.domain.Persistable;
 
@@ -37,6 +38,7 @@ public class InventoryRefurbishmentTask implements Persistable<UUID> {
     @Column(name = "created_by", nullable = false)
     private UUID createdBy;
 
+    @CreationTimestamp
     @Column(name = "started_at", nullable = false)
     private Instant startedAt;
 
@@ -46,15 +48,6 @@ public class InventoryRefurbishmentTask implements Persistable<UUID> {
     @Column(name = "completed_by")
     private UUID completedBy;
 
-    @PrePersist
-    void onCreate() {
-        if (id == null) {
-            id = UUID.randomUUID();
-        }
-        if (startedAt == null) {
-            startedAt = Instant.now();
-        }
-    }
 
     public UUID getId() { return id; }
     public void setId(UUID id) { this.id = id; }

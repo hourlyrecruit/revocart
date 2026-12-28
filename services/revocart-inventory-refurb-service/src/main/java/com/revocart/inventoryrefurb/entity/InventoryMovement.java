@@ -3,8 +3,9 @@ package com.revocart.inventoryrefurb.entity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
-import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
+import org.hibernate.annotations.UpdateTimestamp;
+import org.hibernate.annotations.CreationTimestamp;
 
 import org.springframework.data.domain.Persistable;
 
@@ -52,18 +53,10 @@ public class InventoryMovement implements Persistable<UUID> {
     @Column(name = "actor_role", nullable = false, length = 20)
     private String actorRole;
 
+    @CreationTimestamp
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
-    @PrePersist
-    void onCreate() {
-        if (id == null) {
-            id = UUID.randomUUID();
-        }
-        if (createdAt == null) {
-            createdAt = Instant.now();
-        }
-    }
 
     public UUID getId() { return id; }
     public void setId(UUID id) { this.id = id; }
