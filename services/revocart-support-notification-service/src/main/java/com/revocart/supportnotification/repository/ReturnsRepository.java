@@ -15,6 +15,7 @@ import com.revocart.supportnotification.service.NotificationService;
 
 import com.revocart.supportnotification.client.OrderInternalClient;
 import com.revocart.supportnotification.client.PaymentInternalClient;
+import com.revocart.supportnotification.event.producer.OutboxService;
 import com.revocart.supportnotification.exception.ApiException;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Query;
@@ -50,13 +51,16 @@ public class ReturnsRepository {
     private final OrderInternalClient orderClient;
     private final PaymentInternalClient paymentClient;
     private final NotificationService notificationService;
+    private final OutboxService outboxService;
 
     public ReturnsRepository(EntityManager em, OrderInternalClient orderClient,
-                          PaymentInternalClient paymentClient, NotificationService notificationService) {
+                          PaymentInternalClient paymentClient, NotificationService notificationService,
+                          OutboxService outboxService) {
         this.em = em;
         this.orderClient = orderClient;
         this.paymentClient = paymentClient;
         this.notificationService = notificationService;
+        this.outboxService = outboxService;
     }
 
     @Transactional
@@ -260,6 +264,8 @@ public class ReturnsRepository {
                     .setParameter(10, plan.policyVersion()).setParameter(11, plan.refundAmount())
                     .executeUpdate();
         }
+        startReturnSaga(returnId, request.orderId(), userId);
+        enqueueReturnOutbox("ReturnRequested", returnId, request.orderId(), "REQUESTED");
         notificationService.notifyBuyer(userId, "RETURNS", "RETURN_REQUESTED", "Return request received",
                 "Your return request " + returnReference + " was received and is awaiting inspection.",
                 "RETURN", returnId, false, null, null, "return-requested:" + returnId);
@@ -325,6 +331,8 @@ public class ReturnsRepository {
         }
         em.createNativeQuery("UPDATE returns SET status = 'CANCELLED', updated_at = NOW() WHERE id = ?")
                 .setParameter(1, returnId).executeUpdate();
+        updateReturnSaga(returnId, "CANCELLED", "CANCEL", null);
+        enqueueReturnOutbox("ReturnCancelled", returnId, current.orderId(), "CANCELLED");
         return getReturn(returnId, userId);
     }
 
@@ -346,6 +354,8 @@ public class ReturnsRepository {
                 """)
                 .setParameter(1, Timestamp.from(request.pickupScheduledAt().toInstant()))
                 .setParameter(2, blankToNull(request.pickupAddress())).setParameter(3, returnId).executeUpdate();
+        updateReturnSaga(returnId, "PICKUP_SCHEDULED", "SCHEDULE_PICKUP", null);
+        enqueueReturnOutbox("ReturnPickupScheduled", returnId, current.orderId(), "PICKUP_SCHEDULED");
         notificationService.notifyBuyer(current.userId(), "RETURNS", "RETURN_PICKUP_SCHEDULED",
                 "Return pickup scheduled", "Pickup for return " + current.returnReference() + " is scheduled on "
                         + pickupDate + ".", "RETURN", returnId, false, null, null, "return-pickup:" + returnId + ":" + pickupDate);
@@ -361,6 +371,8 @@ public class ReturnsRepository {
         }
         em.createNativeQuery("UPDATE returns SET status = 'INSPECTION_PENDING', updated_at = NOW() WHERE id = ?")
                 .setParameter(1, returnId).executeUpdate();
+        updateReturnSaga(returnId, "INSPECTION_PENDING", "MARK_RECEIVED", null);
+        enqueueReturnOutbox("ReturnReceived", returnId, current.orderId(), "INSPECTION_PENDING");
         return getReturn(returnId, null);
     }
 
@@ -396,6 +408,8 @@ public class ReturnsRepository {
         };
         em.createNativeQuery("UPDATE returns SET status = ?, updated_at = NOW() WHERE id = ?")
                 .setParameter(1, newStatus).setParameter(2, returnId).executeUpdate();
+        updateReturnSaga(returnId, newStatus, "INSPECT", null);
+        enqueueReturnOutbox("ReturnInspected", returnId, current.orderId(), newStatus);
         notificationService.notifyBuyer(current.userId(), "RETURNS", "RETURN_INSPECTED",
                 "Return inspection completed", "Inspection result for return " + current.returnReference()
                         + ": " + outcome + ".", "RETURN", returnId, false, null, null,
@@ -435,6 +449,8 @@ public class ReturnsRepository {
                     .setParameter(3, refundAmount.setScale(2, RoundingMode.HALF_UP)).executeUpdate();
             em.createNativeQuery("UPDATE returns SET status = 'APPROVED', updated_at = NOW() WHERE id = ?")
                     .setParameter(1, returnId).executeUpdate();
+            updateReturnSaga(returnId, "APPROVED", "DECIDE", null);
+            enqueueReturnOutbox("ReturnApproved", returnId, current.orderId(), "APPROVED");
             notificationService.notifyBuyer(current.userId(), "RETURNS", "RETURN_APPROVED",
                     "Return approved", "Your return " + current.returnReference() + " was approved. Refund amount: "
                             + refundAmount + ".", "RETURN", returnId, false, null, null, "return-approved:" + returnId);
@@ -445,6 +461,8 @@ public class ReturnsRepository {
             }
             em.createNativeQuery("UPDATE returns SET status = 'REJECTED', updated_at = NOW() WHERE id = ?")
                     .setParameter(1, returnId).executeUpdate();
+            updateReturnSaga(returnId, "REJECTED", "DECIDE", null);
+            enqueueReturnOutbox("ReturnRejected", returnId, current.orderId(), "REJECTED");
             notificationService.notifyBuyer(current.userId(), "RETURNS", "RETURN_REJECTED",
                     "Return rejected", "Your return " + current.returnReference() + " was rejected after inspection.",
                     "RETURN", returnId, false, null, null, "return-rejected:" + returnId);
@@ -452,7 +470,7 @@ public class ReturnsRepository {
         return getReturn(returnId, null);
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = ApiException.class)
     public ReturnDetail processRefund(UUID actorId, UUID returnId) {
         ReturnDetail current = getReturn(returnId, null);
         if (!Set.of("APPROVED", "REFUND_PROCESSING").contains(current.status())) {
@@ -484,6 +502,8 @@ public class ReturnsRepository {
             return current;
         }
         BigDecimal amount = decimalValue(refundRow.get("amount"));
+        updateReturnSaga(returnId, "REFUND_PROCESSING", "REFUND", null);
+        enqueueReturnOutbox("ReturnRefundProcessing", returnId, current.orderId(), "REFUND_PROCESSING");
         try {
             Map<String, Object> response = paymentClient.createRefund(parseUuid(refundRow.get("paymentId")),
                     current.orderId(), amount, "Return " + current.returnReference(),
@@ -508,7 +528,11 @@ public class ReturnsRepository {
                     """)
                     .setParameter(1, "COMPLETED".equals(completed) ? "COMPLETED" : "REFUND_PROCESSING")
                     .setParameter(2, returnId).executeUpdate();
+            updateReturnSaga(returnId, "COMPLETED".equals(completed) ? "COMPLETED" : "REFUND_PROCESSING",
+                    "REFUND", null);
             if ("COMPLETED".equals(completed)) {
+                enqueueReturnOutbox("ReturnRefunded", returnId, current.orderId(), "COMPLETED",
+                        Map.of("amount", amount.toPlainString()));
                 notificationService.notifyBuyer(current.userId(), "RETURNS", "RETURN_REFUNDED",
                         "Return refund completed", "Refund of " + amount + " for return "
                                 + current.returnReference() + " is completed.", "RETURN", returnId, true,
@@ -521,8 +545,9 @@ public class ReturnsRepository {
                     """)
                     .setParameter(1, "Payment refund request failed.").setParameter(2, returnId)
                     .executeUpdate();
-            em.createNativeQuery("UPDATE returns SET updated_at = NOW() WHERE id = ?")
-                    .setParameter(1, returnId).executeUpdate();
+            updateReturnSaga(returnId, "FAILED", "REFUND", "Payment refund request failed.");
+            enqueueReturnOutbox("ReturnRefundFailed", returnId, current.orderId(), "FAILED",
+                    Map.of("reason", "Payment refund request failed."));
             throw ex;
         }
         return getReturn(returnId, null);
@@ -579,6 +604,46 @@ public class ReturnsRepository {
                 detail.pickupScheduledAt(), detail.reason(), detail.policyId(), detail.policyVersion(),
                 detail.createdAt(), detail.updatedAt(), items, inspections,
                 refunds.isEmpty() ? null : refunds.get(0));
+    }
+
+    private void startReturnSaga(UUID returnId, UUID orderId, UUID userId) {
+        em.createNativeQuery("""
+                INSERT INTO return_saga (id, return_id, order_id, user_id, status, current_step,
+                                         compensation_status, created_at, updated_at)
+                VALUES (?, ?, ?, ?, 'REQUESTED', 'CREATE_RETURN', 'NONE', NOW(), NOW())
+                """)
+                .setParameter(1, UUID.randomUUID())
+                .setParameter(2, returnId)
+                .setParameter(3, orderId)
+                .setParameter(4, userId)
+                .executeUpdate();
+    }
+
+    private void updateReturnSaga(UUID returnId, String status, String step, String failureReason) {
+        em.createNativeQuery("""
+                UPDATE return_saga
+                SET status = ?, current_step = ?, failure_reason = ?, updated_at = NOW()
+                WHERE return_id = ?
+                """)
+                .setParameter(1, status)
+                .setParameter(2, step)
+                .setParameter(3, failureReason)
+                .setParameter(4, returnId)
+                .executeUpdate();
+    }
+
+    private void enqueueReturnOutbox(String eventType, UUID returnId, UUID orderId, String status) {
+        enqueueReturnOutbox(eventType, returnId, orderId, status, Map.of());
+    }
+
+    private void enqueueReturnOutbox(String eventType, UUID returnId, UUID orderId, String status,
+                                     Map<String, Object> extraFields) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("returnId", returnId.toString());
+        payload.put("orderId", orderId.toString());
+        payload.put("status", status);
+        payload.putAll(extraFields);
+        outboxService.enqueue(OutboxService.TOPIC_RETURNS, eventType, returnId.toString(), payload);
     }
 
     private PolicyRow findPolicy(UUID categoryId, LocalDate date) {

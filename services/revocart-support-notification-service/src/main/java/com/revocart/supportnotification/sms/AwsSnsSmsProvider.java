@@ -2,6 +2,7 @@ package com.revocart.supportnotification.sms;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import software.amazon.awssdk.regions.Region;
@@ -23,6 +24,7 @@ public class AwsSnsSmsProvider implements SmsProvider {
     private final String senderId;
     private final SnsClient snsClient;
 
+    @Autowired
     public AwsSnsSmsProvider(
             @Value("${revocart.sns.enabled:false}") boolean enabled,
             @Value("${revocart.sns.region:}") String region,

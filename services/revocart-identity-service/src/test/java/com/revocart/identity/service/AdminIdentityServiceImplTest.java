@@ -208,15 +208,15 @@ class AdminIdentityServiceImplTest {
     void permissionUpdateReplacesRolesBumpsTokenVersionAndRevokesSessions() {
         UserAccount user = user(AccountStatus.ACTIVE);
         when(userAccountRepository.findById(user.getId())).thenReturn(Optional.of(user));
-        Role buyerRole = new Role();
-        buyerRole.setId(UUID.randomUUID());
-        buyerRole.setCode(PublicRole.BUYER);
-        when(roleRepository.findByCode(PublicRole.BUYER)).thenReturn(Optional.of(buyerRole));
+        Role adminRole = new Role();
+        adminRole.setId(UUID.randomUUID());
+        adminRole.setCode(PublicRole.ADMIN);
+        when(roleRepository.findByCode(PublicRole.ADMIN)).thenReturn(Optional.of(adminRole));
         Permission permission = permission("ORDER_READ");
         when(permissionRepository.findByCodeIn(List.of("ORDER_READ"))).thenReturn(List.of(permission));
 
         adminService.updateUserPermissions(adminId, user.getId(), new UpdateUserPermissionsRequest(
-                List.of(PublicRole.BUYER),
+                List.of(PublicRole.ADMIN),
                 List.of(new CreateStaffUserRequest.PermissionGrantItem("ORDER_READ", null))
         ));
 
@@ -268,6 +268,23 @@ class AdminIdentityServiceImplTest {
 
         verify(identityAuditRecorder).recordRejected(eq(adminId), eq(user.getId()),
                 eq("USER_STATUS_UPDATE_REJECTED"), anyMap());
+    }
+
+    @Test
+    void adminCannotGrantPermissionsToBuyer() {
+        UserAccount user = user(AccountStatus.ACTIVE);
+        when(userAccountRepository.findById(user.getId())).thenReturn(Optional.of(user));
+
+        assertThatThrownBy(() -> adminService.updateUserPermissions(adminId, user.getId(),
+                new UpdateUserPermissionsRequest(
+                        List.of(PublicRole.BUYER),
+                        List.of(new CreateStaffUserRequest.PermissionGrantItem("ORDER_READ", null)))))
+                .isInstanceOfSatisfying(IdentityException.class, ex -> {
+                    assertThat(ex.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+                    assertThat(ex.getCode()).isEqualTo("BUYER_PERMISSION_NOT_ALLOWED");
+                });
+
+        verify(userPermissionRepository, never()).save(any(UserPermission.class));
     }
 
     @Test

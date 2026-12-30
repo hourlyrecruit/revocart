@@ -97,6 +97,10 @@ public class RolePermissionServiceImpl implements RolePermissionService {
 
         Role role = requireRole(roleCode);
         List<String> uniqueCodes = new LinkedHashSet<>(permissionCodes).stream().toList();
+        if (roleCode == PublicRole.BUYER && !uniqueCodes.isEmpty()) {
+            throw new IdentityException(HttpStatus.BAD_REQUEST, "BUYER_PERMISSION_NOT_ALLOWED",
+                    "Buyers cannot be granted admin or staff permissions.");
+        }
 
         Map<String, Permission> permissionByCode = permissionRepository.findByCodeIn(uniqueCodes).stream()
                 .collect(Collectors.toMap(Permission::getCode, Function.identity()));

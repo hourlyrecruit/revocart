@@ -122,7 +122,7 @@ public class ReturnsController {
             @ApiResponse(responseCode = "401", description = "UNAUTHORIZED.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "403", description = "FORBIDDEN; needs a support authority.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
-    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
+    @PreAuthorize("hasRole('ADMIN') and hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @Operation(summary = "List policies", description = "PURPOSE: Lists return policies. WHAT: Filters by category. WHEN: When staff reviews return policies. AUTHORIZATION: Bearer token with a support authority.")
     @GetMapping("/api/v1/admin/return-policies")
     public ResponseEntity<List<com.revocart.supportnotification.dto.response.ReturnPolicyResponse>> listPolicies(
@@ -135,7 +135,7 @@ public class ReturnsController {
             @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED or INVALID_DATE.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "403", description = "FORBIDDEN; needs a support authority.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
-    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
+    @PreAuthorize("hasRole('ADMIN') and hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @Operation(summary = "Create policy", description = "PURPOSE: Creates a return policy. WHAT: Validates and stores the policy. WHEN: When staff adds a return policy. AUTHORIZATION: Bearer token with a support authority.")
     @PostMapping("/api/v1/admin/return-policies")
     public ResponseEntity<com.revocart.supportnotification.dto.response.ReturnPolicyResponse> createPolicy(
@@ -150,7 +150,7 @@ public class ReturnsController {
             @ApiResponse(responseCode = "403", description = "FORBIDDEN; needs a support authority.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "404", description = "RETURN_POLICY_NOT_FOUND.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
-    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
+    @PreAuthorize("hasRole('ADMIN') and hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @Operation(summary = "Set policy active", description = "PURPOSE: Activates or deactivates a return policy. WHAT: Updates the active flag. WHEN: When staff enables or disables a policy. AUTHORIZATION: Bearer token with a support authority.")
     @PostMapping("/api/v1/admin/return-policies/{id}/active")
     public ResponseEntity<com.revocart.supportnotification.dto.response.ReturnPolicyResponse> setPolicyActive(
@@ -165,7 +165,7 @@ public class ReturnsController {
             @ApiResponse(responseCode = "200", description = "Return requests returned."),
             @ApiResponse(responseCode = "403", description = "FORBIDDEN; needs a support authority.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
-    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
+    @PreAuthorize("hasRole('ADMIN') and hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @Operation(summary = "List admin returns", description = "PURPOSE: Lists returns for staff. WHAT: Filters by status and order. WHEN: When staff reviews returns. AUTHORIZATION: Bearer token with a support authority.")
     @GetMapping("/api/v1/admin/returns")
     public ResponseEntity<Map<String, Object>> listAdmin(
@@ -181,7 +181,7 @@ public class ReturnsController {
             @ApiResponse(responseCode = "403", description = "FORBIDDEN; needs a support authority.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "404", description = "RETURN_NOT_FOUND.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
-    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
+    @PreAuthorize("hasRole('ADMIN') and hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @Operation(summary = "Get admin", description = "PURPOSE: Gets one return for staff. WHAT: Loads full return details. WHEN: When staff opens a return. AUTHORIZATION: Bearer token with a support authority.")
     @GetMapping("/api/v1/admin/returns/{id}")
     public ResponseEntity<com.revocart.supportnotification.dto.response.ReturnDetail> getAdmin(@PathVariable UUID id) {
@@ -194,7 +194,7 @@ public class ReturnsController {
             @ApiResponse(responseCode = "404", description = "RETURN_NOT_FOUND.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "409", description = "INVALID_RETURN_TRANSITION.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
-    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
+    @PreAuthorize("hasRole('ADMIN') and hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @Operation(summary = "Schedule pickup", description = "PURPOSE: Schedules a return pickup. WHAT: Validates and stores pickup details. WHEN: When staff arranges item pickup. AUTHORIZATION: Bearer token with a support authority.")
     @PostMapping("/api/v1/admin/returns/{id}/pickup")
     public ResponseEntity<com.revocart.supportnotification.dto.response.ReturnDetail> schedulePickup(
@@ -209,7 +209,7 @@ public class ReturnsController {
             @ApiResponse(responseCode = "404", description = "RETURN_NOT_FOUND.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "409", description = "INVALID_RETURN_TRANSITION.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
-    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
+    @PreAuthorize("hasRole('ADMIN') and hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @Operation(summary = "Mark received", description = "PURPOSE: Marks a return item as received. WHAT: Updates the return status to received. WHEN: When staff receives the returned item. AUTHORIZATION: Bearer token with a support authority.")
     @PostMapping("/api/v1/admin/returns/{id}/received")
     public ResponseEntity<com.revocart.supportnotification.dto.response.ReturnDetail> markReceived(
@@ -226,7 +226,7 @@ public class ReturnsController {
             @ApiResponse(responseCode = "404", description = "RETURN_NOT_FOUND.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "409", description = "INVALID_RETURN_TRANSITION.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
-    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
+    @PreAuthorize("hasRole('ADMIN') and hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @Operation(summary = "Inspect", description = "PURPOSE: Records a return inspection. WHAT: Validates and stores inspection results. WHEN: When staff inspects the returned item. AUTHORIZATION: Bearer token with a support authority.")
     @PostMapping("/api/v1/admin/returns/{id}/inspections")
     public ResponseEntity<com.revocart.supportnotification.dto.response.ReturnDetail> inspect(
@@ -242,7 +242,7 @@ public class ReturnsController {
             @ApiResponse(responseCode = "404", description = "RETURN_NOT_FOUND.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "409", description = "INVALID_RETURN_TRANSITION, INSPECTION_REQUIRED or REFUND_ALREADY_COMPLETED.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
-    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
+    @PreAuthorize("hasRole('ADMIN') and hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @Operation(summary = "Decide", description = "PURPOSE: Records a return decision. WHAT: Validates and applies the decision. WHEN: When staff approves or rejects a return. AUTHORIZATION: Bearer token with a support authority.")
     @PostMapping("/api/v1/admin/returns/{id}/decision")
     public ResponseEntity<com.revocart.supportnotification.dto.response.ReturnDetail> decide(
@@ -259,7 +259,7 @@ public class ReturnsController {
             @ApiResponse(responseCode = "502", description = "REFUND_SERVICE_ERROR.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "503", description = "PAYMENT_SERVICE_UNAVAILABLE.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
-    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
+    @PreAuthorize("hasRole('ADMIN') and hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @Operation(summary = "Process refund", description = "PURPOSE: Processes a return refund. WHAT: Requests a refund from the payment service and updates the return. WHEN: When staff refunds a returned item. AUTHORIZATION: Bearer token with a support authority.")
     @PostMapping("/api/v1/admin/returns/{id}/refund")
     public ResponseEntity<com.revocart.supportnotification.dto.response.ReturnDetail> processRefund(

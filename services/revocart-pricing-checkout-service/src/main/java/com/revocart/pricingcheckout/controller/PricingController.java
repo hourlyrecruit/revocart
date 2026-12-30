@@ -50,12 +50,9 @@ import java.util.UUID;
 public class PricingController {
 
     private final PricingService pricingService;
-    private final String internalToken;
 
-    public PricingController(PricingService pricingService,
-                             @org.springframework.beans.factory.annotation.Value("${revocart.internal.token:revocart-local-internal-token}") String internalToken) {
+    public PricingController(PricingService pricingService) {
         this.pricingService = pricingService;
-        this.internalToken = internalToken;
     }
 
     @ApiResponses({
@@ -536,66 +533,6 @@ public class PricingController {
     @GetMapping("/pricing/gst-configuration")
     public ResponseEntity<GstRegistrationResponse> publicGst() {
         return ResponseEntity.ok(pricingService.getGstRegistration());
-    }
-
-    @ApiResponses({
-            @ApiResponse(responseCode = "200", description = "GST configuration returned.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = GstRegistrationResponse.class))),
-            @ApiResponse(responseCode = "403", description = "INTERNAL_TOKEN_INVALID.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
-    })
-    @Operation(summary = "Get internal GST configuration",
-            description = """
-                    PURPOSE:
-                    Returns the GST configuration for internal callers.
-
-                    WHAT THIS API DOES:
-                    Reads the stored GST registration details.
-
-                    WHEN TO USE:
-                    Use from internal services that need GST data.
-
-                    AUTHORIZATION:
-                    Requires a valid X-Internal-Token header.
-                    """)
-    @GetMapping("/internal/v1/pricing/gst-configuration")
-    public ResponseEntity<GstRegistrationResponse> internalGst(
-            @org.springframework.web.bind.annotation.RequestHeader(value = "X-Internal-Token", required = false) String token) {
-        verifyInternal(token);
-        return ResponseEntity.ok(pricingService.getGstRegistration());
-    }
-
-    @ApiResponses({
-            @ApiResponse(responseCode = "200", description = "Tax configurations returned.", content = @Content(mediaType = "application/json", array = @ArraySchema(schema = @Schema(implementation = TaxConfigurationResponse.class)))),
-            @ApiResponse(responseCode = "403", description = "INTERNAL_TOKEN_INVALID.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
-    })
-    @Operation(summary = "Get internal tax configurations",
-            description = """
-                    PURPOSE:
-                    Returns tax configurations for internal callers.
-
-                    WHAT THIS API DOES:
-                    Lists stored tax configurations.
-
-                    WHEN TO USE:
-                    Use from internal services that need tax data.
-
-                    AUTHORIZATION:
-                    Requires a valid X-Internal-Token header.
-                    """)
-    @GetMapping("/internal/v1/pricing/tax-configurations")
-    public ResponseEntity<List<TaxConfigurationResponse>> internalTax(
-            @org.springframework.web.bind.annotation.RequestHeader(value = "X-Internal-Token", required = false) String token) {
-        verifyInternal(token);
-        return ResponseEntity.ok(pricingService.listTaxConfigurations());
-    }
-
-    private void verifyInternal(String token) {
-        if (token == null || !java.security.MessageDigest.isEqual(
-                internalToken.getBytes(java.nio.charset.StandardCharsets.UTF_8),
-                token.getBytes(java.nio.charset.StandardCharsets.UTF_8))) {
-            throw new com.revocart.pricingcheckout.exception.ApiException(
-                    org.springframework.http.HttpStatus.FORBIDDEN, "INTERNAL_TOKEN_INVALID",
-                    "Internal service token is invalid.");
-        }
     }
 
     private UUID actor(Jwt jwt) {

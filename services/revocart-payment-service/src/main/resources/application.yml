@@ -44,6 +44,8 @@ revocart:
     base-url: ${RAZORPAY_BASE_URL:https://api.razorpay.com/v1}
     connect-timeout-ms: ${RAZORPAY_CONNECT_TIMEOUT_MS:3000}
     read-timeout-ms: ${RAZORPAY_READ_TIMEOUT_MS:10000}
+  services:
+    order-url: ${REVOCART_ORDER_URL:http://localhost:8086}
 
 management:
   endpoints:

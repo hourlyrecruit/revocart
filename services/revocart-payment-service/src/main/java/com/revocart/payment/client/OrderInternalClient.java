@@ -1,4 +1,5 @@
 package com.revocart.payment.client;
+import com.revocart.common.observability.RevocartRestClients;
 
 import com.revocart.payment.exception.ApiException;
 import org.springframework.beans.factory.annotation.Value;
@@ -27,7 +28,7 @@ public class OrderInternalClient {
                 new org.springframework.http.client.SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(connectTimeoutMs);
         factory.setReadTimeout(readTimeoutMs);
-        this.client = RestClient.builder()
+        this.client = RevocartRestClients.builder()
                 .baseUrl(baseUrl)
                 .requestFactory(factory)
                 .defaultHeader("X-Internal-Token", internalToken)

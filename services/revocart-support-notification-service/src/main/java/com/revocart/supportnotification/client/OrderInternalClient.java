@@ -1,4 +1,5 @@
 package com.revocart.supportnotification.client;
+import com.revocart.common.observability.RevocartRestClients;
 
 import com.revocart.supportnotification.exception.ApiException;
 import org.springframework.beans.factory.annotation.Value;
@@ -26,7 +27,7 @@ public class OrderInternalClient {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(connectTimeoutMs);
         factory.setReadTimeout(readTimeoutMs);
-        this.client = RestClient.builder()
+        this.client = RevocartRestClients.builder()
                 .baseUrl(baseUrl)
                 .requestFactory(factory)
                 .defaultHeader("X-Internal-Token", internalToken)

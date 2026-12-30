@@ -170,6 +170,22 @@ class RolePermissionServiceImplTest {
     }
 
     @Test
+    void buyerRoleCannotReceiveAdminOrStaffPermissions() {
+        Role buyerRole = role(PublicRole.BUYER);
+        when(roleRepository.findByCode(PublicRole.BUYER)).thenReturn(Optional.of(buyerRole));
+
+        assertThatThrownBy(() -> service.replacePermissions(UUID.randomUUID(), PublicRole.BUYER,
+                List.of("SUPPORT_ESCALATE")))
+                .isInstanceOfSatisfying(IdentityException.class, ex -> {
+                    assertThat(ex.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+                    assertThat(ex.getCode()).isEqualTo("BUYER_PERMISSION_NOT_ALLOWED");
+                });
+
+        verify(rolePermissionRepository, never()).deleteByRoleId(any());
+        verify(rolePermissionRepository, never()).save(any());
+    }
+
+    @Test
     void nonSuperAdminCannotModifyRolePermissions() {
         when(permissionGroupService.isSuperAdmin(any())).thenReturn(false);
 

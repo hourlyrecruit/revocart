@@ -7,6 +7,9 @@ import com.revocart.identity.entity.UserAccount;
 import com.revocart.identity.entity.PermissionGroup;
 import com.revocart.identity.entity.UserPermission;
 import com.revocart.identity.entity.UserPermissionGroup;
+import com.revocart.identity.entity.UserRole;
+import com.revocart.identity.exception.IdentityException;
+import com.revocart.identity.security.PublicRole;
 import com.revocart.identity.repository.GroupPermissionRepository;
 import com.revocart.identity.repository.IdentityAuditLogRepository;
 import com.revocart.identity.repository.PermissionGroupRepository;
@@ -22,6 +25,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import com.revocart.identity.security.TokenRevocationService;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -148,6 +152,10 @@ public class PermissionGroupServiceImpl implements PermissionGroupService {
     @Override
     @Transactional
     public void assignGroupToUser(UUID userId, UUID groupId, UUID actorId) {
+        if (isBuyerAccount(userId)) {
+            throw new IdentityException(HttpStatus.BAD_REQUEST, "BUYER_PERMISSION_NOT_ALLOWED",
+                    "Buyers cannot be granted permission groups.");
+        }
         PermissionGroup group = groupRepository.findById(groupId).orElse(null);
         if (group != null && "SUPER_ADMIN".equals(group.getCode())) {
             List<UUID> existingMembers = userGroupRepository.findUserIdsByGroupId(groupId);
@@ -367,6 +375,15 @@ public class PermissionGroupServiceImpl implements PermissionGroupService {
         } catch (RuntimeException ex) {
             log.warn("Failed to invalidate effective-permission cache for user {}", userId, ex);
         }
+    }
+
+    private boolean isBuyerAccount(UUID userId) {
+        List<UserRole> roles = userRoleRepository.findByUserIdWithRole(userId);
+        boolean hasBuyer = roles.stream()
+                .anyMatch(ur -> ur.getRole() != null && ur.getRole().getCode() == PublicRole.BUYER);
+        boolean hasAdmin = roles.stream()
+                .anyMatch(ur -> ur.getRole() != null && ur.getRole().getCode() == PublicRole.ADMIN);
+        return hasBuyer && !hasAdmin;
     }
 
     private void bumpTokenVersion(UUID userId) {

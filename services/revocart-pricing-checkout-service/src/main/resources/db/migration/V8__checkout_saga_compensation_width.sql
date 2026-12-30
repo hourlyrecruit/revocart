@@ -1,0 +1,1 @@
+ALTER TABLE checkout_saga ALTER COLUMN compensation_status TYPE VARCHAR(64);

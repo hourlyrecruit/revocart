@@ -5614,7 +5614,7 @@ Swagger UI: `http://localhost:8085/swagger-ui.html` or gateway group `pricing`.
     ```
 - Verify: After the write, call GET `/api/v1/admin/promotions/rules/{id}/active` or `/api/v1/admin/promotions/rules/{id}` to confirm the change.
 
-##### GET `/api/v1/internal/v1/pricing/gst-configuration`
+##### GET `/internal/v1/pricing/gst-configuration`
 
 - Purpose: Internal gst
 - Example: A buyer views gst configuration.
@@ -5637,9 +5637,9 @@ Swagger UI: `http://localhost:8085/swagger-ui.html` or gateway group `pricing`.
       "updatedAt": "<date-time>"
     }
     ```
-- Verify: After the write, call GET `/api/v1/internal/v1/pricing/gst-configuration` to confirm the change.
+- Verify: After the write, call GET `/internal/v1/pricing/gst-configuration` to confirm the change.
 
-##### GET `/api/v1/internal/v1/pricing/tax-configurations`
+##### GET `/internal/v1/pricing/tax-configurations`
 
 - Purpose: Internal tax
 - Example: A buyer views tax configurations.
@@ -5664,7 +5664,7 @@ Swagger UI: `http://localhost:8085/swagger-ui.html` or gateway group `pricing`.
       }
     ]
     ```
-- Verify: After the write, call GET `/api/v1/internal/v1/pricing/tax-configurations` to confirm the change.
+- Verify: After the write, call GET `/internal/v1/pricing/tax-configurations` to confirm the change.
 
 ##### GET `/api/v1/pricing/gst-configuration`
 

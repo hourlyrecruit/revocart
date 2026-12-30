@@ -135,6 +135,18 @@ public class AdminController {
                 adminIdentityService.updateUserPermissions(UUID.fromString(jwt.getSubject()), userId, request));
     }
 
+    @PreAuthorize("hasAuthority('IDENTITY_PERM_MANAGE')")
+    @Operation(summary = "Assign a permission group to a user",
+            description = "Assigns a permission group to a staff user. Buyers cannot receive permission groups.")
+    @PostMapping("/users/{userId}/permission-groups/{groupId}")
+    public ResponseEntity<Void> assignPermissionGroup(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable UUID userId,
+            @PathVariable UUID groupId) {
+        permissionGroupService.assignGroupToUser(userId, groupId, UUID.fromString(jwt.getSubject()));
+        return ResponseEntity.noContent().build();
+    }
+
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Account status changed.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = UserProfileResponse.class))),
             @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED or IDENTITY_INVALID_STATE_TRANSITION.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),

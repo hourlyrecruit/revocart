@@ -14,6 +14,7 @@ import com.revocart.payment.dto.response.RefundResponse;
 import com.revocart.payment.dto.response.SellingPaymentResponse;
 
 import com.revocart.payment.client.OrderInternalClient;
+import com.revocart.payment.config.CorrelationIdFilter;
 import com.revocart.payment.client.RazorpayClient;
 import com.revocart.payment.exception.ApiException;
 import jakarta.persistence.EntityManager;
@@ -23,6 +24,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.orm.jpa.JpaSystemException;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
+import org.slf4j.MDC;
 import tools.jackson.databind.ObjectMapper;
 
 import java.math.BigDecimal;
@@ -143,6 +145,9 @@ public class PaymentRepository {
                 .executeUpdate();
         audit(paymentId, null, "PAYMENT_INITIATED", userId,
                 "method=" + method + ", orderId=" + request.orderId() + ", amount=" + amount);
+        startPaymentSaga(paymentId, request.orderId(), "STARTED", "PAYMENT_INITIATED", null, null);
+        enqueuePaymentOutbox("revocart.payments.v1", "PaymentInitiated", paymentId.toString(),
+                Map.of("paymentId", paymentId.toString(), "orderId", request.orderId().toString(), "status", initialStatus));
 
         if ("COD".equals(method)) {
             try {
@@ -156,6 +161,10 @@ public class PaymentRepository {
                         .setParameter(2, paymentId)
                         .executeUpdate();
                 audit(paymentId, null, "PAYMENT_FAILED", userId, "COD order confirmation failed.");
+                updatePaymentSaga(paymentId, request.orderId(), "FAILED", "COD_CONFIRMATION", "COD order confirmation failed.",
+                        "CANCEL".equals(paymentFailureAction) ? "ORDER_CANCEL_ATTEMPTED" : "NONE");
+                enqueuePaymentOutbox("revocart.payments.v1", "PaymentFailed", paymentId.toString(),
+                        Map.of("paymentId", paymentId.toString(), "orderId", request.orderId().toString(), "reason", "COD order confirmation failed."));
                 if ("CANCEL".equals(paymentFailureAction)) {
                     try { orderClient.cancelOrder(request.orderId(), "COD order confirmation failed."); }
                     catch (RuntimeException ignored) { }
@@ -163,6 +172,9 @@ public class PaymentRepository {
                 throw ex;
             }
             audit(paymentId, null, "COD_PAYMENT_CONFIRMED", userId, "Cash on delivery payment initiated.");
+            updatePaymentSaga(paymentId, request.orderId(), "COMPLETED", "COD_CONFIRMED", null, "NONE");
+            enqueuePaymentOutbox("revocart.payments.v1", "PaymentConfirmed", paymentId.toString(),
+                    Map.of("paymentId", paymentId.toString(), "orderId", request.orderId().toString(), "status", "PENDING_COD"));
             return getPurchaseOwn(userId, paymentId);
         }
 
@@ -183,6 +195,9 @@ public class PaymentRepository {
                     .setParameter(3, paymentId)
                     .executeUpdate();
             audit(paymentId, null, "GATEWAY_ORDER_CREATED", userId, "gatewayOrderId=" + gatewayOrderId);
+            updatePaymentSaga(paymentId, request.orderId(), "PROCESSING", "GATEWAY_ORDER_CREATED", null, "NONE");
+            enqueuePaymentOutbox("revocart.payments.v1", "GatewayOrderCreated", paymentId.toString(),
+                    Map.of("paymentId", paymentId.toString(), "orderId", request.orderId().toString(), "gatewayOrderId", gatewayOrderId));
         } catch (RuntimeException ex) {
             em.createNativeQuery("""
                     UPDATE purchase_payments SET status = 'FAILED', failure_reason = ?, completed_at = NOW()
@@ -192,6 +207,10 @@ public class PaymentRepository {
                     .setParameter(2, paymentId)
                     .executeUpdate();
             audit(paymentId, null, "PAYMENT_FAILED", userId, "Gateway order creation failed.");
+            updatePaymentSaga(paymentId, request.orderId(), "FAILED", "GATEWAY_ORDER", "Payment gateway order creation failed.",
+                    "CANCEL".equals(paymentFailureAction) ? "ORDER_CANCEL_ATTEMPTED" : "NONE");
+            enqueuePaymentOutbox("revocart.payments.v1", "PaymentFailed", paymentId.toString(),
+                    Map.of("paymentId", paymentId.toString(), "orderId", request.orderId().toString(), "reason", "Gateway order creation failed."));
             if ("CANCEL".equals(paymentFailureAction)) {
                 try { orderClient.cancelOrder(request.orderId(), "Payment gateway order creation failed."); }
                 catch (RuntimeException ignored) { }
@@ -292,7 +311,11 @@ public class PaymentRepository {
                 .executeUpdate();
         audit(paymentId, null, "PAYMENT_SIGNATURE_VERIFIED", userId,
                 "gatewayPaymentId=" + request.razorpayPaymentId());
-        return confirmVerifiedPayment(paymentId, userId, "Buyer checkout verification");
+        PurchasePaymentResponse confirmed = confirmVerifiedPayment(paymentId, userId, "Buyer checkout verification");
+        updatePaymentSaga(paymentId, payment.orderId(), "COMPLETED", "PAYMENT_CONFIRMED", null, "NONE");
+        enqueuePaymentOutbox("revocart.payments.v1", "PaymentConfirmed", paymentId.toString(),
+                Map.of("paymentId", paymentId.toString(), "orderId", payment.orderId().toString(), "status", "SUCCESS"));
+        return confirmed;
     }
 
     @Transactional
@@ -491,6 +514,9 @@ public class PaymentRepository {
             orderClient.confirmOrderPayment(payment.orderId(), payment.id(), payment.paymentReference(), userId);
         } catch (RuntimeException ex) {
             audit(payment.id(), null, "ORDER_CONFIRMATION_PENDING", userId, note + ": " + ex.getMessage());
+            updatePaymentSaga(payment.id(), payment.orderId(), "FAILED", "ORDER_CONFIRMATION", ex.getMessage(), "NONE");
+            enqueuePaymentOutbox("revocart.payments.v1", "PaymentConfirmationFailed", payment.id().toString(),
+                    Map.of("paymentId", payment.id().toString(), "orderId", payment.orderId().toString(), "reason", String.valueOf(ex.getMessage())));
             throw ex;
         }
         em.createNativeQuery("""
@@ -644,6 +670,74 @@ public class PaymentRepository {
         audit(row.paymentId(), refundId, "REFUND_" + target, actorId,
                 isBlank(request.note()) ? "Refund status updated to " + target : request.note().trim());
         return getRefundById(refundId);
+    }
+
+    private void startPaymentSaga(UUID paymentId, UUID orderId, String status, String step, String failureReason,
+                                 String compensationStatus) {
+        try {
+            em.createNativeQuery("""
+                    INSERT INTO payment_saga (id, payment_id, order_id, status, current_step, failure_reason,
+                                             compensation_status, created_at, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, NOW(), NOW())
+                    """)
+                    .setParameter(1, UUID.randomUUID())
+                    .setParameter(2, paymentId)
+                    .setParameter(3, orderId)
+                    .setParameter(4, status)
+                    .setParameter(5, step)
+                    .setParameter(6, failureReason)
+                    .setParameter(7, compensationStatus)
+                    .executeUpdate();
+        } catch (RuntimeException ignored) {
+        }
+    }
+
+    private void updatePaymentSaga(UUID paymentId, UUID orderId, String status, String step, String failureReason,
+                                   String compensationStatus) {
+        try {
+            em.createNativeQuery("""
+                    UPDATE payment_saga
+                    SET order_id = COALESCE(?, order_id), status = ?, current_step = ?, failure_reason = ?,
+                        compensation_status = ?, updated_at = NOW()
+                    WHERE payment_id = ?
+                    """)
+                    .setParameter(1, orderId)
+                    .setParameter(2, status)
+                    .setParameter(3, step)
+                    .setParameter(4, failureReason)
+                    .setParameter(5, compensationStatus)
+                    .setParameter(6, paymentId)
+                    .executeUpdate();
+        } catch (RuntimeException ignored) {
+        }
+    }
+
+    private void enqueuePaymentOutbox(String topic, String eventType, String aggregateId, Map<String, Object> payload) {
+        try {
+            String correlationId = MDC.get(CorrelationIdFilter.CORRELATION_ID_MDC_KEY);
+            Map<String, Object> envelope = new LinkedHashMap<>();
+            UUID eventId = UUID.randomUUID();
+            envelope.put("eventId", eventId);
+            envelope.put("eventType", eventType);
+            envelope.put("eventVersion", "1.0");
+            envelope.put("occurredAt", java.time.Instant.now().toString());
+            envelope.put("producer", "revocart-payment-service");
+            envelope.put("correlationId", correlationId);
+            envelope.put("aggregateId", aggregateId);
+            envelope.put("traceId", correlationId);
+            envelope.put("payload", payload);
+            em.createNativeQuery("""
+                    INSERT INTO outbox_events (id, aggregate_id, event_type, topic, payload, status, created_at)
+                    VALUES (?, ?, ?, ?, ?, 'PENDING', NOW())
+                    """)
+                    .setParameter(1, eventId)
+                    .setParameter(2, aggregateId == null ? "" : aggregateId)
+                    .setParameter(3, eventType)
+                    .setParameter(4, topic)
+                    .setParameter(5, objectMapper.writeValueAsString(envelope))
+                    .executeUpdate();
+        } catch (RuntimeException ignored) {
+        }
     }
 
     private void markRefundStatus(UUID refundId, String status, String gatewayRefundId, String failureReason) {

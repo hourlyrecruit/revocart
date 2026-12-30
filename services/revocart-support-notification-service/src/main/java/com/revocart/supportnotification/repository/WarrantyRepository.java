@@ -510,14 +510,15 @@ public class WarrantyRepository {
         }
         Long totalClaims = singleLong("SELECT COUNT(*) FROM warranty_claims" + where, params.toArray());
         BigDecimal totalCost = singleBigDecimal("SELECT COALESCE(SUM(cost_amount), 0) FROM warranty_claims" + where, params.toArray());
+        String sharedFilters = where.toString().replaceFirst(" WHERE ", " AND ");
         BigDecimal additionalChargesRecovered = singleBigDecimal("""
                 SELECT COALESCE(SUM(additional_charge_amount), 0) FROM warranty_claims
                 WHERE additional_charge_status = 'PAID'
-                """ + where, params.toArray());
+                """ + sharedFilters, params.toArray());
         BigDecimal refunds = singleBigDecimal("""
                 SELECT COALESCE(SUM(refund_amount), 0) FROM warranty_claims
                 WHERE resolution = 'REFUND' AND status IN ('REFUNDED', 'CLOSED')
-                """ + where, params.toArray());
+                """ + sharedFilters, params.toArray());
         List<Tuple> byResRows = queryTuples("""
                 SELECT COALESCE(resolution, 'PENDING') AS resolution, COUNT(*) AS claim_count,
                        COALESCE(SUM(cost_amount), 0) AS cost_amount, COALESCE(SUM(refund_amount), 0) AS refund_amount

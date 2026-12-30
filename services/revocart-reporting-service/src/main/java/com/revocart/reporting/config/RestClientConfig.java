@@ -1,4 +1,5 @@
 package com.revocart.reporting.config;
+import com.revocart.common.observability.RevocartRestClients;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -23,6 +24,6 @@ public class RestClientConfig {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(connectTimeoutMs);
         factory.setReadTimeout(readTimeoutMs);
-        return RestClient.builder().requestFactory(factory);
+        return RevocartRestClients.builder().requestFactory(factory);
     }
 }

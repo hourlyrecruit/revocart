@@ -165,6 +165,11 @@ public class AdminIdentityServiceImpl implements AdminIdentityService {
                         .distinct()
                         .toList();
         assertDelegationAllowed(adminId, requestedPermissionCodes, request.roles());
+        if (request.roles() != null && request.roles().contains(PublicRole.BUYER)
+                && !requestedPermissionCodes.isEmpty()) {
+            throw new IdentityException(HttpStatus.BAD_REQUEST, "BUYER_PERMISSION_NOT_ALLOWED",
+                    "Buyers cannot be granted admin or staff permissions.");
+        }
 
         UserAccount user = userAccountRepository.findById(targetUserId)
                 .orElseThrow(() -> new IdentityException(HttpStatus.NOT_FOUND, "IDENTITY_USER_NOT_FOUND",

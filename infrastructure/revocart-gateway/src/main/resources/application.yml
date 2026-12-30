@@ -27,7 +27,7 @@ spring:
             - id: identity-service
               uri: ${REVOCART_IDENTITY_URI:lb://revocart-identity-service}
               predicates:
-                - Path=/api/v1/auth/**,/api/v1/users/**,/api/v1/admin/staff-users/**,/api/v1/admin/users/**,/api/v1/admin/customers/**,/api/v1/admin/roles/**,/api/v1/admin/outbox-events/**
+                - Path=/api/v1/auth/**,/api/v1/users/**,/api/v1/admin/staff-users/**,/api/v1/admin/users/**,/api/v1/admin/customers/**,/api/v1/admin/roles/**,/api/v1/admin/permissions,/api/v1/admin/permissions/**,/api/v1/admin/permission-catalogue/**,/api/v1/admin/outbox-events/**
             - id: catalog-search-service
               uri: ${REVOCART_CATALOG_URI:lb://revocart-catalog-search-service}
               predicates:
@@ -163,6 +163,7 @@ springdoc:
   swagger-ui:
     path: /swagger-ui.html
     disable-swagger-default-url: true
+    config-url: /v3/api-docs/ordered-swagger-config
     urls:
       - name: Identity
         url: /v3/api-docs/identity

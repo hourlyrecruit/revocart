@@ -299,6 +299,28 @@ class AuthServiceImplTest {
 
     @Test
     @SuppressWarnings("unchecked")
+    void buyerLoginStripsStaffPermissionsFromToken() {
+        UserAccount user = activeUser();
+        when(userAccountRepository.findByEmailIgnoreCase(user.getEmail())).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches("StrongPassword!123", "stored-hash")).thenReturn(true);
+        Role buyerRole = role(PublicRole.BUYER);
+        UserRole assignment = new UserRole();
+        assignment.setUserId(user.getId());
+        assignment.setRoleId(buyerRole.getId());
+        ReflectionTestUtils.setField(assignment, "role", buyerRole);
+        when(userRoleRepository.findByUserIdWithRole(user.getId())).thenReturn(List.of(assignment));
+        when(permissionGroupService.effectivePermissions(user.getId()))
+                .thenReturn(List.of("IDENTITY_STAFF_CREATE", "ORDER_READ"));
+
+        authService.login(new LoginRequest(user.getEmail(), "StrongPassword!123", null));
+
+        ArgumentCaptor<List<String>> permissionsCaptor = ArgumentCaptor.forClass(List.class);
+        verify(jwtTokenProvider).issueAccessToken(eq(user), anyList(), permissionsCaptor.capture());
+        assertThat(permissionsCaptor.getValue()).isEmpty();
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
     void loginMergesRoleDefaultsWithDirectGrantsWithoutDuplicates() {
         UserAccount user = activeUser();
         when(userAccountRepository.findByEmailIgnoreCase(user.getEmail())).thenReturn(Optional.of(user));

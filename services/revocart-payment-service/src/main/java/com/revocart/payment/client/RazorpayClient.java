@@ -1,4 +1,5 @@
 package com.revocart.payment.client;
+import com.revocart.common.observability.RevocartRestClients;
 
 import com.revocart.payment.config.RazorpayProperties;
 import com.revocart.payment.exception.ApiException;
@@ -35,7 +36,7 @@ public class RazorpayClient {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(properties.getConnectTimeoutMs());
         factory.setReadTimeout(properties.getReadTimeoutMs());
-        this.client = RestClient.builder()
+        this.client = RevocartRestClients.builder()
                 .baseUrl(properties.getBaseUrl())
                 .requestFactory(factory)
                 .build();

@@ -5,6 +5,7 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.revocart.operations.client.PricingInternalClient;
+import com.revocart.operations.dto.request.StoreActionRequest;
 import com.revocart.operations.dto.response.RepairBookingResponse;
 import com.revocart.operations.dto.response.StoreResponse;
 import com.revocart.operations.exception.ApiException;
@@ -132,7 +133,7 @@ public class AdminMarketplaceController {
     @PostMapping("/stores/{id}")
     public ResponseEntity<Map<String, Object>> updateStore(
             @PathVariable UUID id,
-            @RequestBody(required = false) Map<String, Object> body) {
+            @RequestBody(required = false) StoreActionRequest body) {
         boolean active = switch (String.valueOf(action(body))) {
             case "APPROVED" -> true;
             case "REJECTED", "INACTIVE" -> false;
@@ -181,6 +182,14 @@ public class AdminMarketplaceController {
             return null;
         }
         Object value = body.getOrDefault("action", body.get("status"));
+        return value == null ? null : String.valueOf(value);
+    }
+
+    private String action(StoreActionRequest body) {
+        if (body == null) {
+            return null;
+        }
+        Object value = body.action() != null ? body.action() : body.status();
         return value == null ? null : String.valueOf(value);
     }
 

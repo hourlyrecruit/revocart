@@ -244,6 +244,7 @@ services:
       RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
       RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-}
       RAZORPAY_BASE_URL: ${RAZORPAY_BASE_URL:-https://api.razorpay.com/v1}
+      REVOCART_ORDER_URL: http://revocart-order-fulfillment-service:8086
     mem_limit: 384m
     depends_on:
       revocart-eureka:

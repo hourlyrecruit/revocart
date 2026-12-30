@@ -10,6 +10,7 @@ import com.revocart.pricingcheckout.dto.response.CartResponse;
 import com.revocart.pricingcheckout.dto.response.CheckoutPreviewResponse;
 import com.revocart.pricingcheckout.exception.ApiException;
 import com.revocart.pricingcheckout.mapper.CartMapper;
+import com.revocart.pricingcheckout.config.CorrelationIdFilter;
 import com.revocart.pricingcheckout.service.PricingService;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Query;
@@ -17,6 +18,7 @@ import jakarta.persistence.Tuple;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Repository;
+import org.slf4j.MDC;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
 
@@ -226,7 +228,7 @@ public class CartCheckoutRepository {
         return placeOrder(customerId, request, null);
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = ApiException.class)
     public Map<String, Object> placeOrder(UUID customerId, CheckoutRequest request, String idempotencyKey) {
         String key = normalizeIdempotencyKey(idempotencyKey);
         UUID idempotencyRowId = null;
@@ -269,6 +271,9 @@ public class CartCheckoutRepository {
                     .setParameter(4, requestHash)
                     .executeUpdate();
         }
+
+        UUID sagaId = UUID.randomUUID();
+        startCheckoutSaga(sagaId, customerId, null, null, "STARTED", "VALIDATE_CART", null, null);
 
         UUID cartId = findCartId(customerId);
         if (cartId == null) {
@@ -314,6 +319,9 @@ public class CartCheckoutRepository {
             priced = pricingService.price(lineInputs(items), finalRequest.couponCode(), customerId, mode,
                     state, city, pincode);
         } catch (RuntimeException ex) {
+            updateCheckoutSaga(sagaId, null, null, "FAILED", "PRICE", ex.getMessage(), "NONE");
+            enqueueCheckoutOutbox("revocart.checkout.v1", "CheckoutFailed", "checkout",
+                    Map.of("status", "FAILED", "reason", String.valueOf(ex.getMessage())));
             markIdempotencyFailed(idempotencyRowId);
             throw ex;
         }
@@ -346,9 +354,14 @@ public class CartCheckoutRepository {
             inventoryClient.reserve(reservationRequest);
         } catch (RuntimeException ex) {
             pricingService.cancelCoupon(reservationReference);
+            updateCheckoutSaga(sagaId, null, reservationReference, "FAILED", "RESERVE_INVENTORY", ex.getMessage(), "COUPON_CANCELLED");
+            enqueueCheckoutOutbox("revocart.checkout.v1", "CheckoutFailed", reservationReference,
+                    Map.of("reservationReference", reservationReference, "status", "FAILED", "reason", String.valueOf(ex.getMessage())));
             markIdempotencyFailed(idempotencyRowId);
             throw ex;
         }
+
+        updateCheckoutSaga(sagaId, null, reservationReference, "IN_PROGRESS", "CREATE_ORDER", null, null);
 
         Map<String, Object> orderRequest = new LinkedHashMap<>();
         orderRequest.put("userId", customerId.toString());
@@ -402,13 +415,21 @@ public class CartCheckoutRepository {
             } catch (RuntimeException ignored) {
             }
             pricingService.cancelCoupon(reservationReference);
+            updateCheckoutSaga(sagaId, null, reservationReference, "FAILED", "CREATE_ORDER", ex.getMessage(), "INVENTORY_RELEASED_AND_COUPON_CANCELLED");
+            enqueueCheckoutOutbox("revocart.checkout.v1", "CheckoutFailed", reservationReference,
+                    Map.of("reservationReference", reservationReference, "status", "FAILED", "reason", String.valueOf(ex.getMessage())));
             markIdempotencyFailed(idempotencyRowId);
             throw ex;
         }
         UUID orderId = parseUuid(order.get("id"));
+        updateCheckoutSaga(sagaId, orderId, reservationReference, "IN_PROGRESS", "CONFIRM_COUPON", null, null);
         pricingService.confirmCoupon(reservationReference, orderId);
         em.createNativeQuery("DELETE FROM cart_items WHERE cart_id = ?").setParameter(1, cartId).executeUpdate();
         touchCart(cartId);
+        updateCheckoutSaga(sagaId, orderId, reservationReference, "COMPLETED", "COMPLETED", null, "NONE");
+        enqueueCheckoutOutbox("revocart.checkout.v1", "CheckoutCompleted", String.valueOf(orderId),
+                Map.of("orderId", String.valueOf(orderId), "reservationReference", reservationReference, "status", "COMPLETED"));
+
         if (idempotencyRowId != null) {
             em.createNativeQuery("""
                     UPDATE checkout_idempotency SET status = 'COMPLETED', order_id = ?, response_payload = ?,
@@ -420,6 +441,76 @@ public class CartCheckoutRepository {
                     .executeUpdate();
         }
         return order;
+    }
+
+    private void startCheckoutSaga(UUID sagaId, UUID userId, UUID orderId, String reservationReference,
+                                   String status, String step, String failureReason, String compensationStatus) {
+        try {
+            em.createNativeQuery("""
+                    INSERT INTO checkout_saga (id, user_id, order_id, reservation_reference, status, current_step,
+                                               failure_reason, compensation_status, created_at, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())
+                    """)
+                    .setParameter(1, sagaId)
+                    .setParameter(2, userId)
+                    .setParameter(3, orderId)
+                    .setParameter(4, reservationReference)
+                    .setParameter(5, status)
+                    .setParameter(6, step)
+                    .setParameter(7, failureReason)
+                    .setParameter(8, compensationStatus)
+                    .executeUpdate();
+        } catch (RuntimeException ignored) {
+        }
+    }
+
+    private void updateCheckoutSaga(UUID sagaId, UUID orderId, String reservationReference, String status,
+                                    String step, String failureReason, String compensationStatus) {
+        try {
+            em.createNativeQuery("""
+                    UPDATE checkout_saga
+                    SET order_id = COALESCE(?, order_id), reservation_reference = COALESCE(?, reservation_reference),
+                        status = ?, current_step = ?, failure_reason = ?, compensation_status = ?, updated_at = NOW()
+                    WHERE id = ?
+                    """)
+                    .setParameter(1, orderId)
+                    .setParameter(2, reservationReference)
+                    .setParameter(3, status)
+                    .setParameter(4, step)
+                    .setParameter(5, failureReason)
+                    .setParameter(6, compensationStatus)
+                    .setParameter(7, sagaId)
+                    .executeUpdate();
+        } catch (RuntimeException ignored) {
+        }
+    }
+
+    private void enqueueCheckoutOutbox(String topic, String eventType, String aggregateId, Map<String, Object> payload) {
+        try {
+            String correlationId = MDC.get(CorrelationIdFilter.CORRELATION_ID_MDC_KEY);
+            Map<String, Object> envelope = new LinkedHashMap<>();
+            UUID eventId = UUID.randomUUID();
+            envelope.put("eventId", eventId);
+            envelope.put("eventType", eventType);
+            envelope.put("eventVersion", "1.0");
+            envelope.put("occurredAt", java.time.Instant.now().toString());
+            envelope.put("producer", "revocart-pricing-checkout-service");
+            envelope.put("correlationId", correlationId);
+            envelope.put("aggregateId", aggregateId);
+            envelope.put("traceId", correlationId);
+            envelope.put("payload", payload);
+            em.createNativeQuery("""
+                    INSERT INTO outbox_events (id, aggregate_id, event_type, topic, payload, status, created_at)
+                    VALUES (?, ?, ?, ?, ?, 'PENDING', NOW())
+                    """)
+                    .setParameter(1, eventId)
+                    .setParameter(2, aggregateId == null ? "" : aggregateId)
+                    .setParameter(3, eventType)
+                    .setParameter(4, topic)
+                    .setParameter(5, objectMapper.writeValueAsString(envelope))
+                    .executeUpdate();
+        } catch (RuntimeException ignored) {
+        }
     }
 
     private void markIdempotencyFailed(UUID id) {

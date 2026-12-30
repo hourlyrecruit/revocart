@@ -23,7 +23,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@WebMvcTest(controllers = SupportController.class)
+@WebMvcTest(controllers = {SupportController.class, AdminSupportController.class})
 @Import(SecurityConfig.class)
 class SupportApiSecurityTest {
 
@@ -51,6 +51,32 @@ class SupportApiSecurityTest {
         mockMvc.perform(get("/api/v1/support/tickets")
                         .with(jwt().jwt(builder -> builder.subject(buyerId.toString()).claim("roles", List.of("BUYER")))
                                 .authorities(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_BUYER"))))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void buyerWithSupportEscalateAuthorityCannotListAdminSupportTickets() throws Exception {
+        UUID buyerId = UUID.randomUUID();
+
+        mockMvc.perform(get("/api/v1/admin/support/tickets")
+                        .with(jwt().jwt(builder -> builder.subject(buyerId.toString()).claim("roles", List.of("BUYER")))
+                                .authorities(
+                                        new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_BUYER"),
+                                        new org.springframework.security.core.authority.SimpleGrantedAuthority("SUPPORT_ESCALATE"))))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void adminWithSupportEscalateAuthorityCanListAdminSupportTickets() throws Exception {
+        UUID adminId = UUID.randomUUID();
+        when(supportService.listAdmin(any(), any(), anyInt(), anyInt()))
+                .thenReturn(new PageResponse<>(List.of(), 0, 20, 0, 0, true, true));
+
+        mockMvc.perform(get("/api/v1/admin/support/tickets")
+                        .with(jwt().jwt(builder -> builder.subject(adminId.toString()).claim("roles", List.of("ADMIN")))
+                                .authorities(
+                                        new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_ADMIN"),
+                                        new org.springframework.security.core.authority.SimpleGrantedAuthority("SUPPORT_ESCALATE"))))
                 .andExpect(status().isOk());
     }
 }

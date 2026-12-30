@@ -178,6 +178,7 @@ public class NotificationDeliveryRepository {
     }
 
     @Scheduled(fixedDelayString = "${revocart.notifications.retry-scan-ms:60000}")
+    @Transactional
     public void retryDueDeliveries() {
         List<Tuple> rows = queryTuples("""
                 SELECT id FROM notification_deliveries

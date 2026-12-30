@@ -13,6 +13,7 @@ import com.revocart.supportnotification.dto.response.PolicyResponse;
 import com.revocart.supportnotification.repository.WarrantyRepository;
 import com.revocart.supportnotification.service.WarrantyService;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Map;
@@ -123,6 +124,7 @@ public class WarrantyServiceImpl implements WarrantyService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public Map<String, Object> report(String from, String to) {
         return repository.report(from, to);
     }

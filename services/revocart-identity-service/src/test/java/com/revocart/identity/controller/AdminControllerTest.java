@@ -139,6 +139,25 @@ class AdminControllerTest {
     }
 
     @Test
+    void assigningPermissionGroupToBuyerReturns400() throws Exception {
+        UUID adminId = UUID.randomUUID();
+        UUID buyerId = UUID.randomUUID();
+        UUID groupId = UUID.randomUUID();
+        org.mockito.Mockito.doThrow(new com.revocart.identity.exception.IdentityException(
+                        org.springframework.http.HttpStatus.BAD_REQUEST,
+                        "BUYER_PERMISSION_NOT_ALLOWED",
+                        "Buyers cannot be granted permission groups."))
+                .when(permissionGroupService).assignGroupToUser(buyerId, groupId, adminId);
+
+        mockMvc.perform(post("/api/v1/admin/users/{userId}/permission-groups/{groupId}", buyerId, groupId)
+                        .with(adminToken(adminId, "IDENTITY_PERM_MANAGE")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("BUYER_PERMISSION_NOT_ALLOWED"));
+
+        verify(permissionGroupService).assignGroupToUser(buyerId, groupId, adminId);
+    }
+
+    @Test
     void rolePermissionsAreReadableWithRoleReadPermission() throws Exception {
         when(rolePermissionService.getPermissions(PublicRole.ADMIN)).thenReturn(new RolePermissionsResponse(
                 PublicRole.ADMIN, List.of("IDENTITY_STAFF_CREATE", "IDENTITY_ROLE_PERM_READ")));

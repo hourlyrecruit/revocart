@@ -1,4 +1,5 @@
 package com.revocart.pricingcheckout.client;
+import com.revocart.common.observability.RevocartRestClients;
 
 import com.revocart.pricingcheckout.exception.ApiException;
 import org.springframework.beans.factory.annotation.Value;
@@ -20,7 +21,7 @@ public class CatalogInternalClient {
     public CatalogInternalClient(
             @Value("${revocart.services.catalog-url:http://localhost:8083}") String baseUrl,
             @Value("${revocart.internal.token:revocart-local-internal-token}") String internalToken) {
-        this.client = RestClient.builder()
+        this.client = RevocartRestClients.builder()
                 .baseUrl(baseUrl)
                 .defaultHeader("X-Internal-Token", internalToken)
                 .build();

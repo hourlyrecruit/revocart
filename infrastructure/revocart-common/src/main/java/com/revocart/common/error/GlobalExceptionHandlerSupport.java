@@ -1,6 +1,7 @@
 package com.revocart.common.error;
 
 import jakarta.servlet.http.HttpServletRequest;
+import org.slf4j.MDC;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -18,7 +19,14 @@ import java.util.UUID;
 public abstract class GlobalExceptionHandlerSupport {
 
     protected String traceId(HttpServletRequest request) {
-        String header = request.getHeader("X-Trace-Id");
+        String correlationId = MDC.get("correlationId");
+        if (correlationId != null && !correlationId.isBlank()) {
+            return correlationId;
+        }
+        String header = request.getHeader("X-Correlation-Id");
+        if (header == null || header.isBlank()) {
+            header = request.getHeader("X-Trace-Id");
+        }
         return (header == null || header.isBlank()) ? UUID.randomUUID().toString() : header;
     }
 

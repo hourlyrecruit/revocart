@@ -129,7 +129,7 @@ public class WarrantyController {
             @ApiResponse(responseCode = "401", description = "UNAUTHORIZED.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "403", description = "FORBIDDEN; needs a support authority.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
-    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
+    @PreAuthorize("hasRole('ADMIN') and hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @Operation(summary = "List policies", description = "PURPOSE: Lists warranty policies. WHAT: Filters by category. WHEN: When staff reviews warranty policies. AUTHORIZATION: Bearer token with a support authority.")
     @GetMapping("/api/v1/admin/warranty/policies")
     public ResponseEntity<List<com.revocart.supportnotification.dto.response.PolicyResponse>> listPolicies(
@@ -143,7 +143,7 @@ public class WarrantyController {
             @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED or INVALID_DATE.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "403", description = "FORBIDDEN; needs a support authority.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
-    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
+    @PreAuthorize("hasRole('ADMIN') and hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @Operation(summary = "Create policy", description = "PURPOSE: Creates a warranty policy. WHAT: Validates and stores the policy. WHEN: When staff adds a warranty policy. AUTHORIZATION: Bearer token with a support authority.")
     @PostMapping("/api/v1/admin/warranty/policies")
     public ResponseEntity<com.revocart.supportnotification.dto.response.PolicyResponse> createPolicy(
@@ -159,7 +159,7 @@ public class WarrantyController {
             @ApiResponse(responseCode = "403", description = "FORBIDDEN; needs a support authority.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "404", description = "WARRANTY_POLICY_NOT_FOUND.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
-    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
+    @PreAuthorize("hasRole('ADMIN') and hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @Operation(summary = "Set policy active", description = "PURPOSE: Activates or deactivates a warranty policy. WHAT: Updates the active flag. WHEN: When staff enables or disables a policy. AUTHORIZATION: Bearer token with a support authority.")
     @PostMapping("/api/v1/admin/warranty/policies/{id}/active")
     public ResponseEntity<com.revocart.supportnotification.dto.response.PolicyResponse> setPolicyActive(
@@ -175,7 +175,7 @@ public class WarrantyController {
             @ApiResponse(responseCode = "200", description = "Warranty claims returned."),
             @ApiResponse(responseCode = "403", description = "FORBIDDEN; needs a support authority.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
-    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
+    @PreAuthorize("hasRole('ADMIN') and hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @Operation(summary = "List admin claims", description = "PURPOSE: Lists warranty claims for staff. WHAT: Filters by status. WHEN: When staff reviews warranty claims. AUTHORIZATION: Bearer token with a support authority.")
     @GetMapping("/api/v1/admin/warranty/claims")
     public ResponseEntity<Map<String, Object>> listAdminClaims(
@@ -191,7 +191,7 @@ public class WarrantyController {
             @ApiResponse(responseCode = "403", description = "FORBIDDEN; needs a support authority.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "404", description = "WARRANTY_CLAIM_NOT_FOUND.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
-    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
+    @PreAuthorize("hasRole('ADMIN') and hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @Operation(summary = "Get admin claim", description = "PURPOSE: Gets one warranty claim for staff. WHAT: Loads full claim details. WHEN: When staff opens a claim. AUTHORIZATION: Bearer token with a support authority.")
     @GetMapping("/api/v1/admin/warranty/claims/{id}")
     public ResponseEntity<com.revocart.supportnotification.dto.response.ClaimDetail> getAdminClaim(@PathVariable UUID id) {
@@ -205,7 +205,7 @@ public class WarrantyController {
             @ApiResponse(responseCode = "404", description = "WARRANTY_CLAIM_NOT_FOUND.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "409", description = "INVALID_CLAIM_TRANSITION.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
-    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
+    @PreAuthorize("hasRole('ADMIN') and hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @Operation(summary = "Schedule appointment", description = "PURPOSE: Schedules a warranty appointment. WHAT: Validates and stores the appointment. WHEN: When staff arranges a claim visit. AUTHORIZATION: Bearer token with a support authority.")
     @PostMapping("/api/v1/admin/warranty/claims/{id}/appointments")
     public ResponseEntity<com.revocart.supportnotification.dto.response.ClaimDetail> scheduleAppointment(
@@ -222,7 +222,7 @@ public class WarrantyController {
             @ApiResponse(responseCode = "404", description = "WARRANTY_CLAIM_NOT_FOUND.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "409", description = "INVALID_CLAIM_TRANSITION.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
-    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
+    @PreAuthorize("hasRole('ADMIN') and hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @Operation(summary = "Record inspection", description = "PURPOSE: Records a warranty inspection. WHAT: Validates and stores inspection results. WHEN: When staff inspects a claimed device. AUTHORIZATION: Bearer token with a support authority.")
     @PostMapping("/api/v1/admin/warranty/claims/{id}/inspection")
     public ResponseEntity<com.revocart.supportnotification.dto.response.ClaimDetail> recordInspection(
@@ -239,7 +239,7 @@ public class WarrantyController {
             @ApiResponse(responseCode = "404", description = "WARRANTY_CLAIM_NOT_FOUND.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "409", description = "INVALID_CLAIM_TRANSITION or INSPECTION_REQUIRED.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
-    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
+    @PreAuthorize("hasRole('ADMIN') and hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @Operation(summary = "Resolve", description = "PURPOSE: Resolves a warranty claim. WHAT: Validates and stores the resolution. WHEN: When staff finishes a claim. AUTHORIZATION: Bearer token with a support authority.")
     @PostMapping("/api/v1/admin/warranty/claims/{id}/resolution")
     public ResponseEntity<com.revocart.supportnotification.dto.response.ClaimDetail> resolve(
@@ -256,7 +256,7 @@ public class WarrantyController {
             @ApiResponse(responseCode = "404", description = "WARRANTY_CLAIM_NOT_FOUND.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "409", description = "ADDITIONAL_CHARGE_NOT_REQUIRED or ADDITIONAL_CHARGE_NOT_ALLOWED.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
-    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
+    @PreAuthorize("hasRole('ADMIN') and hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @Operation(summary = "Update additional charge", description = "PURPOSE: Updates a claim additional charge. WHAT: Sets the charge status. WHEN: When staff manages extra claim charges. AUTHORIZATION: Bearer token with a support authority.")
     @PostMapping("/api/v1/admin/warranty/claims/{id}/additional-charge")
     public ResponseEntity<com.revocart.supportnotification.dto.response.ClaimDetail> updateAdditionalCharge(
@@ -275,7 +275,7 @@ public class WarrantyController {
             @ApiResponse(responseCode = "502", description = "REFUND_SERVICE_ERROR.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "503", description = "PAYMENT_SERVICE_UNAVAILABLE.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
-    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
+    @PreAuthorize("hasRole('ADMIN') and hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @Operation(summary = "Process refund", description = "PURPOSE: Processes a warranty refund. WHAT: Creates a refund through the payment service and updates the claim. WHEN: When staff refunds a warranty claim. AUTHORIZATION: Bearer token with a support authority.")
     @PostMapping("/api/v1/admin/warranty/claims/{id}/refund")
     public ResponseEntity<com.revocart.supportnotification.dto.response.ClaimDetail> processRefund(
@@ -291,7 +291,7 @@ public class WarrantyController {
             @ApiResponse(responseCode = "404", description = "WARRANTY_CLAIM_NOT_FOUND.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "409", description = "ADDITIONAL_CHARGE_NOT_ALLOWED.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
-    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
+    @PreAuthorize("hasRole('ADMIN') and hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @Operation(summary = "Record cost", description = "PURPOSE: Records a claim cost. WHAT: Validates and stores cost details. WHEN: When staff records warranty repair costs. AUTHORIZATION: Bearer token with a support authority.")
     @PostMapping("/api/v1/admin/warranty/claims/{id}/cost")
     public ResponseEntity<com.revocart.supportnotification.dto.response.ClaimDetail> recordCost(
@@ -307,7 +307,7 @@ public class WarrantyController {
             @ApiResponse(responseCode = "404", description = "WARRANTY_CLAIM_NOT_FOUND.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "409", description = "CLAIM_NOT_CLOSABLE.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
-    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
+    @PreAuthorize("hasRole('ADMIN') and hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @Operation(summary = "Close", description = "PURPOSE: Closes a warranty claim. WHAT: Moves the claim to closed state. WHEN: When staff closes a completed claim. AUTHORIZATION: Bearer token with a support authority.")
     @PostMapping("/api/v1/admin/warranty/claims/{id}/close")
     public ResponseEntity<com.revocart.supportnotification.dto.response.ClaimDetail> close(
@@ -322,7 +322,7 @@ public class WarrantyController {
             @ApiResponse(responseCode = "400", description = "INVALID_DATE.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "403", description = "FORBIDDEN; needs a support authority.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
-    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
+    @PreAuthorize("hasRole('ADMIN') and hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @Operation(summary = "Report", description = "PURPOSE: Builds a warranty report. WHAT: Aggregates claims by date range. WHEN: When staff reviews warranty metrics. AUTHORIZATION: Bearer token with a support authority.")
     @GetMapping("/api/v1/admin/warranty/reports")
     public ResponseEntity<Map<String, Object>> report(

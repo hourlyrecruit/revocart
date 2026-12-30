@@ -253,4 +253,89 @@ class CodPaymentIntegrationTest {
                 "SELECT COUNT(*) FROM purchase_payments WHERE user_id = ? AND idempotency_key = ?",
                 Integer.class, userId, key)).isEqualTo(2);
     }
+
+    @Test
+    void invalidOrderIdIsRejectedWhenOrderServiceReturnsNotFound() {
+        UUID userId = UUID.randomUUID();
+        UUID orderId = UUID.randomUUID();
+        when(orderClient.getOrder(orderId)).thenThrow(new ApiException(HttpStatus.NOT_FOUND, "ORDER_NOT_FOUND",
+                "Order was not found."));
+
+        assertThatThrownBy(() -> paymentService.createPurchasePayment(userId,
+                new CreatePaymentRequest(orderId, "COD"), "pay-key-" + UUID.randomUUID().toString().substring(0, 8)))
+                .isInstanceOf(ApiException.class)
+                .extracting(ex -> ((ApiException) ex).getCode())
+                .isEqualTo("ORDER_NOT_FOUND");
+        verify(orderClient, times(1)).getOrder(orderId);
+        verify(orderClient, times(0)).confirmOrderPayment(any(), any(), any(), any());
+    }
+
+    @Test
+    void orderNotEligibleForCodIsRejected() {
+        UUID userId = UUID.randomUUID();
+        UUID orderId = UUID.randomUUID();
+        when(orderClient.getOrder(orderId)).thenReturn(Map.of(
+                "id", orderId.toString(),
+                "orderNumber", "RC-ORD-TEST-NOT-PAYABLE",
+                "userId", userId.toString(),
+                "status", "CONFIRMED",
+                "total", new BigDecimal("2360.00"),
+                "currency", "INR"));
+
+        assertThatThrownBy(() -> paymentService.createPurchasePayment(userId,
+                new CreatePaymentRequest(orderId, "COD"), "pay-key-" + UUID.randomUUID().toString().substring(0, 8)))
+                .isInstanceOf(ApiException.class)
+                .extracting(ex -> ((ApiException) ex).getCode())
+                .isEqualTo("ORDER_NOT_PAYABLE");
+        verify(orderClient, times(0)).confirmOrderPayment(any(), any(), any(), any());
+    }
+
+    @Test
+    void orderServiceUnavailableOrTimeoutPropagatesUnavailableError() {
+        // OrderInternalClient converts both connection failures and read timeouts to this exception.
+        UUID userId = UUID.randomUUID();
+        UUID orderId = UUID.randomUUID();
+        when(orderClient.getOrder(orderId)).thenThrow(new ApiException(HttpStatus.SERVICE_UNAVAILABLE,
+                "ORDER_SERVICE_UNAVAILABLE", "Order service is currently unavailable."));
+
+        assertThatThrownBy(() -> paymentService.createPurchasePayment(userId,
+                new CreatePaymentRequest(orderId, "COD"), "pay-key-" + UUID.randomUUID().toString().substring(0, 8)))
+                .isInstanceOf(ApiException.class)
+                .extracting(ex -> ((ApiException) ex).getCode())
+                .isEqualTo("ORDER_SERVICE_UNAVAILABLE");
+    }
+
+    @Test
+    void orderServiceDownstreamErrorPropagatesServiceError() {
+        UUID userId = UUID.randomUUID();
+        UUID orderId = UUID.randomUUID();
+        when(orderClient.getOrder(orderId)).thenThrow(new ApiException(HttpStatus.BAD_GATEWAY,
+                "ORDER_SERVICE_ERROR", "Unable to load order details."));
+
+        assertThatThrownBy(() -> paymentService.createPurchasePayment(userId,
+                new CreatePaymentRequest(orderId, "COD"), "pay-key-" + UUID.randomUUID().toString().substring(0, 8)))
+                .isInstanceOf(ApiException.class)
+                .extracting(ex -> ((ApiException) ex).getCode())
+                .isEqualTo("ORDER_SERVICE_ERROR");
+    }
+
+    @Test
+    void duplicateIdempotencyKeyForDifferentOrderIsRejected() {
+        UUID userId = UUID.randomUUID();
+        UUID firstOrderId = UUID.randomUUID();
+        UUID secondOrderId = UUID.randomUUID();
+        stubOrder(firstOrderId, userId, "RC-ORD-TEST-COD-DUP-1");
+        String key = "pay-key-" + UUID.randomUUID().toString().substring(0, 8);
+
+        paymentService.createPurchasePayment(userId, new CreatePaymentRequest(firstOrderId, "COD"), key);
+
+        stubOrder(secondOrderId, userId, "RC-ORD-TEST-COD-DUP-2");
+        assertThatThrownBy(() -> paymentService.createPurchasePayment(userId,
+                new CreatePaymentRequest(secondOrderId, "COD"), key))
+                .isInstanceOf(ApiException.class)
+                .extracting(ex -> ((ApiException) ex).getCode())
+                .isEqualTo("IDEMPOTENCY_KEY_REUSED");
+        verify(orderClient, times(1)).confirmOrderPayment(any(), any(), any(), any());
+    }
 }
+

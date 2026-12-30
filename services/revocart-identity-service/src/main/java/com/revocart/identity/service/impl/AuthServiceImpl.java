@@ -51,11 +51,14 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 
 @Service
 public class AuthServiceImpl implements AuthService {
+
+    private static final Set<String> BUYER_ALLOWED_PERMISSIONS = Set.of();
 
     private final UserAccountRepository userAccountRepository;
     private final RoleRepository roleRepository;
@@ -450,6 +453,15 @@ public class AuthServiceImpl implements AuthService {
                 .distinct()
                 .sorted()
                 .toList();
+
+        // Buyers must never hold admin or staff permissions, even if stale grants exist in the database.
+        boolean buyerAccount = roles.contains(PublicRole.BUYER.name()) && !roles.contains(PublicRole.ADMIN.name());
+        if (buyerAccount) {
+            permissions = permissions.stream()
+                    .filter(BUYER_ALLOWED_PERMISSIONS::contains)
+                    .sorted()
+                    .toList();
+        }
 
         String accessToken = jwtTokenProvider.issueAccessToken(user, roles, permissions);
         String rawRefreshToken = TokenHashUtil.generateOpaqueToken();

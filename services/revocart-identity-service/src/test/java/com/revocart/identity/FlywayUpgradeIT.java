@@ -50,8 +50,8 @@ class FlywayUpgradeIT {
         assertThat(count("test", "SELECT COUNT(*) FROM permissions")).isEqualTo(permissionsBefore + 4);
         assertThat(count("test", "SELECT COUNT(*) FROM user_accounts")).isEqualTo(usersBefore);
         assertThat(count("test", "SELECT COUNT(*) FROM user_roles")).isEqualTo(userRolesBefore);
-        assertThat(count("test", "SELECT COUNT(*) FROM user_permissions")).isEqualTo(userPermissionsBefore);
-        assertThat(count("test", "SELECT COUNT(*) FROM role_permissions")).isEqualTo(rolePermissionsBefore + 41);
+        assertThat(count("test", "SELECT COUNT(*) FROM user_permissions")).isZero();
+        assertThat(count("test", "SELECT COUNT(*) FROM role_permissions")).isEqualTo(42);
 
         assertThat(count("test",
                 "SELECT COUNT(*) FROM permissions WHERE code = 'IDENTITY_ROLE_PERM_READ'")).isEqualTo(1);
@@ -103,7 +103,7 @@ class FlywayUpgradeIT {
                 "WORKFORCE_SCHEDULE"
         );
 
-        assertThat(rolePermissions("BUYER")).containsExactly("ORDER_READ");
+        assertThat(rolePermissions("BUYER")).isEmpty();
         assertThat(count("test", "SELECT COUNT(*) FROM roles WHERE code = 'PARTNER'")).isZero();
         assertThat(count("test", """
                 SELECT COUNT(*)
@@ -127,6 +127,50 @@ class FlywayUpgradeIT {
                 "INSERT INTO role_permissions (role_id, permission_id) VALUES (?, ?)",
                 UUID.randomUUID(), UUID.randomUUID()))
                 .isInstanceOf(java.sql.SQLException.class);
+    }
+
+    @Test
+    void buyerRoleGroupAndDirectGrantsAreRemovedByRestrictionMigrations() throws Exception {
+        execute("test", "CREATE DATABASE buyer_restrictions");
+        String database = "buyer_restrictions";
+        migrate(database, "14");
+
+        UUID buyerId = UUID.randomUUID();
+        UUID groupId = UUID.randomUUID();
+        execute(database, """
+                INSERT INTO user_accounts
+                    (id, email, password_hash, full_name, account_status, is_internal_staff, token_version)
+                VALUES (?, 'restricted-buyer@example.com', 'stored-hash', 'Restricted Buyer', 'ACTIVE', false, 0)
+                """, buyerId);
+        execute(database, "INSERT INTO user_roles (user_id, role_id) "
+                + "SELECT ?, id FROM roles WHERE code = 'BUYER'", buyerId);
+        execute(database, """
+                INSERT INTO role_permissions (role_id, permission_id)
+                SELECT r.id, p.id FROM roles r, permissions p
+                WHERE r.code = 'BUYER' AND p.code = 'SUPPORT_ESCALATE'
+                """);
+        execute(database, """
+                INSERT INTO user_permissions (id, user_id, permission_id)
+                SELECT ?, ?, p.id FROM permissions p WHERE p.code = 'SUPPORT_ESCALATE'
+                """, UUID.randomUUID(), buyerId);
+        execute(database, """
+                INSERT INTO permission_groups (id, code, name, description)
+                VALUES (?, 'IT_BUYER_GROUP', 'IT Buyer Group', 'test group')
+                """, groupId);
+        execute(database, """
+                INSERT INTO group_permissions (group_id, permission_id)
+                SELECT ?, p.id FROM permissions p WHERE p.code = 'SUPPORT_ESCALATE'
+                """, groupId);
+        execute(database, "INSERT INTO user_permission_groups (user_id, group_id) VALUES (?, ?)",
+                buyerId, groupId);
+
+        migrate(database, null);
+
+        assertThat(count(database, "SELECT COUNT(*) FROM role_permissions rp "
+                + "JOIN roles r ON r.id = rp.role_id WHERE r.code = 'BUYER'")).isZero();
+        assertThat(count(database, "SELECT COUNT(*) FROM user_permissions WHERE user_id = '" + buyerId + "'")).isZero();
+        assertThat(count(database, "SELECT COUNT(*) FROM user_permission_groups WHERE user_id = '" + buyerId + "'")).isZero();
+        assertThat(count(database, "SELECT token_version FROM user_accounts WHERE id = '" + buyerId + "'")).isGreaterThan(0);
     }
 
     @Test

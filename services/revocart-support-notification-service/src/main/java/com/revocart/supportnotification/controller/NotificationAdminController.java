@@ -78,7 +78,7 @@ public class NotificationAdminController {
             @ApiResponse(responseCode = "401", description = "UNAUTHORIZED.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "403", description = "FORBIDDEN; needs a support authority.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
-    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
+    @PreAuthorize("hasRole('ADMIN') and hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @Operation(summary = "List templates", description = "PURPOSE: Lists notification templates. WHAT: Returns all templates. WHEN: When staff reviews notification templates. AUTHORIZATION: Bearer token with a support authority.")
     @GetMapping("/admin/notifications/templates")
     public ResponseEntity<List<com.revocart.supportnotification.dto.response.TemplateResponse>> listTemplates() {
@@ -92,7 +92,7 @@ public class NotificationAdminController {
             @ApiResponse(responseCode = "403", description = "FORBIDDEN; needs a support authority.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "409", description = "TEMPLATE_EXISTS.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
-    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
+    @PreAuthorize("hasRole('ADMIN') and hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @Operation(summary = "Create template", description = "PURPOSE: Creates a notification template. WHAT: Validates and stores the template. WHEN: When staff adds a template. AUTHORIZATION: Bearer token with a support authority.")
     @PostMapping("/admin/notifications/templates")
     public ResponseEntity<com.revocart.supportnotification.dto.response.TemplateResponse> createTemplate(
@@ -108,7 +108,7 @@ public class NotificationAdminController {
             @ApiResponse(responseCode = "403", description = "FORBIDDEN; needs a support authority.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "404", description = "TEMPLATE_NOT_FOUND.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
-    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
+    @PreAuthorize("hasRole('ADMIN') and hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @Operation(summary = "Get template", description = "PURPOSE: Gets one notification template. WHAT: Loads the template by ID. WHEN: When staff views a template. AUTHORIZATION: Bearer token with a support authority.")
     @GetMapping("/admin/notifications/templates/{id}")
     public ResponseEntity<com.revocart.supportnotification.dto.response.TemplateResponse> getTemplate(@PathVariable UUID id) {
@@ -122,7 +122,7 @@ public class NotificationAdminController {
             @ApiResponse(responseCode = "403", description = "FORBIDDEN; needs a support authority.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "404", description = "TEMPLATE_NOT_FOUND.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
-    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
+    @PreAuthorize("hasRole('ADMIN') and hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @Operation(summary = "Update template", description = "PURPOSE: Updates a notification template. WHAT: Validates and saves the new template version. WHEN: When staff edits a template. AUTHORIZATION: Bearer token with a support authority.")
     @PutMapping("/admin/notifications/templates/{id}")
     public ResponseEntity<com.revocart.supportnotification.dto.response.TemplateResponse> updateTemplate(
@@ -139,7 +139,7 @@ public class NotificationAdminController {
             @ApiResponse(responseCode = "403", description = "FORBIDDEN; needs a support authority.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "404", description = "TEMPLATE_NOT_FOUND.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
-    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
+    @PreAuthorize("hasRole('ADMIN') and hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @Operation(summary = "Set active", description = "PURPOSE: Activates or deactivates a template. WHAT: Updates the active flag and optional note. WHEN: When staff enables or disables a template. AUTHORIZATION: Bearer token with a support authority.")
     @PatchMapping("/admin/notifications/templates/{id}/active")
     public ResponseEntity<com.revocart.supportnotification.dto.response.TemplateResponse> setActive(
@@ -157,7 +157,7 @@ public class NotificationAdminController {
             @ApiResponse(responseCode = "403", description = "FORBIDDEN; needs a support authority.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "404", description = "TEMPLATE_NOT_FOUND.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
-    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
+    @PreAuthorize("hasRole('ADMIN') and hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @Operation(summary = "List template versions", description = "PURPOSE: Lists template versions. WHAT: Returns the version history for a template. WHEN: When staff reviews template changes. AUTHORIZATION: Bearer token with a support authority.")
     @GetMapping("/admin/notifications/templates/{id}/versions")
     public ResponseEntity<List<Map<String, Object>>> versions(@PathVariable UUID id) {
@@ -170,7 +170,7 @@ public class NotificationAdminController {
             @ApiResponse(responseCode = "403", description = "FORBIDDEN; needs a support authority.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "404", description = "TEMPLATE_NOT_FOUND.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
-    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
+    @PreAuthorize("hasRole('ADMIN') and hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @Operation(summary = "Template audit", description = "PURPOSE: Gets the template audit trail. WHAT: Returns template audit entries. WHEN: When staff audits template changes. AUTHORIZATION: Bearer token with a support authority.")
     @GetMapping("/admin/notifications/templates/{id}/audit")
     public ResponseEntity<List<Map<String, Object>>> templateAudit(@PathVariable UUID id) {
@@ -183,7 +183,7 @@ public class NotificationAdminController {
             @ApiResponse(responseCode = "401", description = "UNAUTHORIZED.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "403", description = "FORBIDDEN; needs a support authority.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
-    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
+    @PreAuthorize("hasRole('ADMIN') and hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @Operation(summary = "Save recipient", description = "PURPOSE: Saves the caller's admin recipient settings. WHAT: Validates and stores the recipient settings. WHEN: When an admin changes notification recipients. AUTHORIZATION: Bearer token with a support authority.")
     @PutMapping("/admin/notifications/recipients")
     public ResponseEntity<com.revocart.supportnotification.dto.response.AdminRecipientResponse> saveRecipient(
@@ -199,7 +199,7 @@ public class NotificationAdminController {
             @ApiResponse(responseCode = "401", description = "UNAUTHORIZED.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "403", description = "FORBIDDEN; needs a support authority.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
-    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
+    @PreAuthorize("hasRole('ADMIN') and hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @Operation(summary = "List recipients", description = "PURPOSE: Lists the caller's admin notification recipients. WHAT: Returns recipient settings for the caller. WHEN: When an admin reviews operational recipients. AUTHORIZATION: Bearer token with a support authority.")
     @GetMapping("/admin/notifications/recipients")
     public ResponseEntity<List<com.revocart.supportnotification.dto.response.AdminRecipientResponse>> listRecipients(
@@ -213,7 +213,7 @@ public class NotificationAdminController {
             @ApiResponse(responseCode = "401", description = "UNAUTHORIZED.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "403", description = "FORBIDDEN; needs a support authority.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
-    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
+    @PreAuthorize("hasRole('ADMIN') and hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @Operation(summary = "List logs", description = "PURPOSE: Lists notification delivery logs. WHAT: Filters by status, channel, category, and user. WHEN: When staff reviews delivery results. AUTHORIZATION: Bearer token with a support authority.")
     @GetMapping(value = "/admin/notification-delivery-logs", produces = "application/json")
     public ResponseEntity<com.revocart.supportnotification.dto.response.PageResponse<com.revocart.supportnotification.dto.response.DeliveryResponse>> listLogs(
@@ -232,7 +232,7 @@ public class NotificationAdminController {
             @ApiResponse(responseCode = "403", description = "FORBIDDEN; needs a support authority.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "404", description = "DELIVERY_NOT_FOUND.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
-    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
+    @PreAuthorize("hasRole('ADMIN') and hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @Operation(summary = "Get log", description = "PURPOSE: Gets one delivery log. WHAT: Loads delivery details by ID. WHEN: When staff checks a delivery result. AUTHORIZATION: Bearer token with a support authority.")
     @GetMapping("/admin/notification-delivery-logs/{id}")
     public ResponseEntity<com.revocart.supportnotification.dto.response.DeliveryResponse> getLog(@PathVariable UUID id) {
@@ -246,7 +246,7 @@ public class NotificationAdminController {
             @ApiResponse(responseCode = "404", description = "DELIVERY_NOT_FOUND.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "409", description = "DELIVERY_ALREADY_SENT.", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
-    @PreAuthorize("hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
+    @PreAuthorize("hasRole('ADMIN') and hasAnyAuthority('SUPPORT_READ', 'SUPPORT_ESCALATE', 'RETURN_APPROVE')")
     @Operation(summary = "Retry", description = "PURPOSE: Retries a failed notification delivery. WHAT: Starts a manual retry for the delivery. WHEN: When staff retries a failed notification. AUTHORIZATION: Bearer token with a support authority.")
     @PostMapping("/admin/notification-delivery-logs/{id}/retry")
     public ResponseEntity<com.revocart.supportnotification.dto.response.DeliveryResponse> retry(

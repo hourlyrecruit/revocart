@@ -10,6 +10,7 @@ eureka:
 springdoc:
   swagger-ui:
     disable-swagger-default-url: true
+    config-url: /v3/api-docs/ordered-swagger-config
     urls:
       - name: Identity
         url: /v3/api-docs/identity

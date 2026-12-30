@@ -1,4 +1,5 @@
 package com.revocart.reporting.service;
+import com.revocart.common.observability.RevocartRestClients;
 
 import com.revocart.reporting.dto.response.Overview;
 import com.revocart.reporting.dto.response.Section;
@@ -22,7 +23,7 @@ class ReportingServiceTest {
 
     @Test
     void overviewAggregatesOwningServiceStatistics() {
-        RestClient.Builder builder = RestClient.builder();
+        RestClient.Builder builder = RevocartRestClients.builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         expectOk(server, "http://identity.test/internal/v1/identity/stats", "{\"totalUsers\":10,\"buyers\":8}");
         expectOk(server, "http://catalog.test/internal/v1/catalog/stats", "{\"totalProducts\":5}");
@@ -48,7 +49,7 @@ class ReportingServiceTest {
 
     @Test
     void overviewMarksDegradedServiceSectionWithoutFailingWholeReport() {
-        RestClient.Builder builder = RestClient.builder();
+        RestClient.Builder builder = RevocartRestClients.builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         expectOk(server, "http://identity.test/internal/v1/identity/stats", "{\"buyers\":8}");
         expectOk(server, "http://catalog.test/internal/v1/catalog/stats", "{\"totalProducts\":5}");

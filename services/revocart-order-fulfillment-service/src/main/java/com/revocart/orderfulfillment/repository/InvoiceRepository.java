@@ -41,6 +41,7 @@ public class InvoiceRepository {
         this.pricingClient = pricingClient;
     }
 
+    @Transactional
     public InvoiceResponse issueInvoice(UUID actorId, UUID orderId) {
         Long existing = singleLong("SELECT COUNT(*) FROM gst_invoices WHERE order_id = ?", orderId);
         if (existing != null && existing > 0) {
@@ -221,13 +222,16 @@ public class InvoiceRepository {
     }
 
     @Transactional
+    // Credit note tax rule: CGST, SGST and IGST are derived from the original invoice
+    // using amount / invoice finalPayable. The request tax values are ignored.
+    // The note amount cannot exceed the remaining invoice value.
     public Map<String, Object> issueCreditNote(UUID actorId, UUID invoiceId, NoteRequest request) {
         InvoiceResponse invoice = getInvoice(invoiceId);
         if (!"ISSUED".equals(invoice.status())) {
             throw new ApiException(HttpStatus.CONFLICT, "INVOICE_NOT_ACTIVE",
                     "Credit notes can be issued only against an active invoice.");
         }
-        validateNote(request);
+        validateNote(request, false);
         BigDecimal credited = singleBigDecimal("SELECT COALESCE(SUM(amount), 0) FROM gst_credit_notes WHERE invoice_id = ?", invoiceId);
         BigDecimal remaining = invoice.finalPayable().subtract(credited == null ? BigDecimal.ZERO : credited);
         BigDecimal amount = request.amount().setScale(2, RoundingMode.HALF_UP);
@@ -235,9 +239,20 @@ public class InvoiceRepository {
             throw new ApiException(HttpStatus.CONFLICT, "CREDIT_NOTE_EXCEEDS_INVOICE",
                     "Credit note amount exceeds the remaining invoice value.");
         }
+        // Derive GST from the original invoice so credit notes cannot carry arbitrary tax values.
+        BigDecimal invoiceTotal = invoice.finalPayable();
+        BigDecimal cgstAmount = BigDecimal.ZERO;
+        BigDecimal sgstAmount = BigDecimal.ZERO;
+        BigDecimal igstAmount = BigDecimal.ZERO;
+        if (invoiceTotal.compareTo(BigDecimal.ZERO) > 0) {
+            cgstAmount = invoice.cgstAmount().multiply(amount).divide(invoiceTotal, 2, RoundingMode.HALF_UP);
+            sgstAmount = invoice.sgstAmount().multiply(amount).divide(invoiceTotal, 2, RoundingMode.HALF_UP);
+            igstAmount = invoice.igstAmount().multiply(amount).divide(invoiceTotal, 2, RoundingMode.HALF_UP);
+        }
         UUID id = UUID.randomUUID();
-        String prefix = singleString("SELECT invoice_series_prefix FROM gst_registration WHERE active = TRUE LIMIT 1");
-        String number = nextNumber((prefix == null ? "RC-INV" : prefix) + "-CN", "gst_credit_note_number_seq");
+        Map<String, Object> gst = pricingClient.getGstConfiguration();
+        String prefix = gst.get("invoiceSeriesPrefix") == null ? "RC-INV" : String.valueOf(gst.get("invoiceSeriesPrefix"));
+        String number = nextNumber(prefix + "-CN", "gst_credit_note_number_seq");
         em.createNativeQuery("""
                 INSERT INTO gst_credit_notes (id, credit_note_number, invoice_id, order_id, amount,
                     cgst_amount, sgst_amount, igst_amount, reason, issued_by, created_at)
@@ -245,14 +260,17 @@ public class InvoiceRepository {
                 """)
                 .setParameter(1, id).setParameter(2, number).setParameter(3, invoiceId)
                 .setParameter(4, invoice.orderId()).setParameter(5, amount)
-                .setParameter(6, request.cgstAmount() == null ? BigDecimal.ZERO : request.cgstAmount())
-                .setParameter(7, request.sgstAmount() == null ? BigDecimal.ZERO : request.sgstAmount())
-                .setParameter(8, request.igstAmount() == null ? BigDecimal.ZERO : request.igstAmount())
+                .setParameter(6, cgstAmount)
+                .setParameter(7, sgstAmount)
+                .setParameter(8, igstAmount)
                 .setParameter(9, request.reason().trim()).setParameter(10, actorId).executeUpdate();
         return Map.of("id", id, "creditNoteNumber", number, "invoiceId", invoiceId,
                 "amount", amount, "status", "ISSUED");
     }
 
+    // Debit note tax rule: tax values are validated but not stored.
+    // Each debit note amount is capped to the original invoice finalPayable.
+    // A cumulative cap across multiple debit notes is not implemented.
     @Transactional
     public Map<String, Object> issueDebitNote(UUID actorId, UUID invoiceId, NoteRequest request) {
         InvoiceResponse invoice = getInvoice(invoiceId);
@@ -260,17 +278,23 @@ public class InvoiceRepository {
             throw new ApiException(HttpStatus.CONFLICT, "INVOICE_NOT_ACTIVE",
                     "Debit notes can be issued only against an active invoice.");
         }
-        validateNote(request);
+        validateNote(request, true);
+        BigDecimal amount = request.amount().setScale(2, RoundingMode.HALF_UP);
+        if (amount.compareTo(invoice.finalPayable()) > 0) {
+            throw new ApiException(HttpStatus.CONFLICT, "DEBIT_NOTE_EXCEEDS_INVOICE",
+                    "Debit note amount exceeds the original invoice value.");
+        }
         UUID id = UUID.randomUUID();
-        String prefix = singleString("SELECT invoice_series_prefix FROM gst_registration WHERE active = TRUE LIMIT 1");
-        String number = nextNumber((prefix == null ? "RC-INV" : prefix) + "-DN", "gst_debit_note_number_seq");
+        Map<String, Object> gst = pricingClient.getGstConfiguration();
+        String prefix = gst.get("invoiceSeriesPrefix") == null ? "RC-INV" : String.valueOf(gst.get("invoiceSeriesPrefix"));
+        String number = nextNumber(prefix + "-DN", "gst_debit_note_number_seq");
         em.createNativeQuery("""
                 INSERT INTO gst_debit_notes (id, debit_note_number, invoice_id, order_id, amount, reason,
                     issued_by, created_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, NOW())
                 """)
                 .setParameter(1, id).setParameter(2, number).setParameter(3, invoiceId)
-                .setParameter(4, invoice.orderId()).setParameter(5, request.amount().setScale(2, RoundingMode.HALF_UP))
+                .setParameter(4, invoice.orderId()).setParameter(5, amount)
                 .setParameter(6, request.reason().trim()).setParameter(7, actorId).executeUpdate();
         return Map.of("id", id, "debitNoteNumber", number, "invoiceId", invoiceId,
                 "amount", request.amount(), "status", "ISSUED");
@@ -403,16 +427,23 @@ public class InvoiceRepository {
         return m;
     }
 
+    // Sequence numbers may have gaps. PostgreSQL sequences are not transactional,
+    // so rolled-back or failed inserts can consume a number. This is allowed by
+    // the current numbering policy and avoids custom gapless numbering.
     private String nextNumber(String prefix, String sequence) {
         Long value = singleLong("SELECT nextval('" + sequence + "')");
         return prefix + "-" + LocalDate.now().format(DATE_COMPACT) + "-" + String.format("%06d", value);
     }
 
-    private void validateNote(NoteRequest request) {
+    private void validateNote(NoteRequest request, boolean validateTaxComponents) {
         if (request == null || request.amount() == null || request.amount().compareTo(BigDecimal.ZERO) <= 0
                 || request.reason() == null || request.reason().isBlank()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED",
                     "Note amount and reason are required.");
+        }
+        if (!validateTaxComponents) {
+            // Credit note tax values are ignored because tax is derived from the original invoice.
+            return;
         }
         BigDecimal cgst = request.cgstAmount() == null ? BigDecimal.ZERO : request.cgstAmount();
         BigDecimal sgst = request.sgstAmount() == null ? BigDecimal.ZERO : request.sgstAmount();

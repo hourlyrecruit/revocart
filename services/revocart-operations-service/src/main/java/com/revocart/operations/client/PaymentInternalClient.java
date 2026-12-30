@@ -1,4 +1,5 @@
 package com.revocart.operations.client;
+import com.revocart.common.observability.RevocartRestClients;
 
 import com.revocart.operations.exception.ApiException;
 import org.springframework.beans.factory.annotation.Value;
@@ -20,7 +21,7 @@ public class PaymentInternalClient {
     public PaymentInternalClient(
             @Value("${revocart.services.payment-url:http://localhost:8087}") String baseUrl,
             @Value("${revocart.internal.token:revocart-local-internal-token}") String internalToken) {
-        this.client = RestClient.builder()
+        this.client = RevocartRestClients.builder()
                 .baseUrl(baseUrl)
                 .defaultHeader("X-Internal-Token", internalToken)
                 .build();

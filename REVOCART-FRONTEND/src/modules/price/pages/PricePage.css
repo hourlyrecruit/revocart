@@ -1,7 +1,0 @@
-:where(.price-page) .price-grid{display:grid;grid-template-columns:1fr 1fr;gap:20px;align-items:start}
-:where(.price-page) .estimate-card{background:linear-gradient(130deg,#edf8ff,#efffe7);display:grid;gap:13px}
-:where(.price-page) .estimate-card strong{font-size:clamp(1.3rem,3vw,2.3rem);color:var(--blue)}
-@media(max-width:760px){:where(.price-page) .price-grid{grid-template-columns:1fr}}
-
-/* Responsive layout refinements */
-@media(max-width:480px){.price-page .price-grid{grid-template-columns:minmax(0,1fr);gap:12px}.price-page .estimate-card{overflow-wrap:anywhere}}

@@ -36,6 +36,7 @@ import com.revocart.inventoryrefurb.repository.InventoryStockMovementRepository;
 import com.revocart.inventoryrefurb.repository.InventoryStockTransferRepository;
 import com.revocart.inventoryrefurb.repository.SupplierStockReceiptRepository;
 import com.revocart.inventoryrefurb.repository.WarehouseRepository;
+import com.revocart.inventoryrefurb.event.producer.OutboxService;
 import com.revocart.inventoryrefurb.service.InventoryStatus;
 import com.revocart.inventoryrefurb.service.InventoryStockService;
 import jakarta.persistence.criteria.Predicate;
@@ -82,6 +83,7 @@ public class InventoryStockServiceImpl implements InventoryStockService {
     private final InventoryProductConfigRepository productConfigRepository;
     private final StockMapper stockMapper;
     private final ReservationMapper reservationMapper;
+    private final OutboxService outboxService;
     private final Duration reservationTtl;
 
     public InventoryStockServiceImpl(
@@ -97,6 +99,7 @@ public class InventoryStockServiceImpl implements InventoryStockService {
             InventoryProductConfigRepository productConfigRepository,
             StockMapper stockMapper,
             ReservationMapper reservationMapper,
+            OutboxService outboxService,
             @Value("${revocart.inventory.reservation-ttl:PT15M}") Duration reservationTtl) {
         this.warehouseRepository = warehouseRepository;
         this.receiptRepository = receiptRepository;
@@ -110,6 +113,7 @@ public class InventoryStockServiceImpl implements InventoryStockService {
         this.productConfigRepository = productConfigRepository;
         this.stockMapper = stockMapper;
         this.reservationMapper = reservationMapper;
+        this.outboxService = outboxService;
         this.reservationTtl = reservationTtl == null || reservationTtl.isNegative() || reservationTtl.isZero()
                 ? Duration.ofMinutes(15) : reservationTtl;
     }
@@ -266,7 +270,10 @@ public class InventoryStockServiceImpl implements InventoryStockService {
                 reserveQuantity(reservationId, reference, request.storeId(), item, quantity);
             }
         }
-        return loadReservation(reference);
+        ReservationResponse reserved = loadReservation(reference);
+        enqueueReservationEvent("ReservationCreated", reference, Map.of("reservationReference", reference,
+                "referenceType", referenceType, "status", "ACTIVE"));
+        return reserved;
     }
 
     @Override
@@ -333,6 +340,8 @@ public class InventoryStockServiceImpl implements InventoryStockService {
         header.setStatus("COMMITTED");
         header.setCommittedAt(Instant.now());
         reservationRepository.saveAndFlush(header);
+        enqueueReservationEvent("ReservationCommitted", reservationReference,
+                Map.of("reservationReference", reservationReference, "status", "COMMITTED"));
         return loadReservation(reservationReference);
     }
 
@@ -849,7 +858,16 @@ public class InventoryStockServiceImpl implements InventoryStockService {
         header.setReleasedAt(Instant.now());
         header.setReleaseReason(reasonText);
         reservationRepository.saveAndFlush(header);
+        enqueueReservationEvent(expired ? "ReservationExpired" : "ReservationReleased", reservationReference,
+                Map.of("reservationReference", reservationReference, "status", header.getStatus(), "reason", reasonText));
         return loadReservation(reservationReference);
+    }
+
+    private void enqueueReservationEvent(String eventType, String aggregateId, Map<String, Object> payload) {
+        try {
+            outboxService.enqueue(OutboxService.TOPIC_INVENTORY, eventType, aggregateId, payload);
+        } catch (RuntimeException ignored) {
+        }
     }
 
     private int releaseExpiredInternal() {

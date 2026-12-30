@@ -9,7 +9,12 @@ import com.revocart.identity.repository.UserPermissionGroupRepository;
 import com.revocart.identity.repository.UserPermissionRepository;
 import com.revocart.identity.entity.Permission;
 import com.revocart.identity.entity.PermissionGroup;
+import com.revocart.identity.entity.Role;
+import com.revocart.identity.entity.UserRole;
+import com.revocart.identity.exception.IdentityException;
+import com.revocart.identity.security.PublicRole;
 import com.revocart.identity.repository.UserRoleRepository;
+import org.springframework.http.HttpStatus;
 import com.revocart.identity.service.impl.PermissionGroupServiceImpl;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -23,6 +28,7 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.doThrow;
@@ -88,6 +94,27 @@ class PermissionGroupServiceImplTest {
         service.invalidateEffectivePermissions(null);
 
         verify(redis, never()).delete(anyString());
+    }
+
+    @Test
+    void buyerCannotBeAssignedPermissionGroup() {
+        UUID userId = UUID.randomUUID();
+        Role buyerRole = new Role();
+        buyerRole.setId(UUID.randomUUID());
+        buyerRole.setCode(PublicRole.BUYER);
+        UserRole assignment = new UserRole();
+        assignment.setUserId(userId);
+        assignment.setRoleId(buyerRole.getId());
+        assignment.setRole(buyerRole);
+        when(userRoleRepository.findByUserIdWithRole(userId)).thenReturn(List.of(assignment));
+
+        assertThatThrownBy(() -> service.assignGroupToUser(userId, UUID.randomUUID(), UUID.randomUUID()))
+                .isInstanceOfSatisfying(IdentityException.class, ex -> {
+                    assertThat(ex.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+                    assertThat(ex.getCode()).isEqualTo("BUYER_PERMISSION_NOT_ALLOWED");
+                });
+
+        verify(userGroupRepository, never()).save(org.mockito.ArgumentMatchers.any());
     }
 
     @Test

@@ -1,4 +1,5 @@
 package com.revocart.operations.client;
+import com.revocart.common.observability.RevocartRestClients;
 
 import com.revocart.operations.exception.ApiException;
 import org.springframework.beans.factory.annotation.Value;
@@ -28,7 +29,7 @@ public class PricingInternalClient {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(connectTimeoutMs);
         factory.setReadTimeout(readTimeoutMs);
-        this.client = RestClient.builder()
+        this.client = RevocartRestClients.builder()
                 .baseUrl(baseUrl)
                 .requestFactory(factory)
                 .defaultHeader("X-Internal-Token", internalToken)

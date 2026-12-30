@@ -205,8 +205,8 @@ public class PricingRepository {
                 .setParameter(9, request.applicableCategoryId())
                 .setParameter(10, Timestamp.from(parseInstant(request.startsAt())))
                 .setParameter(11, Timestamp.from(parseInstant(request.endsAt())))
-                .setParameter(12, request.usageLimit())
-                .setParameter(13, request.perUserLimit() == null ? 1 : request.perUserLimit())
+                .setParameter(12, request.usageLimit() == null || request.usageLimit() <= 0 ? null : request.usageLimit())
+                .setParameter(13, request.perUserLimit() == null || request.perUserLimit() <= 0 ? 1 : request.perUserLimit())
                 .setParameter(14, actorId)
                 .executeUpdate();
         return getCoupon(id);
@@ -253,7 +253,7 @@ public class PricingRepository {
                 .setParameter(4, request.applicableCategoryId())
                 .setParameter(5, request.discountType().trim().toUpperCase(Locale.ROOT))
                 .setParameter(6, request.discountValue())
-                .setParameter(7, request.minQuantity() == null ? 1 : request.minQuantity())
+                .setParameter(7, request.minQuantity() == null || request.minQuantity() <= 0 ? 1 : request.minQuantity())
                 .setParameter(8, request.maxDiscountAmount())
                 .setParameter(9, Timestamp.from(parseInstant(request.startsAt())))
                 .setParameter(10, Timestamp.from(parseInstant(request.endsAt())))
@@ -521,10 +521,40 @@ public class PricingRepository {
     }
 
     // coupon/promotion/shipping internals
+    @Transactional
     public CouponRedemptionResponse reserveCoupon(UUID couponId, UUID userId, String checkoutReference,
                                                   BigDecimal discountAmount) {
         if (couponId == null) {
             return null;
+        }
+        // Lock the coupon row first so every reservation, replay and count check serializes.
+        Tuple couponRow = lockCoupon(couponId);
+        // Idempotent replay: the same checkout reference must return the existing redemption.
+        List<Tuple> existingRows = queryTuples(
+                "SELECT * FROM coupon_redemptions WHERE checkout_reference = ?", checkoutReference);
+        if (!existingRows.isEmpty()) {
+            return PricingMapper.mapCouponRedemption(existingRows.get(0), checkoutReference);
+        }
+        Object usageLimitObj = couponRow.get("usage_limit");
+        Integer usageLimit = usageLimitObj == null ? null : ((Number) usageLimitObj).intValue();
+        int perUserLimit = ((Number) couponRow.get("per_user_limit")).intValue();
+        if (usageLimit != null) {
+            Long totalUses = singleLong("""
+                    SELECT COUNT(*) FROM coupon_redemptions
+                    WHERE coupon_id = ? AND status IN ('RESERVED', 'CONFIRMED')
+                    """, couponId);
+            if (totalUses != null && totalUses >= usageLimit) {
+                throw new ApiException(HttpStatus.CONFLICT, "COUPON_USAGE_LIMIT_REACHED",
+                        "Coupon usage limit has been reached.");
+            }
+        }
+        Long userUses = singleLong("""
+                SELECT COUNT(*) FROM coupon_redemptions
+                WHERE coupon_id = ? AND user_id = ? AND status IN ('RESERVED', 'CONFIRMED')
+                """, couponId, userId);
+        if (userUses != null && userUses >= perUserLimit) {
+            throw new ApiException(HttpStatus.CONFLICT, "COUPON_USER_LIMIT_REACHED",
+                    "Coupon usage limit for this account has been reached.");
         }
         em.createNativeQuery("""
                 INSERT INTO coupon_redemptions (id, coupon_id, user_id, checkout_reference, discount_amount,
@@ -544,7 +574,16 @@ public class PricingRepository {
         return PricingMapper.mapCouponRedemption(rows.get(0), checkoutReference);
     }
 
+    @Transactional
     public void confirmCoupon(String checkoutReference, UUID orderId) {
+        List<Tuple> rows = queryTuples(
+                "SELECT coupon_id FROM coupon_redemptions WHERE checkout_reference = ?", checkoutReference);
+        if (rows.isEmpty()) {
+            return;
+        }
+        UUID couponId = (UUID) rows.get(0).get("coupon_id");
+        // Lock the coupon row so confirmation cannot race with reservation counts.
+        lockCoupon(couponId);
         em.createNativeQuery("""
                 UPDATE coupon_redemptions SET status = 'CONFIRMED', order_id = ?, updated_at = NOW()
                 WHERE checkout_reference = ? AND status = 'RESERVED'
@@ -554,7 +593,16 @@ public class PricingRepository {
                 .executeUpdate();
     }
 
+    @Transactional
     public void cancelCoupon(String checkoutReference) {
+        List<Tuple> rows = queryTuples(
+                "SELECT coupon_id FROM coupon_redemptions WHERE checkout_reference = ?", checkoutReference);
+        if (rows.isEmpty()) {
+            return;
+        }
+        UUID couponId = (UUID) rows.get(0).get("coupon_id");
+        // Lock the coupon row so cancellation cannot race with reservation counts.
+        lockCoupon(couponId);
         em.createNativeQuery("""
                 UPDATE coupon_redemptions SET status = 'CANCELLED', updated_at = NOW()
                 WHERE checkout_reference = ? AND status = 'RESERVED'
@@ -564,13 +612,26 @@ public class PricingRepository {
     }
 
     // private helpers
+    private Tuple lockCoupon(UUID couponId) {
+        List<Tuple> rows = queryTuples(
+                "SELECT id, usage_limit, per_user_limit FROM coupons WHERE id = ? FOR UPDATE", couponId);
+        if (rows.isEmpty()) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "COUPON_NOT_FOUND", "Coupon was not found.");
+        }
+        return rows.get(0);
+    }
+
     private BigDecimal bestPromotionDiscount(UUID productId, UUID categoryId, int quantity, BigDecimal base, Instant now) {
         List<Tuple> rows = queryTuples("""
                 SELECT * FROM promotion_rules
                 WHERE active = TRUE AND starts_at <= ? AND ends_at >= ?
                   AND min_quantity <= ?
-                  AND ((applicable_product_id = ?) OR (applicable_category_id = ?))
-                ORDER BY priority DESC
+                  AND (
+                        (applicable_product_id = ? AND applicable_product_id IS NOT NULL)
+                        OR (applicable_category_id = ? AND applicable_category_id IS NOT NULL)
+                        OR (applicable_product_id IS NULL AND applicable_category_id IS NULL)
+                  )
+                ORDER BY priority DESC, created_at DESC, id
                 """, Timestamp.from(now), Timestamp.from(now), quantity, productId,
                 categoryId == null ? new UUID(0, 0) : categoryId);
         List<PricingService.PromotionRow> promotions = new ArrayList<>();
@@ -759,6 +820,14 @@ public class PricingRepository {
                 || request.startsAt() == null || request.endsAt() == null) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Invalid coupon request.");
         }
+        validateDiscountType(request.discountType());
+        if (request.minOrderAmount() != null && request.minOrderAmount().compareTo(BigDecimal.ZERO) < 0) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Minimum order amount cannot be negative.");
+        }
+        validateNonNegative(request.maxDiscountAmount(), "Maximum discount amount");
+        validateNonNegative(request.usageLimit(), "Usage limit");
+        validateNonNegative(request.perUserLimit(), "Per-user limit");
+        validateDateRange(request.startsAt(), request.endsAt());
     }
 
     private void validatePromotion(PromotionRequest request) {
@@ -766,6 +835,30 @@ public class PricingRepository {
                 || request.discountValue() == null || request.discountValue().compareTo(BigDecimal.ZERO) <= 0
                 || request.startsAt() == null || request.endsAt() == null) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Invalid promotion request.");
+        }
+        validateDiscountType(request.discountType());
+        validateNonNegative(request.maxDiscountAmount(), "Maximum discount amount");
+        validateNonNegative(request.minQuantity(), "Minimum quantity");
+        validateDateRange(request.startsAt(), request.endsAt());
+    }
+
+    private void validateDiscountType(String discountType) {
+        if (!DISCOUNT_TYPES.contains(discountType.trim().toUpperCase(Locale.ROOT))) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Invalid discount type.");
+        }
+    }
+
+    private void validateNonNegative(Number value, String label) {
+        if (value != null && value.doubleValue() < 0) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", label + " cannot be negative.");
+        }
+    }
+
+    private void validateDateRange(String startsAt, String endsAt) {
+        Instant starts = parseInstant(startsAt);
+        Instant ends = parseInstant(endsAt);
+        if (starts == null || ends == null || !ends.isAfter(starts)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "End time must be after start time.");
         }
     }
 

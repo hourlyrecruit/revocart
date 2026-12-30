@@ -1,4 +1,5 @@
 package com.revocart.reporting.repository;
+import com.revocart.common.observability.RevocartRestClients;
 
 import com.revocart.reporting.dto.response.ExportFile;
 import com.revocart.reporting.service.ReportExportService;
@@ -62,11 +63,11 @@ public class BusinessReportRepository {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(3000);
         factory.setReadTimeout(8000);
-        this.orderClient = client(RestClient.builder().requestFactory(factory), orderUrl, internalToken);
-        this.paymentClient = client(RestClient.builder().requestFactory(factory), paymentUrl, internalToken);
-        this.operationsClient = client(RestClient.builder().requestFactory(factory), operationsUrl, internalToken);
-        this.supportClient = client(RestClient.builder().requestFactory(factory), supportUrl, internalToken);
-        this.pricingClient = client(RestClient.builder().requestFactory(factory), pricingUrl, internalToken);
+        this.orderClient = client(RevocartRestClients.builder().requestFactory(factory), orderUrl, internalToken);
+        this.paymentClient = client(RevocartRestClients.builder().requestFactory(factory), paymentUrl, internalToken);
+        this.operationsClient = client(RevocartRestClients.builder().requestFactory(factory), operationsUrl, internalToken);
+        this.supportClient = client(RevocartRestClients.builder().requestFactory(factory), supportUrl, internalToken);
+        this.pricingClient = client(RevocartRestClients.builder().requestFactory(factory), pricingUrl, internalToken);
     }
 
     public Map<String, Object> report(String reportType, String from, String to, UUID categoryId, UUID storeId) {
