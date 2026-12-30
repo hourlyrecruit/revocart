@@ -131,6 +131,51 @@ class ReturnsRefundOutboxIntegrationTest {
     }
 
     @Test
+    void refundCompletedEventCompletesReturnAndReturnRefund() {
+        UUID userId = UUID.randomUUID();
+        UUID actorId = UUID.randomUUID();
+        UUID orderId = UUID.randomUUID();
+        UUID orderItemId = UUID.randomUUID();
+        UUID productId = UUID.randomUUID();
+        UUID returnId = createApprovedReturn(userId, actorId, orderId, orderItemId, productId);
+        UUID paymentId = UUID.randomUUID();
+        UUID refundId = UUID.randomUUID();
+
+        when(paymentClient.createRefund(any(), any(), any(), anyString(), anyString(), any()))
+                .thenReturn(Map.of(
+                        "paymentId", paymentId.toString(),
+                        "id", refundId.toString(),
+                        "refundReference", "RC-REF-TEST",
+                        "status", "PROCESSING"));
+
+        var processing = returnsService.processRefund(actorId, returnId);
+        assertThat(processing.status()).isEqualTo("REFUND_PROCESSING");
+
+        assertThat(returnsService.applyPaymentRefundCompleted(refundId)).isTrue();
+
+        assertThat(jdbc.queryForObject(
+                "SELECT status FROM returns WHERE id = ?", String.class, returnId))
+                .isEqualTo("COMPLETED");
+        assertThat(jdbc.queryForObject(
+                "SELECT status FROM return_refunds WHERE return_id = ?", String.class, returnId))
+                .isEqualTo("COMPLETED");
+        assertThat(jdbc.queryForObject(
+                "SELECT completed_at FROM return_refunds WHERE return_id = ?", java.sql.Timestamp.class, returnId))
+                .isNotNull();
+        assertThat(jdbc.queryForObject(
+                "SELECT status FROM return_saga WHERE return_id = ?", String.class, returnId))
+                .isEqualTo("COMPLETED");
+        assertThat(jdbc.queryForObject(
+                "SELECT COUNT(*) FROM outbox_events WHERE aggregate_id = ? AND event_type = 'ReturnRefunded'",
+                Integer.class, returnId.toString())).isEqualTo(1);
+
+        assertThat(returnsService.applyPaymentRefundCompleted(refundId)).isTrue();
+        assertThat(jdbc.queryForObject(
+                "SELECT COUNT(*) FROM outbox_events WHERE aggregate_id = ? AND event_type = 'ReturnRefunded'",
+                Integer.class, returnId.toString())).isEqualTo(1);
+    }
+
+    @Test
     void failedRefundMarksReturnRefundFailedAndWritesFailedOutbox() {
         UUID userId = UUID.randomUUID();
         UUID actorId = UUID.randomUUID();

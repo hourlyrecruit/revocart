@@ -298,16 +298,19 @@ public class PaymentRepository {
             throw new ApiException(HttpStatus.CONFLICT, "PAYMENT_NOT_CAPTURED",
                     "Payment is not captured.");
         }
+        String gatewayMethod = purchaseMethodFromGateway(gatewayPayment.get("method"));
         em.createNativeQuery("""
                 UPDATE purchase_payments
                 SET gateway_payment_id = ?, gateway_signature = ?, gateway_reference = COALESCE(gateway_reference, ?),
+                    method = COALESCE(?, method),
                     status = 'PAID_PENDING_CONFIRMATION', paid_at = COALESCE(paid_at, NOW())
                 WHERE id = ? AND status IN ('PROCESSING', 'PAID_PENDING_CONFIRMATION')
                 """)
                 .setParameter(1, request.razorpayPaymentId())
                 .setParameter(2, request.razorpaySignature())
                 .setParameter(3, request.razorpayPaymentId())
-                .setParameter(4, paymentId)
+                .setParameter(4, gatewayMethod)
+                .setParameter(5, paymentId)
                 .executeUpdate();
         audit(paymentId, null, "PAYMENT_SIGNATURE_VERIFIED", userId,
                 "gatewayPaymentId=" + request.razorpayPaymentId());
@@ -414,6 +417,7 @@ public class PaymentRepository {
                 return "IGNORED";
             }
             PurchasePaymentResponse payment = findPurchase(paymentId);
+            String gatewayMethod = purchaseMethodFromGateway(entity.get("method"));
             if ("payment.captured".equals(eventType) || "order.paid".equals(eventType)) {
                 if ("SUCCESS".equals(payment.status()) || "PARTIALLY_REFUNDED".equals(payment.status())
                         || "REFUNDED".equals(payment.status())) {
@@ -423,12 +427,14 @@ public class PaymentRepository {
                         UPDATE purchase_payments
                         SET gateway_payment_id = COALESCE(gateway_payment_id, ?),
                             gateway_reference = COALESCE(gateway_reference, ?),
+                            method = COALESCE(?, method),
                             status = 'PAID_PENDING_CONFIRMATION', paid_at = COALESCE(paid_at, NOW())
                         WHERE id = ? AND status IN ('PROCESSING', 'PAID_PENDING_CONFIRMATION', 'FAILED')
                         """)
                         .setParameter(1, gatewayPaymentId)
                         .setParameter(2, gatewayPaymentId)
-                        .setParameter(3, paymentId)
+                        .setParameter(3, gatewayMethod)
+                        .setParameter(4, paymentId)
                         .executeUpdate();
                 audit(paymentId, null, "WEBHOOK_PAYMENT_CAPTURED", null, "eventType=" + eventType);
                 confirmVerifiedPayment(paymentId, payment.userId(), "Razorpay webhook " + eventType);
@@ -441,11 +447,13 @@ public class PaymentRepository {
                 }
                 String reason = stringValue(entity.get("error_description"));
                 em.createNativeQuery("""
-                        UPDATE purchase_payments SET status = 'FAILED', failure_reason = ?, completed_at = NOW()
+                        UPDATE purchase_payments
+                        SET status = 'FAILED', failure_reason = ?, method = COALESCE(?, method), completed_at = NOW()
                         WHERE id = ? AND status IN ('PROCESSING', 'FAILED')
                         """)
                         .setParameter(1, reason == null ? "Payment failed at gateway." : reason)
-                        .setParameter(2, paymentId)
+                        .setParameter(2, gatewayMethod)
+                        .setParameter(3, paymentId)
                         .executeUpdate();
                 audit(paymentId, null, "WEBHOOK_PAYMENT_FAILED", null, "eventType=" + eventType);
                 if ("CANCEL".equals(paymentFailureAction)) {
@@ -776,6 +784,18 @@ public class PaymentRepository {
                         .executeUpdate();
             }
             audit(row.paymentId(), refundId, "REFUND_COMPLETED", null, "amount=" + row.amount());
+            Map<String, Object> refundPayload = new LinkedHashMap<>();
+            refundPayload.put("refundId", refundId.toString());
+            refundPayload.put("refundReference", row.refundReference());
+            refundPayload.put("paymentId", row.paymentId().toString());
+            refundPayload.put("orderId", row.orderId().toString());
+            refundPayload.put("amount", row.amount());
+            refundPayload.put("status", "COMPLETED");
+            String effectiveGatewayRefundId = row.gatewayRefundId() == null ? gatewayRefundId : row.gatewayRefundId();
+            if (effectiveGatewayRefundId != null) {
+                refundPayload.put("gatewayRefundId", effectiveGatewayRefundId);
+            }
+            enqueuePaymentOutbox("revocart.payments.v1", "RefundCompleted", refundId.toString(), refundPayload);
         } else if (changed > 0 && "FAILED".equals(status)) {
             audit(row.paymentId(), refundId, "REFUND_FAILED", null,
                     failureReason == null ? "Refund failed." : failureReason);
@@ -1313,6 +1333,15 @@ public class PaymentRepository {
 
     private String stringValue(Object value) {
         return value == null ? null : String.valueOf(value);
+    }
+
+    private String purchaseMethodFromGateway(Object value) {
+        String raw = stringValue(value);
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String method = raw.trim().toUpperCase(Locale.ROOT);
+        return ONLINE_METHODS.contains(method) ? method : null;
     }
 
     private UUID parseUuid(String value) {

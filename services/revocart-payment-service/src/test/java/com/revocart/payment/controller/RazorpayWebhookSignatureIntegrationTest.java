@@ -73,24 +73,33 @@ class RazorpayWebhookSignatureIntegrationTest {
         }
     }
 
-    private static String paymentCapturedBody(String eventId, UUID paymentId, String gatewayOrderId,
-                                              String gatewayPaymentId) {
+    private static String paymentEventBody(String eventType, String eventId, UUID paymentId,
+                                           String gatewayOrderId, String gatewayPaymentId, String method) {
+        String methodField = method == null ? "" : ",\"method\":\"" + method + "\"";
+        String errorField = "payment.failed".equals(eventType)
+                ? ",\"error_description\":\"Test failure\"" : "";
         return """
-                {"id":"%s","event":"payment.captured","payload":{"payment":{"entity":{"id":"%s","order_id":"%s","notes":{"paymentId":"%s"}}}}}"""
-                .formatted(eventId, gatewayPaymentId, gatewayOrderId, paymentId);
+                {"id":"%s","event":"%s","payload":{"payment":{"entity":{"id":"%s","order_id":"%s","notes":{"paymentId":"%s"}%s%s}}}}"""
+                .formatted(eventId, eventType, gatewayPaymentId, gatewayOrderId, paymentId, methodField, errorField);
     }
 
     private void insertProcessingPayment(UUID paymentId, UUID orderId, UUID userId, String gatewayOrderId) {
+        insertProcessingPayment(paymentId, orderId, userId, gatewayOrderId, "UPI");
+    }
+
+    private void insertProcessingPayment(UUID paymentId, UUID orderId, UUID userId, String gatewayOrderId,
+                                         String method) {
         jdbc.update("""
                 INSERT INTO purchase_payments (id, payment_reference, order_id, order_number, user_id, amount, currency,
                                                method, status, gateway_order_id, created_at)
-                VALUES (?, ?, ?, ?, ?, 2360.00, 'INR', 'UPI', 'PROCESSING', ?, NOW())
+                VALUES (?, ?, ?, ?, ?, 2360.00, 'INR', ?, 'PROCESSING', ?, NOW())
                 """,
                 paymentId,
                 "RC-PAY-TEST-" + paymentId.toString().substring(0, 8),
                 orderId,
                 "RC-ORD-TEST-" + orderId.toString().substring(0, 8),
                 userId,
+                method,
                 gatewayOrderId);
     }
 
@@ -104,7 +113,7 @@ class RazorpayWebhookSignatureIntegrationTest {
         String gatewayPaymentId = "pay_test_" + suffix;
         String eventId = "evt_test_valid_" + suffix;
         insertProcessingPayment(paymentId, orderId, userId, gatewayOrderId);
-        String body = paymentCapturedBody(eventId, paymentId, gatewayOrderId, gatewayPaymentId);
+        String body = paymentEventBody("payment.captured", eventId, paymentId, gatewayOrderId, gatewayPaymentId, null);
         String signature = hmacHex(body, WEBHOOK_SECRET);
 
         mockMvc.perform(post(WEBHOOK_PATH)
@@ -135,6 +144,79 @@ class RazorpayWebhookSignatureIntegrationTest {
     }
 
     @Test
+    void capturedWebhookSyncsPaymentMethodFromGateway() throws Exception {
+        String[][] mappings = {
+                {"card", "CARD"},
+                {"upi", "UPI"},
+                {"netbanking", "NETBANKING"},
+                {"wallet", "WALLET"}
+        };
+        for (String[] mapping : mappings) {
+            assertCapturedWebhookStoresMethod(mapping[0], mapping[1]);
+        }
+    }
+
+    private void assertCapturedWebhookStoresMethod(String gatewayMethod, String expectedMethod) throws Exception {
+        UUID paymentId = UUID.randomUUID();
+        UUID orderId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        String gatewayOrderId = "order_test_" + suffix;
+        String gatewayPaymentId = "pay_test_" + suffix;
+        String eventId = "evt_test_method_" + suffix;
+        String initialMethod = "UPI".equals(expectedMethod) ? "CARD" : "UPI";
+        insertProcessingPayment(paymentId, orderId, userId, gatewayOrderId, initialMethod);
+        String body = paymentEventBody("payment.captured", eventId, paymentId, gatewayOrderId,
+                gatewayPaymentId, gatewayMethod);
+        String signature = hmacHex(body, WEBHOOK_SECRET);
+
+        mockMvc.perform(post(WEBHOOK_PATH)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .header("X-Razorpay-Signature", signature)
+                        .content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PROCESSED"))
+                .andExpect(jsonPath("$.outcome").value("PAYMENT_CONFIRMED"));
+
+        String storedMethod = jdbc.queryForObject(
+                "SELECT method FROM purchase_payments WHERE id = ?", String.class, paymentId);
+        assertThat(storedMethod).isEqualTo(expectedMethod);
+        String paymentStatus = jdbc.queryForObject(
+                "SELECT status FROM purchase_payments WHERE id = ?", String.class, paymentId);
+        assertThat(paymentStatus).isEqualTo("SUCCESS");
+    }
+
+    @Test
+    void failedWebhookSyncsPaymentMethodFromGateway() throws Exception {
+        UUID paymentId = UUID.randomUUID();
+        UUID orderId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        String gatewayOrderId = "order_test_" + suffix;
+        String gatewayPaymentId = "pay_test_" + suffix;
+        String eventId = "evt_test_failed_" + suffix;
+        insertProcessingPayment(paymentId, orderId, userId, gatewayOrderId);
+        String body = paymentEventBody("payment.failed", eventId, paymentId, gatewayOrderId,
+                gatewayPaymentId, "wallet");
+        String signature = hmacHex(body, WEBHOOK_SECRET);
+
+        mockMvc.perform(post(WEBHOOK_PATH)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .header("X-Razorpay-Signature", signature)
+                        .content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PROCESSED"))
+                .andExpect(jsonPath("$.outcome").value("PAYMENT_FAILED"));
+
+        String storedMethod = jdbc.queryForObject(
+                "SELECT method FROM purchase_payments WHERE id = ?", String.class, paymentId);
+        assertThat(storedMethod).isEqualTo("WALLET");
+        String paymentStatus = jdbc.queryForObject(
+                "SELECT status FROM purchase_payments WHERE id = ?", String.class, paymentId);
+        assertThat(paymentStatus).isEqualTo("FAILED");
+    }
+
+    @Test
     void invalidSignatureIsRejectedAndNothingIsStoredOrChanged() throws Exception {
         UUID paymentId = UUID.randomUUID();
         UUID orderId = UUID.randomUUID();
@@ -144,7 +226,7 @@ class RazorpayWebhookSignatureIntegrationTest {
         String gatewayPaymentId = "pay_test_" + suffix;
         String eventId = "evt_test_invalid_" + suffix;
         insertProcessingPayment(paymentId, orderId, userId, gatewayOrderId);
-        String body = paymentCapturedBody(eventId, paymentId, gatewayOrderId, gatewayPaymentId);
+        String body = paymentEventBody("payment.captured", eventId, paymentId, gatewayOrderId, gatewayPaymentId, null);
         String wrongSignature = hmacHex(body, "wrong-webhook-secret");
 
         mockMvc.perform(post(WEBHOOK_PATH)
@@ -167,7 +249,8 @@ class RazorpayWebhookSignatureIntegrationTest {
     @Test
     void missingSignatureIsRejected() throws Exception {
         String eventId = "evt_test_missing_" + UUID.randomUUID().toString().substring(0, 8);
-        String body = paymentCapturedBody(eventId, UUID.randomUUID(), "order_test_missing", "pay_test_missing");
+        String body = paymentEventBody("payment.captured", eventId, UUID.randomUUID(),
+                "order_test_missing", "pay_test_missing", null);
 
         mockMvc.perform(post(WEBHOOK_PATH)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -191,7 +274,7 @@ class RazorpayWebhookSignatureIntegrationTest {
         String gatewayPaymentId = "pay_test_" + suffix;
         String eventId = "evt_test_dup_" + suffix;
         insertProcessingPayment(paymentId, orderId, userId, gatewayOrderId);
-        String body = paymentCapturedBody(eventId, paymentId, gatewayOrderId, gatewayPaymentId);
+        String body = paymentEventBody("payment.captured", eventId, paymentId, gatewayOrderId, gatewayPaymentId, null);
         String signature = hmacHex(body, WEBHOOK_SECRET);
 
         mockMvc.perform(post(WEBHOOK_PATH)

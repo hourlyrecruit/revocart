@@ -86,7 +86,8 @@ class RazorpayPaymentVerificationIntegrationTest {
                 "amount", amount,
                 "currency", currency,
                 "status", status,
-                "captured", captured);
+                "captured", captured,
+                "method", "card");
     }
 
     private void stubSignature(OnlinePayment ctx) {
@@ -105,6 +106,7 @@ class RazorpayPaymentVerificationIntegrationTest {
                 new VerifyPaymentRequest(ctx.razorpayOrderId(), ctx.razorpayPaymentId(), ctx.signature()));
 
         assertThat(verified.status()).isEqualTo("SUCCESS");
+        assertThat(verified.method()).isEqualTo("CARD");
         verify(orderClient).confirmOrderPayment(eq(ctx.orderId()), eq(ctx.payment().id()),
                 eq(ctx.payment().paymentReference()), eq(ctx.userId()));
     }
@@ -307,6 +309,10 @@ class RazorpayPaymentVerificationIntegrationTest {
                 "SELECT COUNT(*) FROM payment_refunds WHERE id = ? AND status = 'COMPLETED'",
                 Integer.class, refund.id());
         assertThat(completed).isEqualTo(1);
+        Integer refundOutbox = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM outbox_events WHERE event_type = 'RefundCompleted' AND aggregate_id = ?",
+                Integer.class, refund.id().toString());
+        assertThat(refundOutbox).isEqualTo(1);
     }
 
     @Test

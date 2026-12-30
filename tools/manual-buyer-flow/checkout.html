@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>RevoCart Manual Razorpay Checkout</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 720px; margin: 40px auto; padding: 0 16px; }
+    h1 { font-size: 22px; }
+    .row { margin: 8px 0; }
+    .label { color: #555; display: inline-block; min-width: 130px; }
+    .status { padding: 12px; border-radius: 6px; margin: 16px 0; background: #eef; }
+    .status.ok { background: #e6f6e6; }
+    .status.err { background: #fde8e8; }
+    pre { background: #f4f4f4; padding: 12px; overflow: auto; border-radius: 6px; }
+    button { padding: 8px 16px; font-size: 15px; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <h1>RevoCart Manual Razorpay Checkout</h1>
+  <div id="summary"></div>
+  <div id="status" class="status">Loading Razorpay Checkout...</div>
+  <button id="open" type="button" onclick="openCheckout()" disabled>Open Razorpay Checkout</button>
+  <h3>Values returned by Razorpay</h3>
+  <pre id="values">-</pre>
+  <h3>Backend verify response</h3>
+  <pre id="verify">-</pre>
+
+  <script>
+    const params = new URLSearchParams(window.location.search);
+    const api = (params.get('api') || 'http://localhost:8080/api/v1').replace(/\/$/, '');
+    const token = params.get('token') || '';
+    const paymentId = params.get('paymentId') || '';
+    const key = params.get('key') || '';
+    const orderId = params.get('orderId') || '';
+    const amount = Number(params.get('amount') || '0');
+
+    const statusEl = document.getElementById('status');
+    const valuesEl = document.getElementById('values');
+    const verifyEl = document.getElementById('verify');
+    const openBtn = document.getElementById('open');
+
+    function setStatus(text, cls) {
+      statusEl.textContent = text;
+      statusEl.className = 'status' + (cls ? ' ' + cls : '');
+    }
+
+    document.getElementById('summary').innerHTML = `
+      <div class="row"><span class="label">API</span>${api}</div>
+      <div class="row"><span class="label">Payment ID</span>${paymentId || '(missing)'}</div>
+      <div class="row"><span class="label">Razorpay order</span>${orderId || '(missing)'}</div>
+      <div class="row"><span class="label">Amount</span>${amount} INR</div>
+      <div class="row"><span class="label">Key ID</span>${key || '(missing)'}</div>
+    `;
+
+    if (!token || !paymentId || !key || !orderId || !amount) {
+      setStatus('Missing URL parameters. Run buyer-payment.sh again to get a complete link.', 'err');
+    } else {
+      const script = document.createElement('script');
+      script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+      script.onload = () => {
+        setStatus('Razorpay Checkout loaded. Click the button to open the payment popup.', 'ok');
+        openBtn.disabled = false;
+      };
+      script.onerror = () => setStatus('Could not load Razorpay Checkout script.', 'err');
+      document.body.appendChild(script);
+    }
+
+    window.openCheckout = async function () {
+      if (!window.Razorpay) {
+        setStatus('Razorpay Checkout is not loaded yet.', 'err');
+        return;
+      }
+      openBtn.disabled = true;
+      try {
+        const rzp = new window.Razorpay({
+          key: key,
+          order_id: orderId,
+          amount: Math.round(amount * 100),
+          currency: 'INR',
+          name: 'RevoCart',
+          description: 'Manual Razorpay test payment',
+          config: {
+            display: {
+              blocks: {
+                upi: {
+                  name: 'UPI',
+                  instruments: [{ method: 'upi', flows: ['collect', 'intent'] }]
+                },
+                card: {
+                  name: 'Cards',
+                  instruments: [{ method: 'card' }]
+                },
+                netbanking: {
+                  name: 'Netbanking',
+                  instruments: [{ method: 'netbanking' }]
+                },
+                wallet: {
+                  name: 'Wallets',
+                  instruments: [{ method: 'wallet' }]
+                }
+              },
+              sequence: ['block.upi', 'block.card', 'block.netbanking', 'block.wallet'],
+              preferences: {
+                show_default_blocks: false
+              }
+            }
+          },
+          handler: async function (resp) {
+            valuesEl.textContent = JSON.stringify(resp, null, 2);
+            setStatus('Razorpay returned success values. Calling backend verify...', '');
+            try {
+              const res = await fetch(`${api}/payments/${encodeURIComponent(paymentId)}/verify`, {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  'Authorization': 'Bearer ' + token
+                },
+                body: JSON.stringify({
+                  razorpayOrderId: resp.razorpay_order_id,
+                  razorpayPaymentId: resp.razorpay_payment_id,
+                  razorpaySignature: resp.razorpay_signature
+                })
+              });
+              const text = await res.text();
+              let pretty = text;
+              try { pretty = JSON.stringify(JSON.parse(text), null, 2); } catch (e) {}
+              verifyEl.textContent = pretty;
+              if (res.ok) {
+                let status = '';
+                try { status = JSON.parse(text).status || ''; } catch (e) {}
+                setStatus('Payment verified. Backend status: ' + (status || 'OK'), 'ok');
+              } else {
+                setStatus('Backend verify failed with HTTP ' + res.status, 'err');
+              }
+            } catch (err) {
+              verifyEl.textContent = String(err);
+              setStatus('Verify request failed: ' + err.message, 'err');
+            }
+          },
+          modal: {
+            ondismiss: function () {
+              openBtn.disabled = false;
+              setStatus('Razorpay popup was closed before payment.', 'err');
+            }
+          }
+        });
+        rzp.open();
+      } catch (err) {
+        openBtn.disabled = false;
+        setStatus('Could not open Razorpay Checkout: ' + err.message, 'err');
+      }
+    };
+  </script>
+</body>
+</html>

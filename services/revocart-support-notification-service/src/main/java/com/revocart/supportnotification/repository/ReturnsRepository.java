@@ -553,6 +553,57 @@ public class ReturnsRepository {
         return getReturn(returnId, null);
     }
 
+    @Transactional
+    public boolean applyPaymentRefundCompleted(UUID refundId) {
+        if (refundId == null) {
+            return false;
+        }
+        List<Tuple> rows = queryTuples("""
+                SELECT rr.id AS refund_row_id, rr.amount, rr.status AS refund_status,
+                       r.id AS return_id, r.order_id, r.user_id, r.return_reference
+                FROM return_refunds rr
+                JOIN returns r ON r.id = rr.return_id
+                WHERE rr.refund_id = ?
+                """, refundId);
+        if (rows.isEmpty()) {
+            return false;
+        }
+        Tuple row = rows.get(0);
+        if ("COMPLETED".equals(row.get("refund_status", String.class))) {
+            return true;
+        }
+        UUID refundRowId = row.get("refund_row_id", UUID.class);
+        UUID returnId = row.get("return_id", UUID.class);
+        UUID orderId = row.get("order_id", UUID.class);
+        UUID userId = row.get("user_id", UUID.class);
+        String returnReference = row.get("return_reference", String.class);
+        BigDecimal amount = decimalValue(row.get("amount"));
+        int changed = em.createNativeQuery("""
+                UPDATE return_refunds
+                SET status = 'COMPLETED', failure_reason = NULL, completed_at = COALESCE(completed_at, NOW())
+                WHERE id = ? AND status = 'PROCESSING'
+                """)
+                .setParameter(1, refundRowId)
+                .executeUpdate();
+        if (changed == 0) {
+            return true;
+        }
+        em.createNativeQuery("""
+                UPDATE returns SET status = 'COMPLETED', updated_at = NOW()
+                WHERE id = ? AND status = 'REFUND_PROCESSING'
+                """)
+                .setParameter(1, returnId)
+                .executeUpdate();
+        updateReturnSaga(returnId, "COMPLETED", "REFUND", null);
+        enqueueReturnOutbox("ReturnRefunded", returnId, orderId, "COMPLETED",
+                Map.of("amount", amount.toPlainString()));
+        notificationService.notifyBuyer(userId, "RETURNS", "RETURN_REFUNDED",
+                "Return refund completed", "Refund of " + amount + " for return "
+                        + returnReference + " is completed.", "RETURN", returnId, true,
+                null, null, "return-refunded:" + returnId);
+        return true;
+    }
+
     private ReturnDetail getReturn(UUID returnId, UUID ownerFilter) {
         List<Tuple> rows = queryTuples("SELECT * FROM returns WHERE id = ?", returnId);
         if (rows.isEmpty()) {

@@ -71,6 +71,7 @@ revocart:
   supportnotification:
     topics:
       notifications: ${REVOCART_NOTIFICATIONS_TOPIC:revocart.notifications.v1}
+      payments: ${REVOCART_PAYMENTS_TOPIC:revocart.payments.v1}
     kafka:
       consumer-enabled: ${REVOCART_KAFKA_CONSUMER_ENABLED:true}
       consumer:

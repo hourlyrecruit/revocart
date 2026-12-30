@@ -46,4 +46,6 @@ public interface ReturnsService {
     ReturnDetail decide(UUID actorId, UUID returnId, DecisionRequest request);
 
     ReturnDetail processRefund(UUID actorId, UUID returnId);
+
+    boolean applyPaymentRefundCompleted(UUID refundId);
 }

@@ -104,4 +104,9 @@ public class ReturnsServiceImpl implements ReturnsService {
     public ReturnDetail processRefund(UUID actorId, UUID returnId) {
         return repository.processRefund(actorId, returnId);
     }
+
+    @Override
+    public boolean applyPaymentRefundCompleted(UUID refundId) {
+        return repository.applyPaymentRefundCompleted(refundId);
+    }
 }
